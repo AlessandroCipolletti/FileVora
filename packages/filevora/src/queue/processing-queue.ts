@@ -173,6 +173,26 @@ export async function readProcessingJob(input: {
   return (await queue.getJob(input.id)) ?? undefined;
 }
 
+const LIVE_JOB_STATES = new Set([
+  'waiting',
+  'active',
+  'delayed',
+  'prioritized',
+  'waiting-children',
+]);
+
+/** True while a job with this id is queued or running. A finished job does not count. */
+export async function processingJobLive(input: {
+  env: string;
+  redisUrl?: string;
+  id: string;
+  scope?: string;
+}): Promise<boolean> {
+  const job = await readProcessingJob(input);
+  if (!job) return false;
+  return LIVE_JOB_STATES.has(await job.getState());
+}
+
 export async function closeProcessingQueue(input: {
   env: string;
   scope?: string;

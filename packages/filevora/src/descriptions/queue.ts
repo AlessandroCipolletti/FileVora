@@ -1,10 +1,20 @@
 import type { ResolvedConfig } from '../config/load.js';
 import type { Sql } from '../metadata/sqlite.js';
-import { enqueueProcessingJob } from '../queue/processing-queue.js';
+import {
+  enqueueProcessingJob,
+  processingJobLive,
+  removeProcessingJob,
+} from '../queue/processing-queue.js';
 import type { StorageDriver } from '../types/index.js';
 import { runAssetDescription } from './run.js';
 
-/** Queue a description without failing the asset. Sync mode runs it in process. */
+/**
+ * Queue a description without failing the asset. Sync mode runs it in process.
+ *
+ * Every processing path calls this when it finishes, so it has to be safe to call more than
+ * once: it does nothing when the asset did not ask for a description, when the description is
+ * already `done` or `failed`, or when one is already queued or running for the asset.
+ */
 export async function enqueueAssetDescription(
   sql: Sql,
   storage: StorageDriver,
@@ -32,14 +42,22 @@ export async function enqueueAssetDescription(
     await runAssetDescription(sql, storage, config, fileId, options);
     return;
   }
-  await enqueueProcessingJob({
+  const target = {
     env: config.env,
     redisUrl: config.queue.redisUrl,
-    id: options.retrigger
-      ? `describe_manual_${fileId}_${Date.now()}`
-      : options.allowOriginal
-        ? `describe_ready_${fileId}`
-        : `describe_${fileId}`,
+    scope: config.storage.root,
+  };
+  const early = `describe_${fileId}`;
+  const ready = `describe_ready_${fileId}`;
+  const manual = `describe_manual_${fileId}`;
+  for (const id of [early, ready, manual]) {
+    if (await processingJobLive({ ...target, id })) return;
+  }
+  // A finished manual job would block the same id, so clear it before queuing the next run.
+  if (options.retrigger) await removeProcessingJob({ ...target, id: manual });
+  await enqueueProcessingJob({
+    ...target,
+    id: options.retrigger ? manual : options.allowOriginal ? ready : early,
     fileId,
     tenantId: row.tenant_id,
     type: 'describe',
@@ -49,6 +67,5 @@ export async function enqueueAssetDescription(
     },
     maxAttempts: 1,
     backoffMs: config.queue.backoffBaseMs,
-    scope: config.storage.root,
   });
 }

@@ -12,6 +12,25 @@ Filevora can describe an image, video, audio file, or PDF with Google Gemini and
 
 The work is a BullMQ job. Creating the asset does not wait for Gemini and a failed description does not fail the asset. `description_status` is `pending`, `done`, or `failed`. `description_error` explains a failure. `described_at` and `description_model` record the success.
 
+Every processing path starts the description when it finishes: the default and custom presets (with or without an `optimized` version), documents that need no processing, URL import, PDF merge and split, a transform that replaces the original, and a recipe. Starting it is idempotent. It does nothing when the description is already `done` or `failed`, and it does not queue a second job while one is queued or running. A description that fails never changes the processing state of the asset. An asset the safety scan rejects is never sent to Gemini.
+
+## Progress and webhooks
+
+An asset that asked for a description gets an optional `description` object in the progress snapshot (`GET /files/:assetId/progress`, JSON and SSE) and in every webhook body:
+
+```json
+{ "state": "ready", "terminal": true, "description": { "status": "pending", "terminal": false } }
+```
+
+- `status` is `pending` (queued or running), `done`, or `failed`.
+- `terminal` is true when the status is `done` or `failed`, or when processing ended as `failed`, `quarantined`, or `deleted` and no description can start.
+- `errorCode` is `DESCRIPTION_FAILED` when the status is `failed`. It is a constant. The provider message stays in `description.error` on the asset record. See [DESCRIPTION_FAILED](errors/DESCRIPTION_FAILED.md).
+- `state` and `terminal` keep describing processing only. An asset without a description has no `description` field.
+
+The SSE stream stays open after processing is terminal until `description.terminal` is true, then closes. Assets without a description close at the processing terminal event as before. `watchProgress` closes after `descriptionTimeoutMs` (default 600000) if a description never starts. Webhooks `description.completed` and `description.failed` are sent once when the description finishes. They can arrive before `processing.completed`, because the description starts as soon as the optimized copy exists. Read the `description` field, not the event order.
+
+Assets created before this behaviour that are still `pending` stay `pending` until a description is requested again with `POST /files/:assetId/describe`.
+
 `POST /files/:assetId/describe` runs it again for an asset that already exists. When a description finishes, its text is also embedded for [semantic search](search.md), together with a rendition of the file (a JPEG for images, for example) where Google's embedding model accepts one. This sends the rendition to Google a second time.  A failed embedding does not fail the description.
 
 ## Stored mode only

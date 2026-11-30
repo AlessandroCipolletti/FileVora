@@ -1,6 +1,7 @@
 import type { ResolvedConfig } from '../config/load.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { ProgressEvent } from '../progress/event.js';
+import { descriptionProgress } from '../progress/description.js';
 import { streamsDetailedProgress } from '../progress/estimate.js';
 import {
   plainDeliveryPath,
@@ -36,9 +37,11 @@ export async function webhookProgress(
     original_object_key: string | null;
     visibility: string | null;
     url_salt: string | null;
+    description_status?: string | null;
   }>(
     `SELECT upload_state, processing_state, detected_mime, declared_mime, bytes, checksum,
-            metadata_json, original_name, original_object_key, visibility, url_salt
+            metadata_json, original_name, original_object_key, visibility, url_salt,
+            ${config.metadata.mode === 'stored' ? 'description_status' : 'NULL AS description_status'}
      FROM files WHERE id = ?`,
     [fileId],
   );
@@ -58,6 +61,10 @@ export async function webhookProgress(
   const meta = parseMeta(row.metadata_json);
   const failed = row.processing_state === 'failed';
   const terminal = TERMINAL.has(row.processing_state);
+  const description = descriptionProgress({
+    status: row.description_status,
+    processingState: row.processing_state,
+  });
   const event: ProgressEvent = {
     fileId,
     assetId: fileId,
@@ -71,6 +78,7 @@ export async function webhookProgress(
     ...(meta.filevoraImportError || meta.filevoraSafetyError
       ? { errorCode: meta.filevoraImportError ?? meta.filevoraSafetyError }
       : {}),
+    ...(description ? { description } : {}),
   };
   if (!terminal || row.upload_state !== 'verified' || failed || !row.checksum) {
     return event;

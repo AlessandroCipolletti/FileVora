@@ -32,15 +32,12 @@ import {
   startProcessingWorker,
 } from '../queue/processing-queue.js';
 import { JOB_SCHEMA_VERSION } from '../version.js';
-import {
-  enqueueWebhookJob,
-  postWebhook,
-  type WebhookEventName,
-} from '../webhooks/deliver.js';
-import { webhookProgress } from '../webhooks/payload.js';
+import { postWebhook, type WebhookEventName } from '../webhooks/deliver.js';
+import { notifyAssetEvent } from '../webhooks/notify.js';
 import { runCleanup } from '../retention/cleanup.js';
 import { mergePdfBuffers, splitPdfBuffer } from '../processors/pdf-tools.js';
 import { openStorage, readAll } from '../storage/stage.js';
+import type { StorageDriver } from '../types/index.js';
 import { heartbeatSupervisor } from './supervisor.js';
 
 export interface WorkerRunOptions {
@@ -288,9 +285,7 @@ async function executeJob(
         `UPDATE files SET bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ? WHERE id = ?`,
         [merged.byteLength, sha256(merged), key, nowIso(), data.fileId],
       );
-      await enqueueAssetDescription(sql, storage, config, data.fileId).catch(
-        () => undefined,
-      );
+      await ensureDescription(sql, storage, config, data.fileId);
       await notifyTerminal(sql, config, data, 'processing.completed');
       return { assetId: data.fileId, processingState: 'ready' };
     }
@@ -347,12 +342,7 @@ async function executeJob(
             data.tenantId,
           ],
         );
-        await enqueueAssetDescription(
-          sql,
-          storage,
-          config,
-          target.assetId,
-        ).catch(() => undefined);
+        await ensureDescription(sql, storage, config, target.assetId);
       }
       await sql.run(
         `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
@@ -392,6 +382,7 @@ async function executeJob(
           limits,
           hooks,
         );
+        await ensureDescription(sql, storage, config, data.fileId);
         await notifyTerminal(sql, config, data, 'processing.completed');
         return { variants: names, processingState: 'ready' };
       }
@@ -418,6 +409,7 @@ async function executeJob(
           exif: config.safety.exif,
           ...(config.safety.scanner ? { scanner: config.safety.scanner } : {}),
         });
+        await ensureDescription(sql, storage, config, data.fileId);
         await notifyTerminal(sql, config, data, 'transform.completed');
         return { variants: ['_original'], processingState: 'ready' };
       }
@@ -455,11 +447,7 @@ async function executeJob(
             maxHeight: limits.maxHeight,
             ...(signal ? { signal } : {}),
           });
-          if (!names.includes('optimized')) {
-            await enqueueAssetDescription(sql, storage, config, data.fileId, {
-              allowOriginal: true,
-            }).catch(() => undefined);
-          }
+          await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
         }
@@ -481,11 +469,7 @@ async function executeJob(
               ).catch(() => undefined);
             },
           );
-          if (!names.includes('optimized')) {
-            await enqueueAssetDescription(sql, storage, config, data.fileId, {
-              allowOriginal: true,
-            }).catch(() => undefined);
-          }
+          await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
         }
@@ -498,11 +482,7 @@ async function executeJob(
             limits,
             hooks,
           );
-          if (!names.includes('optimized')) {
-            await enqueueAssetDescription(sql, storage, config, data.fileId, {
-              allowOriginal: true,
-            }).catch(() => undefined);
-          }
+          await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
         }
@@ -515,11 +495,7 @@ async function executeJob(
             limits,
             hooks,
           );
-          if (!names.includes('optimized')) {
-            await enqueueAssetDescription(sql, storage, config, data.fileId, {
-              allowOriginal: true,
-            }).catch(() => undefined);
-          }
+          await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
         }
@@ -571,40 +547,23 @@ async function notifyTerminal(
   data: ProcessingJobData,
   event: WebhookEventName,
 ): Promise<void> {
-  try {
-    const row = await sql.get<{ metadata_json: string }>(
-      'SELECT metadata_json FROM files WHERE id = ?',
-      [data.fileId],
-    );
-    const meta = parseMeta(row?.metadata_json);
-    const url = meta.filevoraWebhookUrl || config.webhooks.url;
-    const secret = meta.filevoraWebhookSecret || config.webhooks.secret;
-    if (!url || !secret) return;
-    const progress = await webhookProgress(sql, config, data.fileId);
-    await enqueueWebhookJob({
-      config,
-      fileId: data.fileId,
-      tenantId: data.tenantId,
-      event,
-      url,
-      secret,
-      body: JSON.stringify(progress),
-    });
-  } catch {
-    // Delivery is queued separately. A snapshot problem must not fail the encode.
-  }
+  await notifyAssetEvent(sql, config, data, event);
 }
 
-function parseMeta(raw: string | undefined): Record<string, string> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-      return {};
-    return parsed as Record<string, string>;
-  } catch {
-    return {};
-  }
+/**
+ * Start the description once an asset is finished, in every processing path. It does nothing
+ * when none was requested or one is already running or finished, and it never throws: a
+ * description problem must not fail or change the job.
+ */
+async function ensureDescription(
+  sql: Sql,
+  storage: StorageDriver,
+  config: ResolvedConfig,
+  fileId: string,
+): Promise<void> {
+  await enqueueAssetDescription(sql, storage, config, fileId, {
+    allowOriginal: true,
+  }).catch(() => undefined);
 }
 
 async function readChildOptions(): Promise<FilesOptions> {

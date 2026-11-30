@@ -7,6 +7,7 @@ import { nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
+import { notifyAssetEvent } from '../webhooks/notify.js';
 import { embedAsset } from './embed-asset.js';
 import { askGemini } from './gemini.js';
 
@@ -31,12 +32,31 @@ interface AssetRow {
   description_status: string | null;
 }
 
+/** Assets whose description is running in this process. A second trigger must not call Gemini again. */
+const running = new Set<string>();
+
 export async function runAssetDescription(
   sql: Sql,
   storage: StorageDriver,
   config: ResolvedConfig,
   fileId: string,
   options: { allowOriginal?: boolean } = {},
+): Promise<void> {
+  if (running.has(fileId)) return;
+  running.add(fileId);
+  try {
+    await describeAsset(sql, storage, config, fileId, options);
+  } finally {
+    running.delete(fileId);
+  }
+}
+
+async function describeAsset(
+  sql: Sql,
+  storage: StorageDriver,
+  config: ResolvedConfig,
+  fileId: string,
+  options: { allowOriginal?: boolean },
 ): Promise<void> {
   const row = await sql.get<AssetRow>(
     `SELECT id, tenant_id, original_name, detected_mime, declared_mime, original_object_key,
@@ -95,6 +115,12 @@ export async function runAssetDescription(
       long,
       tags,
     });
+    await notifyAssetEvent(
+      sql,
+      config,
+      { fileId, tenantId: row.tenant_id },
+      'description.completed',
+    );
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'The description failed.';
@@ -104,6 +130,12 @@ export async function runAssetDescription(
         [clip(message, 300), nowIso(), fileId],
       )
       .catch(() => undefined);
+    await notifyAssetEvent(
+      sql,
+      config,
+      { fileId, tenantId: row.tenant_id },
+      'description.failed',
+    );
   }
 }
 

@@ -8,7 +8,9 @@ export type WebhookEventName =
   | 'upload.completed'
   | 'processing.completed'
   | 'processing.failed'
-  | 'transform.completed';
+  | 'transform.completed'
+  | 'description.completed'
+  | 'description.failed';
 
 export function webhookSignature(
   secret: string,

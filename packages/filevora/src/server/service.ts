@@ -111,6 +111,7 @@ import type {
 import type { AssetTransformInput } from '../transform/schema.js';
 import type { DoctorReport } from '../diagnostics/doctor.js';
 import { listPresets, type PresetSummary } from '../presets/catalog.js';
+import { descriptionProgress } from '../progress/description.js';
 import { executeProcessingJob } from '../worker/run.js';
 import {
   ensureEmbeddedWorker,
@@ -171,8 +172,15 @@ export interface WatchProgressOptions {
   baseUrl?: string;
   /** Delay between snapshots. Default 100. */
   intervalMs?: number;
+  /**
+   * How long to wait for a requested description after processing is terminal, in
+   * milliseconds. Default 600000. The stream then closes with the last snapshot sent.
+   */
+  descriptionTimeoutMs?: number;
   signal?: AbortSignal;
 }
+
+const DESCRIPTION_STREAM_TIMEOUT_MS = 600_000;
 
 const LITE_BATCH_CAP = 20;
 
@@ -1334,6 +1342,11 @@ export class FileService {
       record.metadata.filevoraImportError ??
       record.metadata.filevoraSafetyError;
     const base = { fileId: record.id, assetId: record.id, jobId };
+    const description = descriptionProgress({
+      status: record.description?.status,
+      processingState: record.processingState,
+    });
+    const withDescription = description ? { description } : {};
     if (
       record.metadata.filevoraSource === 'remote-url' &&
       record.uploadState !== 'verified'
@@ -1354,6 +1367,7 @@ export class FileService {
         quiet: false,
         terminal: failed,
         ...(errorCode ? { errorCode } : {}),
+        ...withDescription,
       };
     }
     if (
@@ -1368,6 +1382,7 @@ export class FileService {
         etaMs: null,
         quiet: false,
         terminal: false,
+        ...withDescription,
       };
     }
     const progress = await readProcessingProgress(fileId);
@@ -1395,6 +1410,7 @@ export class FileService {
       terminal,
       ...(errorCode ? { errorCode } : {}),
       ...(versions ? { versions } : {}),
+      ...withDescription,
     };
   }
 
@@ -1409,7 +1425,10 @@ export class FileService {
     opts: WatchProgressOptions = {},
   ): AsyncGenerator<ProgressEvent, void, undefined> {
     const intervalMs = opts.intervalMs ?? 100;
+    const descriptionWaitMs =
+      opts.descriptionTimeoutMs ?? DESCRIPTION_STREAM_TIMEOUT_MS;
     let previous = '';
+    let processingDoneAt: number | null = null;
     while (!opts.signal?.aborted) {
       const snapshot = await this.processingSnapshot(
         fileId,
@@ -1421,7 +1440,13 @@ export class FileService {
         previous = line;
         yield snapshot;
       }
-      if (snapshot.terminal) return;
+      if (snapshot.terminal) {
+        // Assets that asked for a description keep the stream open until it is terminal.
+        if (!snapshot.description || snapshot.description.terminal) return;
+        processingDoneAt ??= Date.now();
+        // A description that was never queued must not hold the stream open forever.
+        if (Date.now() - processingDoneAt >= descriptionWaitMs) return;
+      }
       await pause(intervalMs, opts.signal);
     }
   }

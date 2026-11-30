@@ -875,6 +875,23 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  DESCRIPTION_FAILED: {
+    httpStatus: 502,
+    category: 'processing',
+    retryable: false,
+    message:
+      'The description failed. The asset itself is stored and processed normally.',
+    resolution: resolution(
+      'docs/errors/DESCRIPTION_FAILED.md',
+      'This code appears as description.errorCode in progress snapshots and description.failed webhooks. It never replaces the processing state. The provider message stays on the asset record, not in progress events.',
+      [
+        action(
+          'retry_description',
+          'POST /files/:assetId/describe runs the description again. Check FILEVORA_GEMINI_API_KEY and the provider quota first.',
+        ),
+      ],
+    ),
+  },
   DESCRIPTION_REQUIRES_DATABASE: {
     httpStatus: 422,
     category: 'config',

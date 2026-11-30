@@ -1,3 +1,5 @@
+import type { ProgressDescription } from './description.js';
+
 /** One progress shape for upload, remote download, encoding, and transforms. */
 export const PROGRESS_EVENT_FIELDS = {
   fileId: 'string',
@@ -11,6 +13,8 @@ export const PROGRESS_EVENT_FIELDS = {
   terminal: 'boolean',
   errorCode: 'string?',
   versions: 'Record<version, { version, status, url?, mime?, bytes? }>?',
+  description:
+    '{ status: pending | done | failed, terminal: boolean, errorCode?: DESCRIPTION_FAILED }? (only when a description was requested)',
 } as const;
 
 type _ProgressFieldsCoverEvent =
@@ -41,4 +45,9 @@ export interface ProgressEvent {
   errorCode?: string;
   /** Present on the terminal success event. `_original` is the current original. */
   versions?: Record<string, ProgressVersion>;
+  /**
+   * Only present when the asset asked for a description. `state` and `terminal` keep
+   * describing processing. A failed description never changes them.
+   */
+  description?: ProgressDescription;
 }

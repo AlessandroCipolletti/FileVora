@@ -9,8 +9,9 @@ Events:
 - `upload.completed` when the original is stored and accepted
 - `processing.completed` or `processing.failed` when encoding finishes
 - `transform.completed` when a transform finishes
+- `description.completed` or `description.failed` when a requested description finishes. Only assets that asked for a description send them. They can arrive before `processing.completed`.
 
-The JSON body is the same object as the terminal SSE event (`assetId`, `phase`, `state`, `percentage`, `terminal`, and `versions` with URLs). The event name is the `X-Filevora-Event` header.
+The JSON body is the same object as the terminal SSE event (`assetId`, `phase`, `state`, `percentage`, `terminal`, and `versions` with URLs). An asset that asked for a description also has `description: { status, terminal, errorCode? }`. `errorCode` is the constant `DESCRIPTION_FAILED`, never the provider message. The event name is the `X-Filevora-Event` header.
 
 Each request is signed. `X-Filevora-Timestamp` is unix seconds. `X-Filevora-Signature` is `sha256=` plus HMAC-SHA256 of `timestamp + "." + rawBody` using the webhook secret. `verifyWebhookSignature({ secret, body, timestamp, signature })` from `filevora/server` checks both headers against the raw body and rejects timestamps more than 300 seconds away (`toleranceSeconds`).
 

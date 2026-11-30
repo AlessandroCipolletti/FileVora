@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Fixed
+
+- Descriptions now start in every processing path. Before, an asset that asked for a description could stay `pending` for ever: a custom preset that publishes a version named `optimized` never started it, a transform that replaced the original never started it, and a recipe started it only through the `optimized` hook. The trigger is now idempotent and runs when a job finishes in every path. It does nothing for an asset that did not ask for a description, for one that is already `done` or `failed`, or while a description job for the asset is queued or running (sync mode included).
+
+### Added
+
+- Description progress. Progress snapshots (JSON and SSE) and webhook bodies get an optional `description` object, `{ status: "pending" | "done" | "failed", terminal, errorCode? }`, only for assets that asked for a description. `errorCode` is the constant `DESCRIPTION_FAILED` (new error catalog entry and `docs/errors/DESCRIPTION_FAILED.md`), never the provider message. `state` and `terminal` still describe processing only, and a failed description never changes them. Existing fields and events are unchanged.
+- The SSE progress stream, and `files.watchProgress()`, stay open for an asset with a pending description until `description.terminal` is true. `WatchProgressOptions.descriptionTimeoutMs` (default 600000) closes the stream if a description never starts. Assets without a description close as before.
+- Webhook events `description.completed` and `description.failed`, sent once when a requested description finishes.
+- ADR [0020](adr/0020-description-trigger-and-progress.md).
+
+### Notes
+
+- Assets created before this change whose description is still `pending` stay `pending` until a description is requested again with `POST /files/:assetId/describe`. There is no automatic backfill.
+
 ## 0.1.2 - 2026-11-27
 
 ### Fixed

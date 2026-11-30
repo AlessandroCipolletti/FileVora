@@ -73,6 +73,6 @@ const job = await client.transform('file_…', {
 });
 ```
 
-Progress for upload, URL download, and this transform is `GET /files/:assetId/progress`. The JSON and SSE body use the same fields: `fileId`, `assetId`, `jobId`, `phase` (`upload`, `download`, or `processing`), `state`, `percentage`, `etaMs`, `quiet`, `terminal`, optional `errorCode`. The terminal success event adds `versions`, including `_original.url`.
+Progress for upload, URL download, and this transform is `GET /files/:assetId/progress`. The JSON and SSE body use the same fields: `fileId`, `assetId`, `jobId`, `phase` (`upload`, `download`, or `processing`), `state`, `percentage`, `etaMs`, `quiet`, `terminal`, optional `errorCode`, and `description` when the asset asked for a description (`{ status, terminal, errorCode? }`, see `docs/agents/descriptions.md`). The terminal success event adds `versions`, including `_original.url`. For an asset with a pending description the SSE stream stays open until `description.terminal`.
 
 Image resize and crop use Sharp. Video uses FFmpeg. PDF page removal uses pdf-lib. The job runs on the BullMQ queue.
