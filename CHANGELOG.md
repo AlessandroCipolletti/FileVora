@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-11-30
+
 ### Fixed
 
 - Descriptions now start in every processing path. Before, an asset that asked for a description could stay `pending` for ever: a custom preset that publishes a version named `optimized` never started it, a transform that replaced the original never started it, and a recipe started it only through the `optimized` hook. The trigger is now idempotent and runs when a job finishes in every path. It does nothing for an asset that did not ask for a description, for one that is already `done` or `failed`, or while a description job for the asset is queued or running (sync mode included).
