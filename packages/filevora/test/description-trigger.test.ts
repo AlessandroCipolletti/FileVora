@@ -244,6 +244,20 @@ for (const mode of ['sync', 'inline'] as const) {
         assert.deepEqual(final.description, { status: 'done', terminal: true });
         assert.equal(final.state, 'ready');
         assert.equal(env.control.attempts, 1);
+        const record = await env.files.get(saved.id, ctx);
+        assert.equal(record.description?.status, 'done');
+        assert.ok(
+          (record.description?.tags.length ?? 0) > 0,
+          'tags are stored before the description is done',
+        );
+        const sqlite = db(env);
+        const embedded = sqlite
+          .prepare(
+            'SELECT COUNT(*) AS n FROM filevora_asset_embeddings WHERE asset_id = ?',
+          )
+          .get(saved.id) as { n: number };
+        sqlite.close();
+        assert.ok(embedded.n >= 1, 'the embedding is stored before done');
       });
     },
   );
@@ -425,6 +439,15 @@ for (const mode of ['sync', 'inline'] as const) {
         const record = await env.files.get(saved.id, ctx);
         assert.equal(record.processingState, 'ready');
         assert.equal(record.description?.status, 'failed');
+        assert.equal(
+          record.description?.error,
+          'The description failed. The asset itself is stored and processed normally.',
+        );
+        assert.equal(
+          record.description?.error?.includes(RAW_PROVIDER_MESSAGE),
+          false,
+        );
+        assert.equal(record.description?.error?.includes('test-key'), false);
       });
     },
   );

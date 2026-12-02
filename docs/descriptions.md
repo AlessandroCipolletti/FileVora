@@ -24,7 +24,7 @@ An asset that asked for a description gets an optional `description` object in t
 
 - `status` is `pending` (queued or running), `done`, or `failed`.
 - `terminal` is true when the status is `done` or `failed`, or when processing ended as `failed`, `quarantined`, or `deleted` and no description can start.
-- `errorCode` is `DESCRIPTION_FAILED` when the status is `failed`. It is a constant. The provider message stays in `description.error` on the asset record. See [DESCRIPTION_FAILED](errors/DESCRIPTION_FAILED.md).
+- `errorCode` is `DESCRIPTION_FAILED` when the status is `failed`. It is a constant. `description.error` stores the catalog message, never the provider reply. See [DESCRIPTION_FAILED](errors/DESCRIPTION_FAILED.md).
 - `state` and `terminal` keep describing processing only. An asset without a description has no `description` field.
 
 The SSE stream stays open after processing is terminal until `description.terminal` is true, then closes. Assets without a description close at the processing terminal event as before. `watchProgress` closes after `descriptionTimeoutMs` (default 600000) if a description never starts. Webhooks `description.completed` and `description.failed` are sent once when the description finishes. They can arrive before `processing.completed`, because the description starts as soon as the optimized copy exists. Read the `description` field, not the event order.

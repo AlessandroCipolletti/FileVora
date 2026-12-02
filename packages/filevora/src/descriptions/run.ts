@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
+import { ERROR_CATALOG, type ErrorCode } from '../errors/catalog.js';
+import { isFileSdkError } from '../errors/error.js';
 import { nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { readAll } from '../storage/stage.js';
@@ -94,11 +96,12 @@ async function describeAsset(
         : {}),
     });
     const now = nowIso();
+    // Tags and the embedding land before `done`, so a reader that sees `done` also finds them.
     await sql.transaction(async () => {
       await sql.run(
-        `UPDATE files SET description_long = ?, description_short = ?, description_status = 'done',
-         description_error = NULL, described_at = ?, description_model = ?, updated_at = ? WHERE id = ?`,
-        [long, short, now, config.gemini.model, now, fileId],
+        `UPDATE files SET description_long = ?, description_short = ?,
+         description_error = NULL, description_model = ?, updated_at = ? WHERE id = ?`,
+        [long, short, config.gemini.model, now, fileId],
       );
       await sql.run('DELETE FROM filevora_asset_tags WHERE asset_id = ?', [
         fileId,
@@ -115,6 +118,12 @@ async function describeAsset(
       long,
       tags,
     });
+    const finished = nowIso();
+    await sql.run(
+      `UPDATE files SET description_status = 'done', description_error = NULL,
+       described_at = ?, updated_at = ? WHERE id = ?`,
+      [finished, finished, fileId],
+    );
     await notifyAssetEvent(
       sql,
       config,
@@ -122,12 +131,10 @@ async function describeAsset(
       'description.completed',
     );
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'The description failed.';
     await sql
       .run(
         `UPDATE files SET description_status = 'failed', description_error = ?, updated_at = ? WHERE id = ?`,
-        [clip(message, 300), nowIso(), fileId],
+        [descriptionFailureText(error), nowIso(), fileId],
       )
       .catch(() => undefined);
     await notifyAssetEvent(
@@ -170,6 +177,14 @@ export async function describeBytes(input: {
     long: clip(result.descriptionLong, LONG_LIMIT),
     short: clip(result.descriptionShort, SHORT_LIMIT),
   };
+}
+
+/** Catalog text only. Provider messages can name a key, a project, or a quota. */
+function descriptionFailureText(error: unknown): string {
+  if (isFileSdkError(error) && error.code in ERROR_CATALOG) {
+    return ERROR_CATALOG[error.code as ErrorCode].message;
+  }
+  return ERROR_CATALOG.DESCRIPTION_FAILED.message;
 }
 
 function promptFor(mime: string): string {

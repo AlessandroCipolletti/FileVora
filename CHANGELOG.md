@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- A filesystem processing queue when `REDIS_URL` is unset. Jobs, live progress, and FFmpeg runner pids live under `{storageRoot}/.filevora/`. `REDIS_URL` still selects BullMQ. `filevora doctor` warns, and names the filesystem queue, when Redis is unset. See ADR [0021](adr/0021-filesystem-queue.md).
+- `filevora worker` accepts `--once`, `--max-jobs=N`, `--max-idle-ms=M`, and `--config=path`.
+
+### Fixed
+
+- `cancelJob` sends `SIGTERM` to the FFmpeg process recorded for that job.
+- A description is marked `done` only after its tags are stored and the embedding attempt has finished. `description.error` stores the catalog message, never the provider reply.
+
 ## 0.2.0 - 2026-11-30
 
 ### Fixed

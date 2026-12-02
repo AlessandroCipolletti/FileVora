@@ -308,7 +308,11 @@ test('a Gemini failure does not fail the asset', async () => {
     );
     assert.equal(image.uploadState, 'verified');
     assert.equal(image.description?.status, 'failed');
-    assert.match(image.description?.error ?? '', /400/);
+    assert.equal(
+      image.description?.error,
+      'The description failed. The asset itself is stored and processed normally.',
+    );
+    assert.equal(image.description?.error?.includes('400'), false);
     assert.equal(image.processingState === 'failed', false);
   } finally {
     await files.close();

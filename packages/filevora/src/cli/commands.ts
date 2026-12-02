@@ -9,7 +9,7 @@ export const CLI_COMMANDS = [
   'cleanup [--dry-run] [--json]',
   'init [--framework express|fastify|hono|next|node] [--mode lite|stored] [--dry-run] [--json]',
   'init --profile local-s3',
-  'worker',
+  'worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]',
   '--help',
   '--version',
 ] as const;

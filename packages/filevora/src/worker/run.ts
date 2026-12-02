@@ -25,12 +25,18 @@ import {
 import { applyAssetTransform } from '../transform/apply.js';
 import type { AssetTransformOperation } from '../transform/schema.js';
 import {
+  bindProcessingQueueRoot,
   type ProcessingJobData,
+  optionalRedisUrl,
   processingQueue,
   processingQueueName,
-  redisUrlFor,
   startProcessingWorker,
 } from '../queue/processing-queue.js';
+import {
+  completeFilesystemJob,
+  failFilesystemJob,
+  reserveFilesystemJob,
+} from '../queue/filesystem-queue.js';
 import { JOB_SCHEMA_VERSION } from '../version.js';
 import { postWebhook, type WebhookEventName } from '../webhooks/deliver.js';
 import { notifyAssetEvent } from '../webhooks/notify.js';
@@ -48,6 +54,10 @@ export interface WorkerRunOptions {
   once?: boolean;
   /** Stop after this many finished jobs. `once` means 1. */
   limit?: number;
+  /** Exit after this many milliseconds with an empty queue. */
+  maxIdleMs?: number;
+  /** Filesystem-queue retention period. Defaults to the configured interval. */
+  retentionEveryMs?: number;
 }
 
 /**
@@ -58,10 +68,15 @@ export interface WorkerRunOptions {
 export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
   const options = run.options ?? (await readChildOptions());
   const config = resolveConfig(options, process.env);
-  const redisUrl = await redisUrlFor({
+  bindProcessingQueueRoot(config.storage.root);
+  const redisUrl = await optionalRedisUrl({
     env: config.env,
     redisUrl: config.queue.redisUrl,
   });
+  if (!redisUrl) {
+    await runFilesystemWorker(run, config);
+    return;
+  }
   if (config.retention.enabled) {
     const queue = await processingQueue(
       redisUrl,
@@ -106,6 +121,7 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
     }
   }
   let finished = 0;
+  let inflight = 0;
   const worker = startProcessingWorker({
     redisUrl,
     queueName,
@@ -124,17 +140,122 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
   };
   try {
     await new Promise<void>((resolve, reject) => {
+      let idleTimer: NodeJS.Timeout | undefined;
+      const armIdle = () => {
+        if (run.maxIdleMs === undefined) return;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          if (inflight === 0) resolve();
+        }, run.maxIdleMs);
+      };
       const finishOne = () => {
+        inflight = Math.max(0, inflight - 1);
         finished += 1;
         if (limit !== undefined && finished >= limit) resolve();
+        else armIdle();
       };
+      worker.on('active', () => {
+        inflight += 1;
+        clearTimeout(idleTimer);
+      });
       worker.on('completed', finishOne);
       worker.on('failed', finishOne);
       worker.on('error', (error) => reject(error));
       run.signal?.addEventListener('abort', () => resolve(), { once: true });
+      armIdle();
     });
   } finally {
     await stop();
+  }
+}
+
+async function runFilesystemWorker(
+  run: WorkerRunOptions,
+  config: ResolvedConfig,
+): Promise<void> {
+  const sql = await openBackend(config);
+  const limit = run.once ? 1 : run.limit;
+  const root = config.storage.root;
+  const poll = Math.max(20, config.queue.pollIntervalMs);
+  const retentionEvery =
+    run.retentionEveryMs ??
+    Math.max(1, config.retention.cleanupIntervalMinutes) * 60_000;
+  let finished = 0;
+  let idleSince = Date.now();
+  let lastRetention = Date.now();
+  const beat = setInterval(
+    () => heartbeatSupervisor(config, process.pid, config.queue.leaseSeconds),
+    500,
+  );
+  const started = Date.now();
+  try {
+    while (!run.signal?.aborted) {
+      if (
+        config.retention.enabled &&
+        Date.now() - lastRetention >= retentionEvery
+      ) {
+        lastRetention = Date.now();
+        await executeJob(
+          sql,
+          {
+            id: 'filevora-retention',
+            data: {
+              fileId: 'retention',
+              tenantId: 'system',
+              type: 'retention',
+              payload: { dryRun: false },
+              schemaVersion: 1,
+            },
+            opts: { attempts: 1 },
+            attemptsMade: 0,
+          },
+          config,
+        ).catch(() => undefined);
+      }
+      const claimed = await reserveFilesystemJob(root);
+      if (!claimed) {
+        if (
+          run.maxIdleMs !== undefined &&
+          Date.now() - idleSince >= run.maxIdleMs
+        ) {
+          return;
+        }
+        if (
+          limit !== undefined &&
+          !(
+            config.retention.enabled &&
+            Date.now() - started < retentionEvery + poll
+          )
+        ) {
+          return;
+        }
+        await delay(poll, run.signal);
+        continue;
+      }
+      idleSince = Date.now();
+      const runnable: RunnableJob = {
+        id: claimed.id,
+        data: claimed.data,
+        opts: { attempts: claimed.maxAttempts },
+        attemptsMade: Math.max(0, claimed.attempts - 1),
+      };
+      try {
+        const result = await executeJob(sql, runnable, config);
+        await completeFilesystemJob(root, claimed.id, result);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'The job failed.';
+        const retryable = !(
+          error instanceof Error && error.name === 'UnrecoverableError'
+        );
+        await failFilesystemJob(root, claimed.id, message, retryable);
+      }
+      finished += 1;
+      if (limit !== undefined && finished >= limit) return;
+    }
+  } finally {
+    clearInterval(beat);
+    await sql.close();
   }
 }
 

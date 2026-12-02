@@ -46,17 +46,34 @@ test('the bin runs the CLI and CommonJS can load the entries', () => {
   assert.equal(help.status, 0);
   assert.match(help.stdout, /filevora worker/);
 
-  const env = { ...process.env };
+  const storage = mkdtempSync(path.join(tmpdir(), 'filevora-worker-'));
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: 'development',
+    FILES_STORAGE_ROOT: storage,
+  };
   delete env.REDIS_URL;
   delete env.FILES_REDIS_URL;
   delete env.FILEVORA_CONFIG_PATH;
+  delete env.FILEVORA_DATABASE_URL;
+  delete env.FILES_POSTGRES_URL;
+  delete env.FILES_SQLITE_PATH;
   const worker = spawnSync(
     process.execPath,
-    [path.join(packageRoot, 'bin/filevora.js'), 'worker'],
+    [
+      path.join(packageRoot, 'bin/filevora.js'),
+      'worker',
+      '--once',
+      '--max-idle-ms=200',
+    ],
     { encoding: 'utf8', env, timeout: 8_000, killSignal: 'SIGKILL' },
   );
-  assert.equal(worker.status, 1);
-  assert.match(`${worker.stdout}${worker.stderr}`, /REDIS_URL/);
+  rmSync(storage, { recursive: true, force: true });
+  assert.equal(
+    worker.status,
+    0,
+    worker.stderr || worker.stdout || worker.error?.message,
+  );
 
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-cjs-'));
   mkdirSync(path.join(dir, 'node_modules'));

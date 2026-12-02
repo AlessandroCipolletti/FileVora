@@ -98,7 +98,7 @@ Mode follows the environment. Omit `FILEVORA_DATABASE_URL` and the SDK uses **li
 | When | No `FILEVORA_DATABASE_URL` | `postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `sqlite://`, or a SQLite file path |
 | Metadata | A JSON card next to the object | Your database. `filevora migrate` creates only `filevora_assets` and `filevora_asset_versions` |
 | `GET /assets` | `FEATURE_REQUIRES_STORED_MODE` | Id list. Stored mode only |
-| Queue | Redis (BullMQ) in both modes. Asset ids are not stored in Redis | Same |
+| Queue | BullMQ when `REDIS_URL` is set. Otherwise a filesystem queue under the storage root. Asset ids are not stored in Redis | Same |
 | Object key | `{tenantHash}/{assetId}_{version}.{ext}` in both modes | Same |
 
 `mariadb://` is rewritten to `mysql://`. Auto-migrate is on unless `FILEVORA_AUTO_MIGRATE` turns it off. Names and defaults are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
@@ -439,7 +439,7 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 | `cleanup [--dry-run] [--json]` | Run retention. `--tenant` selects the tenant. |
 | `init [--framework express\|fastify\|hono\|next\|node] [--mode lite\|stored] [--dry-run] [--json]` | Write handler, client snippet, and env template. Refuses to overwrite without `--force`. Also accepts `--dir` and `--database-url`. |
 | `init --profile local-s3` | Write a MinIO Compose file. Does not start Docker. |
-| `worker` | Process the BullMQ queue. |
+| `worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]` | Process the queue. BullMQ when `REDIS_URL` is set, otherwise files under the storage root. |
 | `--help` | List commands. |
 | `--version` | Print the package version. |
 
@@ -501,7 +501,7 @@ pnpm test:docker  # full tests with Redis, MinIO, Postgres, and MySQL in Docker
 pnpm test         # needs REDIS_URL; networked S3, Postgres, and MySQL tests skip without their variables
 ```
 
-The Docker services are for testing this repository only. The default setup for your app is unchanged: filesystem storage, and Redis only when you run a worker.
+The Docker services are for testing this repository only. The default setup for your app is unchanged: filesystem storage, and Redis only when you want a BullMQ queue shared across machines. Without `REDIS_URL`, `filevora worker` uses a filesystem queue.
 
 Use `pnpm run ci`, not bare `pnpm ci`. Public imports are `filevora/server`, `filevora/client`, `filevora/http`, `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/react`, `filevora/worker`, `filevora/types`, `filevora/testing`, and `filevora/manifest`. Contributor rules are in [AGENTS.md](AGENTS.md).
 

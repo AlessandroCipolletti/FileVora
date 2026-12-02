@@ -338,16 +338,14 @@ test('handler and worker fail closed until their milestones', async () => {
   const savedAlias = process.env.FILES_REDIS_URL;
   delete process.env.REDIS_URL;
   delete process.env.FILES_REDIS_URL;
+  const root = mkdtempSync(path.join(tmpdir(), 'filevora-m0-worker-'));
   try {
-    await assert.rejects(
-      runWorker({ options: { env: 'development' } }),
-      (error: unknown) => {
-        assert.ok(error instanceof FileSdkError);
-        assert.equal(error.code, 'INVALID_CONFIG');
-        return true;
-      },
-    );
+    await runWorker({
+      once: true,
+      options: { env: 'development', storage: { root } },
+    });
   } finally {
+    rmSync(root, { recursive: true, force: true });
     if (savedRedis) process.env.REDIS_URL = savedRedis;
     if (savedAlias) process.env.FILES_REDIS_URL = savedAlias;
   }

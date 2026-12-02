@@ -883,7 +883,7 @@ export const ERROR_CATALOG = {
       'The description failed. The asset itself is stored and processed normally.',
     resolution: resolution(
       'docs/errors/DESCRIPTION_FAILED.md',
-      'This code appears as description.errorCode in progress snapshots and description.failed webhooks. It never replaces the processing state. The provider message stays on the asset record, not in progress events.',
+      'This code appears as description.errorCode in progress snapshots and description.failed webhooks. It never replaces the processing state. description.error stores this catalog message, never the provider reply.',
       [
         action(
           'retry_description',

@@ -62,7 +62,10 @@ import {
   enqueueProcessingJob,
   readProcessingJob,
   readProcessingProgress,
+  recordProcessingProgress,
+  bindProcessingQueueRoot,
   removeProcessingJob,
+  stopRunner,
 } from '../queue/processing-queue.js';
 import { assertTransformFits } from '../transform/schema.js';
 import { measureOriginal } from '../transform/apply.js';
@@ -262,6 +265,17 @@ interface PartRow {
  * Filesystem and SQLite file service. The database opens on the first call,
  * not when `createFiles` validates configuration.
  */
+async function sharedDownloadProgress(
+  fileId: string,
+): Promise<{ received: number; total: number | null } | undefined> {
+  const progress = await readProcessingProgress(fileId);
+  if (progress.received === null && progress.ratio === null) return undefined;
+  return {
+    received: progress.received ?? 0,
+    total: progress.total,
+  };
+}
+
 function readJobFailure(reason: string | undefined): {
   code: string | null;
   message: string | null;
@@ -284,7 +298,9 @@ export class FileService {
   >();
   private remoteStops = new Set<AbortController>();
 
-  constructor(readonly config: ResolvedConfig) {}
+  constructor(readonly config: ResolvedConfig) {
+    bindProcessingQueueRoot(config.storage.root);
+  }
 
   private async db(): Promise<Sql> {
     if (this.sql) return this.sql;
@@ -1316,6 +1332,7 @@ export class FileService {
       job.state === 'cancelled'
     )
       return job;
+    await stopRunner(jobId);
     await removeProcessingJob({
       env: this.config.env,
       redisUrl: this.config.queue.redisUrl,
@@ -1351,7 +1368,9 @@ export class FileService {
       record.metadata.filevoraSource === 'remote-url' &&
       record.uploadState !== 'verified'
     ) {
-      const progress = this.remoteProgress.get(fileId);
+      const progress =
+        this.remoteProgress.get(fileId) ??
+        (await sharedDownloadProgress(fileId));
       const failed = record.processingState === 'failed';
       const total = progress?.total ?? null;
       const received = progress?.received ?? 0;
@@ -1468,7 +1487,9 @@ export class FileService {
           ? 'succeeded'
           : state === 'failed'
             ? 'failed'
-            : 'queued';
+            : state === 'cancelled'
+              ? 'cancelled'
+              : 'queued';
     const now = new Date(job.timestamp).toISOString();
     return {
       id: job.id ?? jobId,
@@ -1734,7 +1755,14 @@ export class FileService {
     const timer = setTimeout(() => stop.abort(), this.config.remote.timeoutMs);
     this.remoteStops.add(stop);
     this.remoteProgress.set(fileId, { received: 0, total: null });
-    void this.finishRemote(fileId, input.url, ctx, stop.signal).finally(() => {
+    const downloadStarted = Date.now();
+    void this.finishRemote(
+      fileId,
+      input.url,
+      ctx,
+      stop.signal,
+      downloadStarted,
+    ).finally(() => {
       clearTimeout(timer);
       this.remoteStops.delete(stop);
       this.remoteProgress.delete(fileId);
@@ -1747,6 +1775,7 @@ export class FileService {
     url: string,
     ctx: RequestContext,
     signal: AbortSignal,
+    startedAtMs: number,
   ): Promise<void> {
     let key: string | undefined;
     try {
@@ -1756,6 +1785,11 @@ export class FileService {
         signal,
         onProgress: (received, total) => {
           this.remoteProgress.set(fileId, { received, total });
+          const ratio = total && total > 0 ? received / total : 0;
+          void recordProcessingProgress(fileId, ratio, startedAtMs, {
+            received,
+            total,
+          }).catch(() => undefined);
         },
       });
       if (!mimeAllowed(remote.mime, this.config.defaults.allowedMimeTypes)) {

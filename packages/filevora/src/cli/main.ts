@@ -250,12 +250,21 @@ export async function runCli(
     if (command === 'worker') {
       if (sub === '--help' || args.includes('--help')) {
         out.stdout(
-          'filevora worker\nPoll the durable queue in this process. Does not spawn another worker.\n',
+          [
+            'filevora worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]',
+            'Poll the processing queue in this process. Does not spawn another worker.',
+            '  --once          drain one ready job, then exit',
+            '  --max-jobs      exit after N jobs',
+            '  --max-idle-ms   exit after M ms with an empty queue',
+            '  --config        load JSON options written for an embedded worker',
+            'Redis uses BullMQ. Without REDIS_URL the queue is files under the storage root.',
+            '',
+          ].join('\n'),
         );
         return 0;
       }
       const { runWorker } = await import('../worker/run.js');
-      await runWorker({});
+      await runWorker(workerRunFromArgs(args, env));
       return 0;
     }
     out.stderr(`Unknown command. Run filevora --help.\n`);
@@ -264,6 +273,39 @@ export async function runCli(
     printError(out, json || command === 'config', error);
     return 1;
   }
+}
+
+function workerRunFromArgs(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): {
+  once?: boolean;
+  limit?: number;
+  maxIdleMs?: number;
+} {
+  const once = args.includes('--once');
+  const jobs = flagValue(args, '--max-jobs');
+  const idle = flagValue(args, '--max-idle-ms');
+  const configPath = flagValue(args, '--config');
+  if (jobs !== undefined && (!/^\d+$/.test(jobs) || Number(jobs) < 1)) {
+    throw new Error('--max-jobs must be a positive integer.');
+  }
+  if (idle !== undefined && (!/^\d+$/.test(idle) || Number(idle) < 1)) {
+    throw new Error('--max-idle-ms must be a positive integer.');
+  }
+  if (configPath) env.FILEVORA_CONFIG_PATH = configPath;
+  return {
+    ...(once ? { once: true } : {}),
+    ...(jobs !== undefined ? { limit: Number(jobs) } : {}),
+    ...(idle !== undefined ? { maxIdleMs: Number(idle) } : {}),
+  };
+}
+
+function flagValue(args: string[], flag: string): string | undefined {
+  const prefixed = `${flag}=`;
+  const inline = args.find((arg) => arg.startsWith(prefixed));
+  if (inline) return inline.slice(prefixed.length);
+  return readOption(args, flag);
 }
 
 function readOption(args: string[], flag: string): string | undefined {

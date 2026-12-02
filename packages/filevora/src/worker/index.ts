@@ -15,6 +15,10 @@ export async function startWorker(
     ...(options.config ? { options: options.config } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.once ? { once: true } : {}),
+    ...(options.limit !== undefined ? { limit: options.limit } : {}),
+    ...(options.maxIdleMs !== undefined
+      ? { maxIdleMs: options.maxIdleMs }
+      : {}),
   });
 }
 

@@ -32,7 +32,7 @@ Progress: snapshots and webhook bodies get an optional `description` object, `{ 
 - It exists only when the asset asked for a description. Other assets keep the exact snapshot they had.
 - `status` is the stored status (`pending`, `done`, `failed`). `pending` covers queued and running.
 - `terminal` is true when the status is `done` or `failed`, and also when the asset's processing ended in `failed`, `quarantined`, or `deleted`, because no description job can start after that.
-- `errorCode` is the constant `DESCRIPTION_FAILED` and appears only when the status is `failed`. The provider message stays in `description.error` on the asset record.
+- `errorCode` is the constant `DESCRIPTION_FAILED` and appears only when the status is `failed`. `description.error` on the asset record is the catalog message for that failure, never the provider text.
 - `state` and `terminal` keep their meaning: processing only.
 
 SSE: for an asset with a `description` that is not terminal, the stream stays open after processing is terminal and closes when `description.terminal` is true. Assets without a description close exactly as before. A description that was never queued must not hold a connection open, so the stream closes after `descriptionTimeoutMs` (default 10 minutes) with the last snapshot sent. The JSON `Accept` form is unaffected.
@@ -45,7 +45,7 @@ Reporting description state through `state` or `terminal` would make a failed de
 
 ## Security and reliability
 
-The progress and webhook bodies carry a constant code only. The safety scan is untouched: an asset the scanner rejects is quarantined before any description can read its bytes, and a test asserts that Gemini is never called for it.
+The progress and webhook bodies carry a constant code only. `description.error` stores the catalog message, not the provider reply. The status becomes `done` only after tags are written and the embedding attempt has finished, so a reader that sees `done` also finds the tags. The safety scan is untouched: an asset the scanner rejects is quarantined before any description can read its bytes, and a test asserts that Gemini is never called for it.
 
 ## Tests
 

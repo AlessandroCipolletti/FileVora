@@ -418,11 +418,12 @@ async function redisCheck(
       id: 'redis',
       status: 'warn',
       required: false,
-      message: 'REDIS_URL is not set.',
+      message:
+        'REDIS_URL is not set. The worker uses the local filesystem queue.',
       code: 'DOCTOR_REDIS_UNSET',
       explanation:
-        'Processing and webhook delivery use BullMQ. Without Redis those jobs cannot run.',
-      fix: 'Set REDIS_URL to a Redis server, for example redis://127.0.0.1:6379.',
+        'Without Redis, processing jobs are JSON files under the storage root. Set REDIS_URL to share a BullMQ queue across machines.',
+      fix: 'Set REDIS_URL to a Redis server, for example redis://127.0.0.1:6379, when more than one machine runs the worker.',
     });
   }
   const { Redis } = await import('ioredis');
