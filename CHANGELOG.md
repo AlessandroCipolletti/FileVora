@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-03
+
 ### Added
 
 - A filesystem processing queue when `REDIS_URL` is unset. Jobs, live progress, and FFmpeg runner pids live under `{storageRoot}/.filevora/`. `REDIS_URL` still selects BullMQ. `filevora doctor` warns, and names the filesystem queue, when Redis is unset. See ADR [0021](adr/0021-filesystem-queue.md).
