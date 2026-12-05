@@ -15,6 +15,8 @@ import {
   publishVideoPreset,
 } from '../processors/ffmpeg.js';
 import { publishImagePreset } from '../processors/image.js';
+import { publishMediaLibrary } from '../processors/media-library.js';
+import { invalidateDeliveryCache } from '../security/delivery-cache.js';
 import { publishNamedPreset } from '../presets/publish.js';
 import { findPreset } from '../presets/catalog.js';
 import {
@@ -553,6 +555,15 @@ async function executeJob(
             },
           });
         }
+        if (named.name === 'media-library') {
+          const names = await publishMediaLibrary(sql, storage, file, paths, {
+            timeoutMs: limits.timeoutMs,
+            maxPixels: config.processing.imageMaxPixels,
+          });
+          await ensureDescription(sql, storage, config, data.fileId);
+          await notifyTerminal(sql, config, data, 'processing.completed');
+          return { variants: names, processingState: 'ready' };
+        }
         if (named.delivery !== 'legacy') {
           const names = await publishNamedPreset({
             sql,
@@ -669,6 +680,7 @@ async function notifyTerminal(
   event: WebhookEventName,
 ): Promise<void> {
   await notifyAssetEvent(sql, config, data, event);
+  await invalidateDeliveryCache(data.tenantId, data.fileId);
 }
 
 /**

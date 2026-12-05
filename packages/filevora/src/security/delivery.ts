@@ -9,6 +9,7 @@ export interface DeliveryClaims {
   salt: string;
   download?: string;
   ip?: string;
+  disposition?: 'inline' | 'attachment';
 }
 
 export interface SignedDelivery {
@@ -30,6 +31,7 @@ export function signDeliveryToken(
   };
   if (claims.download) payload.d = claims.download;
   if (claims.ip) payload.ip = claims.ip;
+  if (claims.disposition) payload.disp = claims.disposition;
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const mac = createHmac('sha256', secret).update(body).digest('base64url');
   return `${body}.${mac}`;
@@ -94,6 +96,10 @@ export function verifyDeliveryToken(
   const salt = typeof record.s === 'string' ? record.s : '';
   const download = typeof record.d === 'string' ? record.d : undefined;
   const ip = typeof record.ip === 'string' ? record.ip : undefined;
+  const disposition =
+    record.disp === 'inline' || record.disp === 'attachment'
+      ? record.disp
+      : undefined;
   return {
     assetId: record.f,
     version: record.n,
@@ -101,6 +107,7 @@ export function verifyDeliveryToken(
     salt,
     ...(download ? { download } : {}),
     ...(ip ? { ip } : {}),
+    ...(disposition ? { disposition } : {}),
   };
 }
 

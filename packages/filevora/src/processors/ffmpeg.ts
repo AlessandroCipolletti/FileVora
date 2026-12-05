@@ -36,6 +36,7 @@ interface ProbeStream {
   sample_rate?: string;
   channels?: number;
   bit_rate?: string;
+  pix_fmt?: string;
 }
 
 export interface ProbeInfo {
@@ -47,6 +48,7 @@ export interface ProbeInfo {
   sampleRate?: number;
   channels?: number;
   bitRate?: number;
+  hasAlpha?: boolean;
 }
 
 export interface MediaTransform {
@@ -167,7 +169,19 @@ export async function probeMedia(
     ...(Number(audio?.bit_rate ?? parsed.format?.bit_rate) > 0
       ? { bitRate: Number(audio?.bit_rate ?? parsed.format?.bit_rate) }
       : {}),
+    ...(video?.pix_fmt?.includes('yuva') || video?.pix_fmt?.includes('rgba')
+      ? { hasAlpha: true }
+      : {}),
   };
+}
+
+/**
+ * Audio-only container, including a video stream with no picture
+ * (Chrome microphone WebM). A real picture is width and height above zero.
+ */
+export function isAudioOnlyProbe(probe: ProbeInfo): boolean {
+  const hasPicture = (probe.width ?? 0) > 0 && (probe.height ?? 0) > 0;
+  return !hasPicture && Boolean(probe.audioCodec);
 }
 
 export async function runFfmpeg(
@@ -446,6 +460,21 @@ async function publishMedia(
       throw fail('INVALID_RECIPE', {
         message: 'The media is longer than the configured maximum.',
       });
+    }
+    if (kind === 'video' && isAudioOnlyProbe(probe)) {
+      await sql.run(
+        'UPDATE files SET detected_mime = ?, updated_at = ? WHERE id = ?',
+        ['audio/webm', nowIso(), file.id],
+      );
+      return publishMedia(
+        sql,
+        storage,
+        { ...file, detected_mime: 'audio/webm' },
+        paths,
+        limits,
+        hooks,
+        'audio',
+      );
     }
     const work = mkdtempSync(path.join(tmpdir(), 'filevora-media-'));
     const names: string[] = [];

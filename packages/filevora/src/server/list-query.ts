@@ -1,6 +1,12 @@
 import { fail } from '../errors/error.js';
 
-export const ASSET_TYPES = ['image', 'video', 'document', 'audio'] as const;
+export const ASSET_TYPES = [
+  'image',
+  'video',
+  'document',
+  'audio',
+  'text',
+] as const;
 export const SORT_FIELDS = ['created', 'updated', 'size', 'filename'] as const;
 export const SORT_ORDERS = ['asc', 'desc'] as const;
 export const DESCRIPTION_STATUSES = ['pending', 'done', 'failed'] as const;
@@ -22,6 +28,7 @@ export const TAG_CATEGORIES = [
   'emotion',
   'kind',
   'language',
+  'custom',
 ] as const;
 
 export type AssetType = (typeof ASSET_TYPES)[number];
@@ -58,6 +65,8 @@ export interface ListQueryInput {
   visibility?: string;
   preset?: string;
   hasDescription?: boolean;
+  favorited?: boolean;
+  includeHidden?: boolean;
   sort?: string;
   order?: string;
 }
@@ -93,6 +102,8 @@ export interface ParsedListQuery {
   visibility?: 'public' | 'private';
   preset?: string;
   hasDescription?: boolean;
+  favorited: boolean;
+  includeHidden: boolean;
   sort: SortField;
   order: SortOrder;
 }
@@ -137,23 +148,28 @@ export function parseListQuery(
     .trim()
     .split(/\s+/)
     .filter((word) => word.length > 0);
+  const tagFilter =
+    tags.length > 0 || tagsAll.length > 0 || Boolean(input.tagCategory);
   const descriptionFilter =
-    tags.length > 0 ||
-    tagsAll.length > 0 ||
-    Boolean(input.tagCategory) ||
     words.length > 0 ||
     Boolean(input.descriptionStatus) ||
     input.hasDescription !== undefined;
+  if (tagFilter && config.metadata.mode !== 'stored') {
+    throw fail('DESCRIPTION_REQUIRES_DATABASE', {
+      message:
+        'Tag filters need a database. Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate.',
+    });
+  }
   if (descriptionFilter && !descriptionsEnabled(config)) {
     if (config.metadata.mode !== 'stored') {
       throw fail('DESCRIPTION_REQUIRES_DATABASE', {
         message:
-          'Tag and description filters need a database. Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate.',
+          'Description filters need a database. Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate.',
       });
     }
     throw fail('DESCRIPTION_NOT_CONFIGURED', {
       message:
-        'Tag and description filters need a Gemini API key. Set FILEVORA_GEMINI_API_KEY. Descriptions stay off until that variable is set.',
+        'Description filters need a Gemini API key. Set FILEVORA_GEMINI_API_KEY. Descriptions stay off until that variable is set.',
     });
   }
   if (category && tags.length === 0 && tagsAll.length === 0) {
@@ -277,6 +293,8 @@ export function parseListQuery(
     ...(input.hasDescription !== undefined
       ? { hasDescription: input.hasDescription }
       : {}),
+    favorited: input.favorited === true,
+    includeHidden: input.includeHidden === true,
     sort: sort as SortField,
     order: order as SortOrder,
   };
@@ -362,6 +380,12 @@ export function parseListSearchParams(params: URLSearchParams): ListQueryInput {
     ...(bool('hasDescription') !== undefined
       ? { hasDescription: bool('hasDescription') }
       : {}),
+    ...(bool('favorited') !== undefined
+      ? { favorited: bool('favorited') }
+      : {}),
+    ...(bool('includeHidden') !== undefined
+      ? { includeHidden: bool('includeHidden') }
+      : {}),
     ...(params.get('sort') ? { sort: params.get('sort') ?? undefined } : {}),
     ...(params.get('order') ? { order: params.get('order') ?? undefined } : {}),
   };
@@ -371,9 +395,19 @@ export function parseListSearchParams(params: URLSearchParams): ListQueryInput {
 export function storedFilterWhere(
   query: ParsedListQuery,
   tenantId: string,
+  principalId?: string,
 ): { where: string[]; params: unknown[] } {
   const params: unknown[] = [tenantId, 'verified'];
   const where = ['tenant_id = ?', 'deleted_at IS NULL', 'upload_state = ?'];
+  if (!query.includeHidden) {
+    where.push('(library_hidden IS NULL OR library_hidden = 0)');
+  }
+  if (query.favorited) {
+    where.push(
+      'id IN (SELECT asset_id FROM filevora_asset_favorites WHERE tenant_id = ? AND principal_id = ?)',
+    );
+    params.push(tenantId, principalId ?? '');
+  }
   if (query.kind) pushKind(where, params, query.kind);
   if (query.types.length > 0) {
     where.push(
@@ -470,8 +504,9 @@ export function storedFilterWhere(
 export function storedListSql(
   query: ParsedListQuery,
   tenantId: string,
+  principalId?: string,
 ): { sql: string; params: unknown[] } {
-  const { where, params } = storedFilterWhere(query, tenantId);
+  const { where, params } = storedFilterWhere(query, tenantId, principalId);
   const column = SORT_COLUMN[query.sort];
   if (query.cursor) {
     const op = query.order === 'desc' ? '<' : '>';
@@ -501,6 +536,8 @@ export interface ListRow {
   description_short?: string | null;
   visibility: string;
   preset: string | null;
+  library_hidden?: number | null;
+  text_content?: string | null;
 }
 
 export interface ListVariant {
@@ -520,10 +557,15 @@ export function rowMatches(
   if (query.kind && !kindMatches(mime, declared, query.kind)) return false;
   if (
     query.types.length > 0 &&
-    !query.types.some((type) => typeMatches(mime, declared, type))
+    !query.types.some((type) =>
+      type === 'text'
+        ? Boolean(row.text_content)
+        : typeMatches(mime, declared, type),
+    )
   ) {
     return false;
   }
+  if (!query.includeHidden && row.library_hidden === 1) return false;
   if (query.createdFrom && row.created_at < query.createdFrom) return false;
   if (query.createdTo && row.created_at > query.createdTo) return false;
   if (query.updatedFrom && row.updated_at < query.updatedFrom) return false;
@@ -780,6 +822,7 @@ function pushKind(where: string[], params: unknown[], kind: string): void {
 }
 
 function typeSql(type: AssetType, params: unknown[]): string {
+  if (type === 'text') return 'text_content IS NOT NULL';
   if (type === 'document') {
     params.push(
       'application/pdf',

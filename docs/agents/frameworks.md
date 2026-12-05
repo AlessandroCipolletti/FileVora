@@ -1,6 +1,6 @@
 # Framework helpers
 
-No UI components. Copy-paste examples are in [docs/frameworks.md](../frameworks.md).
+No UI components. Copy-paste examples are in [docs/frameworks.md](../frameworks.md). Map your workspace to `principal.tenantId` as in [host-integration.md](host-integration.md).
 
 - `filevora/next`: `createNextHandlers` for App Router route files, `uploadFormFile` for a server action body. The app file adds `'use server'`.
 - `filevora/express`: `expressMiddleware(handler)`.

@@ -33,6 +33,8 @@ import { verifyDeliveryToken } from 'filevora/server';
 const claims = verifyDeliveryToken(token, [currentKey, previousKey]);
 ```
 
+`signProxyUrl` (and `POST /files/:id/proxy`) always returns an HMAC `/content` URL that streams through Filevora, including when S3 could presign. The disposition is `inline`. `mintDownloadTicket` (and `POST /files/:id/download-ticket`) returns a short-lived URL (30–600 seconds, default 120) with `Content-Disposition: attachment` so a browser can download without reading the file in JavaScript.
+
 The token is `base64url(payload).hmac`. The payload contains the asset id, version, expiry, the asset's `url_salt`, and the optional download name and IP. `GET /content/:token` checks the signature, expiry, salt, and IP. Failures are HTTP 403:
 
 | Code | Cause |

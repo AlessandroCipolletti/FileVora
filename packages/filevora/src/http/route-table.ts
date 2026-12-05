@@ -3,7 +3,7 @@ import type { FileOperation } from '../types/index.js';
 export type ManifestMode = 'lite' | 'stored';
 
 export interface HttpRouteSpec {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   name: string;
   operation: FileOperation;
@@ -117,9 +117,22 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         preset: 'string?',
         visibility: 'private | public?',
         webhook: '{ url: string, secret?: string }?',
+        attrs: 'Record<string, string>?',
       },
     },
     response: { status: 202, body: 'FileRecord' },
+  },
+  {
+    method: 'POST',
+    path: '/files/text',
+    name: 'create-text',
+    operation: 'file.import',
+    modes: ['lite', 'stored'],
+    auth: 'principal',
+    request: {
+      body: '{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string> }',
+    },
+    response: { status: 201, body: 'FileRecord' },
   },
   {
     method: 'POST',
@@ -142,7 +155,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
       query: {
         limit: 'number?',
         cursor: 'string?',
-        type: 'image|video|document|audio?',
+        type: 'image|video|document|audio|text?',
         createdFrom: 'iso?',
         createdTo: 'iso?',
         updatedFrom: 'iso?',
@@ -164,6 +177,8 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         visibility: 'public|private?',
         preset: 'string?',
         hasDescription: 'boolean?',
+        favorited: 'boolean?',
+        includeHidden: 'boolean?',
         sort: 'created|updated|size|filename?',
         order: 'asc|desc?',
         tag: 'string?',
@@ -249,7 +264,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     modes: ['lite', 'stored'],
     auth: 'principal',
     request: {
-      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset? }',
+      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }',
     },
     response: {
       status: 201,
@@ -343,6 +358,123 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
       body: '{ expiresInSeconds?: number }?',
     },
     response: { status: 200, body: 'DeliveryResult' },
+  },
+  {
+    method: 'PATCH',
+    path: '/files/:fileId/attrs',
+    name: 'patch-attrs',
+    operation: 'file.visibility',
+    modes: ['lite', 'stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ attrs: Record<string, string> }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'PUT',
+    path: '/files/:fileId/attrs',
+    name: 'replace-attrs',
+    operation: 'file.visibility',
+    modes: ['lite', 'stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ attrs: Record<string, string> }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'PUT',
+    path: '/files/:fileId/tags',
+    name: 'replace-tags',
+    operation: 'file.visibility',
+    modes: ['stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ tags: { tag: string, category?: string }[] }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'POST',
+    path: '/files/:fileId/tags',
+    name: 'add-tags',
+    operation: 'file.visibility',
+    modes: ['stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ tags: { tag: string, category?: string }[] }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'DELETE',
+    path: '/files/:fileId/tags',
+    name: 'remove-tags',
+    operation: 'file.visibility',
+    modes: ['stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ tags: { tag: string, category?: string }[] }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'PUT',
+    path: '/files/:fileId/favorite',
+    name: 'favorite',
+    operation: 'file.visibility',
+    modes: ['stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ favorite: boolean }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'PUT',
+    path: '/files/:fileId/library-hidden',
+    name: 'library-hidden',
+    operation: 'file.visibility',
+    modes: ['lite', 'stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ hidden: boolean }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'POST',
+    path: '/files/:fileId/proxy',
+    name: 'proxy',
+    operation: 'delivery.sign',
+    modes: ['lite', 'stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ version?: string, expiresIn?: number }',
+    },
+    response: { status: 200, body: '{ url, expiresAt }' },
+  },
+  {
+    method: 'POST',
+    path: '/files/:fileId/download-ticket',
+    name: 'download-ticket',
+    operation: 'delivery.sign',
+    modes: ['lite', 'stored'],
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ version?: string, filename?: string, expiresIn?: number }',
+    },
+    response: { status: 200, body: '{ url, expiresAt }' },
   },
   {
     method: 'PUT',

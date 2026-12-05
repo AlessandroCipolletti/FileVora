@@ -454,6 +454,17 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'assetListFilters',
     'semanticSearch',
     'libraryMethods',
+    'hostAttrs',
+    'manualTags',
+    'textAssets',
+    'favorites',
+    'libraryHidden',
+    'mediaLibraryPreset',
+    'heicIngest',
+    'audioOnlyWebm',
+    'deliveryUrlCache',
+    'storageProxy',
+    'downloadTickets',
   ]);
   for (const [id, status] of Object.entries(manifest.features)) {
     if (status === 'tested')

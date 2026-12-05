@@ -4,15 +4,15 @@ Use `GET /files` for exact filters. For meaning-based search use `POST /files/se
 
 Default sort is `created` descending, then `id` descending. Keep `sort`, `order`, and the filters when you pass `nextCursor` back as `cursor`. `limit` defaults to 20 and cannot exceed 100.
 
-`type` accepts `image`, `video`, `document`, `audio`. One or many, repeated or comma-separated. `document` means PDF, text, CSV, and Office files.
+`type` accepts `image`, `video`, `document`, `audio`, and `text`. One or many, repeated or comma-separated. `document` means PDF, text, CSV, and Office files. `text` means a text-only asset (`textContent`, no object).
 
 Dates are ISO 8601. `createdFrom=2026-10-01` is the start of that UTC day. `createdTo=2026-10-31` includes that whole day. `createdFrom` after `createdTo` is `LIST_QUERY_INVALID`.
 
-Tags are matched case-insensitively on `filevora_asset_tags`. `tags` is any-of. `tagsAll` is all-of. Scope a tag with `emotion:joyful`, `kind:speech`, or `language:italian`, or set `tagCategory` for every plain tag. Categories: `subject`, `action`, `style`, `purpose`, `emotion`, `kind`, `language`.
+Tags are matched case-insensitively on `filevora_asset_tags`. `tags` is any-of. `tagsAll` is all-of. Scope a tag with `emotion:joyful`, `kind:speech`, or `language:italian`, or set `tagCategory` for every plain tag. Categories: `subject`, `action`, `style`, `purpose`, `emotion`, `kind`, `language`, `custom`. Hosts write tags with `PUT /files/:id/tags`. Gemini descriptions replace only tags they wrote.
 
 Other filters: `mime` (exact, or a prefix ending in `/`), `filename`, `sizeMin`, `sizeMax`, `durationMin`, `durationMax` (milliseconds), `widthMin`, `heightMin`, `status`, `visibility` (`public` or `private`), `preset`, `updatedFrom`, `updatedTo`. `sort` is `created`, `updated`, `size`, or `filename`. `order` is `asc` or `desc`.
 
-`tag`, `tags`, `tagsAll`, `tagCategory`, `q`, `descriptionStatus`, and `hasDescription` require stored mode and `FILEVORA_GEMINI_API_KEY`. Otherwise the response is `DESCRIPTION_REQUIRES_DATABASE` (lite) or `DESCRIPTION_NOT_CONFIGURED` (no key), with the fix hint. Do not retry the same query unchanged.
+`tag`, `tags`, `tagsAll`, and `tagCategory` require stored mode. They do not require `FILEVORA_GEMINI_API_KEY`. Lite mode returns `DESCRIPTION_REQUIRES_DATABASE`. `q`, `descriptionStatus`, and `hasDescription` also require the Gemini key, or the response is `DESCRIPTION_NOT_CONFIGURED`. Do not retry the same query unchanged. `favorited` requires stored mode. Hidden assets stay out of the list unless `includeHidden=true`.
 
 Type, date, size, mime, filename, dimensions, duration, visibility, preset, and processing status work in lite and stored mode. `GET /assets` does not. Lite reads cards for one tenant. It does not scan every object in the bucket.
 

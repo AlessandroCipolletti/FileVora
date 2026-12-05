@@ -103,12 +103,13 @@ async function describeAsset(
          description_error = NULL, description_model = ?, updated_at = ? WHERE id = ?`,
         [long, short, config.gemini.model, now, fileId],
       );
-      await sql.run('DELETE FROM filevora_asset_tags WHERE asset_id = ?', [
-        fileId,
-      ]);
+      await sql.run(
+        `DELETE FROM filevora_asset_tags WHERE asset_id = ? AND (origin IS NULL OR origin = 'gemini')`,
+        [fileId],
+      );
       for (const tag of tags) {
         await sql.run(
-          'INSERT INTO filevora_asset_tags (asset_id, tag, category) VALUES (?, ?, ?)',
+          `INSERT INTO filevora_asset_tags (asset_id, tag, category, origin) VALUES (?, ?, ?, 'gemini')`,
           [fileId, tag.tag, tag.category],
         );
       }

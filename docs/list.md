@@ -17,7 +17,10 @@ Repeat a parameter or send a comma list.
 | `kind` | Older prefix filter: `image`, `video`, `audio`, `pdf`, `tabular`. |
 | `tags` | Any of these tags. |
 | `tagsAll` | Every tag must be present. |
-| `tagCategory` | Limit `tag`, `tags`, and `tagsAll` to one category: `subject`, `action`, `style`, `purpose`, `emotion`, `kind`, `language`. |
+| `tagCategory` | Limit `tag`, `tags`, and `tagsAll` to one category: `subject`, `action`, `style`, `purpose`, `emotion`, `kind`, `language`, `custom`. |
+| `favorited` | Only assets the current principal has favorited. Stored mode. |
+| `includeHidden` | Include assets hidden from the library. Default lists omit them. |
+| `type=text` | Text-only assets (`textContent`, no object). |
 | `q` | Words that must all appear in `description_short` or `description_long`. Matching is case-insensitive. `%` and `_` are matched as characters. |
 | `mime` | Exact type, or a prefix when the value ends in `/` (`audio/`). |
 | `filename` | Case-insensitive substring of the original filename. |
@@ -35,7 +38,7 @@ A tag may name its category: `kind:speech`, `language:italian`, `emotion:joyful`
 
 ## Description filters
 
-`tag`, `tags`, `tagsAll`, `tagCategory`, `q`, `descriptionStatus` (`pending`, `done`, `failed`), and `hasDescription` are read only when descriptions are enabled: stored mode and `FILEVORA_GEMINI_API_KEY`.
+`tag`, `tags`, `tagsAll`, and `tagCategory` need stored mode. They do not need a Gemini key. Hosts can set tags with `PUT /files/:id/tags`. `q`, `descriptionStatus` (`pending`, `done`, `failed`), and `hasDescription` still need stored mode and `FILEVORA_GEMINI_API_KEY`.
 
 Lite mode returns `DESCRIPTION_REQUIRES_DATABASE`. Stored mode without a key returns `DESCRIPTION_NOT_CONFIGURED`. The filter is not ignored.
 

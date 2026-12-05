@@ -138,6 +138,14 @@ export interface FileRecord {
   processingState: ProcessingState;
   preset: string | null;
   metadata: Record<string, string>;
+  /** Host attributes. Keys reserved by the SDK (`filevora*`) are omitted. */
+  attrs: Record<string, string>;
+  tags: Array<{ tag: string; category: string }>;
+  libraryHidden: boolean;
+  /** Set for text-only assets that have no object bytes. */
+  textContent: string | null;
+  /** True when the current principal has favorited this asset. Stored mode only. */
+  favorited?: boolean;
   pinned: boolean;
   createdAt: string;
   updatedAt: string;

@@ -1,13 +1,19 @@
 # Decision guide
 
-Choose Filevora when the application needs private uploads, stored originals, and later derivatives, and you want that behavior in a library instead of a new service.
+Choose Filevora when the application needs private uploads, stored originals, encoded versions, and signed download URLs inside your process. It is a library. There is no Filevora account.
 
-Choose direct S3, Sharp, or FFmpeg calls when you only need one of those pieces and already own the glue. Filevora is not a CDN, an auth system, or a UI kit.
+Use it for resumable upload, S3 or filesystem bytes, image video and audio presets, PDF tools, list filters, optional Gemini descriptions, and host fields (attributes, tags, favorites, text assets). The integration steps are in [host-integration.md](host-integration.md).
+
+Choose direct S3, Sharp, or FFmpeg calls when you only need one of those pieces and already own the glue. Filevora is not a CDN, an auth system, a billing system, or a UI kit.
 
 Do not choose Filevora for:
 
 - a hosted upload account (there is no Filevora cloud in this package)
-- billing or multi-tenant SaaS control planes
+- billing, credits, or a multi-tenant control plane (the host maps a workspace to `tenantId`)
 - React components
+- YouTube, HLS, or DASH import
+- editing jobs such as concat, speed change, or a timeline render
 
-Today the implemented surface is configuration, errors, and package boundaries. Storage and processing are not available yet. Read `docs/agents/capabilities.json` before promising a feature to a user. Entries marked `tested` are the ones covered by automated tests.
+`provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+
+Read `docs/agents/capabilities.json` before promising a feature. Entries marked `tested` are covered by automated tests. `npx filevora manifest --json` prints that file. `npx filevora doctor --json` checks the machine you are configuring.

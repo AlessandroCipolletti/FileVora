@@ -96,22 +96,38 @@ export function sanitizeFilename(input: string): string {
   return sliced.length > 0 ? sliced : 'file';
 }
 
+/** Host attribute bag. Keys starting with `filevora` are reserved for the SDK. */
 export function metadataObject(input: unknown): Record<string, string> {
   if (input === undefined) return {};
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new Error('metadata must be an object of strings');
   }
   const entries = Object.entries(input as Record<string, unknown>);
-  if (entries.length > 32) throw new Error('metadata has too many keys');
+  if (entries.length > 64) throw new Error('metadata has too many keys');
   const output: Record<string, string> = {};
   for (const [key, value] of entries) {
     if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(key))
       throw new Error('metadata key is invalid');
-    if (typeof value !== 'string' || value.length > 500)
-      throw new Error('metadata values must be short strings');
+    if (key.startsWith('filevora')) throw new Error('metadata key is reserved');
+    if (typeof value !== 'string' || value.length > 4000)
+      throw new Error(
+        'metadata values must be strings of at most 4000 characters',
+      );
     output[key] = value;
   }
-  if (JSON.stringify(output).length > 8000)
+  if (JSON.stringify(output).length > 32_768)
     throw new Error('metadata is too large');
   return output;
+}
+
+/** Public host keys. SDK keys (`filevora*`) stay internal. */
+export function publicAttrs(
+  metadata: Record<string, string>,
+): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (key.startsWith('filevora')) continue;
+    if (typeof value === 'string') attrs[key] = value;
+  }
+  return attrs;
 }

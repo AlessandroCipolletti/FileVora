@@ -21,6 +21,11 @@ export async function migrate(
     'ALTER TABLE filevora_assets ADD COLUMN described_at TEXT',
     'ALTER TABLE filevora_assets ADD COLUMN description_model TEXT',
     'ALTER TABLE filevora_assets ADD COLUMN describe_requested INTEGER DEFAULT 0',
+    'ALTER TABLE filevora_assets ADD COLUMN library_hidden INTEGER DEFAULT 0',
+    'ALTER TABLE filevora_assets ADD COLUMN text_content TEXT',
+    dialect === 'mysql'
+      ? "ALTER TABLE filevora_asset_tags ADD COLUMN origin VARCHAR(32) NOT NULL DEFAULT 'manual'"
+      : "ALTER TABLE filevora_asset_tags ADD COLUMN origin TEXT DEFAULT 'manual'",
     ...postMigrateStatements(dialect),
   ]) {
     try {

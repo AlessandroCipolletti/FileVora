@@ -49,7 +49,7 @@ const tools = [
   {
     name: 'list_files',
     description:
-      'Validate GET /files filters and return the query to send. Does not open the database. Description filters need stored mode and FILEVORA_GEMINI_API_KEY.',
+      'Validate GET /files filters and return the query to send. Does not open the database. Tag filters need stored mode and do not need a Gemini key. q, descriptionStatus, and hasDescription need stored mode and FILEVORA_GEMINI_API_KEY. favorited needs stored mode.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -57,7 +57,7 @@ const tools = [
         query: {
           type: 'object',
           description:
-            'type, createdFrom, createdTo, updatedFrom, updatedTo, tags, tagsAll, tagCategory, q, mime, filename, sizeMin, sizeMax, durationMin, durationMax, widthMin, heightMin, status, descriptionStatus, visibility, preset, hasDescription, sort, order, limit, cursor',
+            'type (image, video, document, audio, text), createdFrom, createdTo, updatedFrom, updatedTo, tags, tagsAll, tagCategory, q, mime, filename, sizeMin, sizeMax, durationMin, durationMax, widthMin, heightMin, status, descriptionStatus, visibility, preset, hasDescription, favorited, includeHidden, sort, order, limit, cursor',
         },
       },
     },

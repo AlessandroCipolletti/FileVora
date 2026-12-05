@@ -180,6 +180,7 @@ async function dispatch(
           ...(booleanField(body, 'describe') !== undefined
             ? { describe: booleanField(body, 'describe') }
             : {}),
+          ...(attrsField(body) ? { attrs: attrsField(body) } : {}),
         },
         ctx,
       ),
@@ -291,10 +292,33 @@ async function dispatch(
           ...(booleanField(record, 'describe') !== undefined
             ? { describe: booleanField(record, 'describe') }
             : {}),
+          ...(attrsField(record) ? { attrs: attrsField(record) } : {}),
         },
         ctx,
       ),
       202,
+      requestId,
+    );
+  }
+  if (route.name === 'create-text') {
+    const record = asRecord(await readJson(request));
+    const text = stringField(record, 'text') ?? '';
+    const name = stringField(record, 'name');
+    const visibility =
+      record.visibility === 'public' || record.visibility === 'private'
+        ? record.visibility
+        : undefined;
+    return json(
+      await options.files.createTextAsset(
+        {
+          text,
+          ...(name ? { name } : {}),
+          ...(visibility ? { visibility } : {}),
+          ...(attrsField(record) ? { attrs: attrsField(record) } : {}),
+        },
+        ctx,
+      ),
+      201,
       requestId,
     );
   }
@@ -518,6 +542,100 @@ async function dispatch(
       requestId,
     );
   }
+  if (
+    (route.name === 'patch-attrs' || route.name === 'replace-attrs') &&
+    route.fileId
+  ) {
+    const record = asRecord(await readJson(request));
+    return json(
+      await options.files.patchAttrs(
+        route.fileId,
+        attrsField(record) ?? {},
+        ctx,
+        route.name === 'replace-attrs' ? 'replace' : 'merge',
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (
+    (route.name === 'replace-tags' ||
+      route.name === 'add-tags' ||
+      route.name === 'remove-tags') &&
+    route.fileId
+  ) {
+    const record = asRecord(await readJson(request));
+    const tags = tagList(record.tags);
+    const file =
+      route.name === 'add-tags'
+        ? await options.files.addTags(route.fileId, tags, ctx)
+        : route.name === 'remove-tags'
+          ? await options.files.removeTags(route.fileId, tags, ctx)
+          : await options.files.replaceTags(route.fileId, tags, ctx);
+    return json(file, 200, requestId);
+  }
+  if (route.name === 'favorite' && route.fileId) {
+    const record = asRecord(await readJson(request));
+    return json(
+      await options.files.setFavorite(
+        route.fileId,
+        record.favorite === true,
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'library-hidden' && route.fileId) {
+    const record = asRecord(await readJson(request));
+    return json(
+      await options.files.setLibraryHidden(
+        route.fileId,
+        record.hidden === true,
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'proxy' && route.fileId) {
+    const record = asRecord(await readJson(request).catch(() => ({})));
+    const version = stringField(record, 'version');
+    const expiresIn = numberField(record, 'expiresIn');
+    return json(
+      await options.files.signProxyUrl(
+        route.fileId,
+        {
+          ...(version ? { version } : {}),
+          ...(expiresIn ? { expiresIn } : {}),
+          baseUrl: `${origin}${basePath}`,
+        },
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'download-ticket' && route.fileId) {
+    const record = asRecord(await readJson(request).catch(() => ({})));
+    const version = stringField(record, 'version');
+    const filename = stringField(record, 'filename');
+    const expiresIn = numberField(record, 'expiresIn');
+    return json(
+      await options.files.mintDownloadTicket(
+        route.fileId,
+        {
+          ...(version ? { version } : {}),
+          ...(filename ? { filename } : {}),
+          ...(expiresIn ? { expiresIn } : {}),
+          baseUrl: `${origin}${basePath}`,
+        },
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
   if (route.name === 'visibility' && route.fileId) {
     const body = await readJson(request);
     const record = asRecord(body);
@@ -575,7 +693,7 @@ async function sendContent(
     'content-type': opened.contentType,
     'x-content-type-options': 'nosniff',
     'cache-control': 'private, no-store',
-    'content-disposition': `attachment; filename="${opened.fileName.replace(/"/g, '')}"`,
+    'content-disposition': `${opened.disposition ?? 'attachment'}; filename="${opened.fileName.replace(/"/g, '')}"`,
     'accept-ranges': 'bytes',
     'x-request-id': requestId,
   });
@@ -724,6 +842,36 @@ function stringField(
   key: string,
 ): string | undefined {
   return typeof record[key] === 'string' ? record[key] : undefined;
+}
+
+function attrsField(
+  record: Record<string, unknown>,
+): Record<string, string> | undefined {
+  const value = record.attrs ?? record.metadata;
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return undefined;
+  const attrs: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string') attrs[key] = item;
+  }
+  return attrs;
+}
+
+function tagList(value: unknown): Array<{ tag: string; category?: string }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const record = item as { tag?: unknown; category?: unknown };
+    if (typeof record.tag !== 'string') return [];
+    return [
+      {
+        tag: record.tag,
+        ...(typeof record.category === 'string'
+          ? { category: record.category }
+          : {}),
+      },
+    ];
+  });
 }
 
 function numberField(

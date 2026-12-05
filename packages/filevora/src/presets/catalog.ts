@@ -52,6 +52,17 @@ const imageResize = (
 
 export const BUILTIN_PRESETS: NamedPreset[] = [
   {
+    name: 'media-library',
+    families: ['image', 'video', 'audio'],
+    source: 'builtin',
+    delivery: 'legacy',
+    outputs: [
+      imageResize('HD', 5000),
+      imageResize('STD', 2500),
+      imageResize('SD', 640),
+    ],
+  },
+  {
     name: 'web-optimized',
     families: ['image', 'video', 'audio'],
     source: 'builtin',

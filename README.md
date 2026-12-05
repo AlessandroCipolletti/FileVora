@@ -124,7 +124,8 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. Stored mode only. `describe` overrides `FILEVORA_DESCRIBE_ASSETS` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
 - **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload` and `useAssetProgress` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
 - **Metadata databases.** Lite has none. Stored uses PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme.
-- **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. Public downloads use `/public`. `signUrl` signs a version. `POST /files/:assetId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
+- **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:assetId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
+- **Host fields.** String `attrs` on create and `PATCH /files/:id/attrs`. Manual tags, per-user favorites, and hide-from-library need the notes in [docs/agents/host-integration.md](docs/agents/host-integration.md). `POST /files/text` stores text with no encode job. Preset `media-library` publishes `HD`, `STD`, and `SD`.
 
 `provider: "managed"` throws `FEATURE_NOT_AVAILABLE`. This package does not bill, issue accounts, or render a UI.
 
@@ -191,7 +192,7 @@ await fetch(grant.url!, { method: 'PUT', headers: grant.headers, body });
 const file = await files.completeDirectUpload(grant.sessionId, {}, ctx);
 ```
 
-**`createFromUrl({ url, preset?, visibility?, webhook?, describe? }, ctx): Promise<FileRecord>`** returns the asset before the download finishes, then downloads, sniffs, and queues the preset. Errors: `INVALID_CONFIG` (no `url`), `REMOTE_URL_SCHEME`, `REMOTE_URL_CREDENTIALS`, `REMOTE_URL_PORT`, `REMOTE_URL_HOST`, `REMOTE_URL_BLOCKED`.
+**`createFromUrl({ url, preset?, visibility?, webhook?, describe?, attrs?, metadata? }, ctx): Promise<FileRecord>`** returns the asset before the download finishes, then downloads, sniffs, and queues the preset. Pass one progressive http(s) file. A YouTube page, HLS playlist, or DASH manifest is not a media file. Resolve those in the host first. Errors: `INVALID_CONFIG` (no `url`), `REMOTE_URL_SCHEME`, `REMOTE_URL_CREDENTIALS`, `REMOTE_URL_PORT`, `REMOTE_URL_HOST`, `REMOTE_URL_BLOCKED`.
 
 ```ts
 const imported = await files.createFromUrl({ url: 'https://example.com/logo.png', preset: 'thumbnail' }, ctx);
@@ -341,6 +342,20 @@ const ok = verifyWebhookSignature({
 });
 ```
 
+### Host fields and delivery
+
+Full steps for another application are in [docs/agents/host-integration.md](docs/agents/host-integration.md).
+
+**`patchAttrs(assetId, attrs, ctx, mode?): Promise<FileRecord>`** merges string attributes. Pass `'replace'` to drop previous host keys. Keys starting with `filevora` are rejected. `PATCH /files/:id/attrs` merges. `PUT /files/:id/attrs` replaces.
+
+**`replaceTags` / `addTags` / `removeTags`** edit manual tags. Stored mode, or `DESCRIPTION_REQUIRES_DATABASE`. A later Gemini description does not delete manual tags.
+
+**`setFavorite(assetId, favorite, ctx)`** is per principal inside the tenant. Stored mode. **`setLibraryHidden(assetId, hidden, ctx)`** hides the asset from the default list.
+
+**`createTextAsset({ text, name?, attrs?, visibility? }, ctx)`** stores up to 200000 characters, marks the asset ready, and does not queue an encode. `POST /files/text`.
+
+**`signProxyUrl(assetId, { version?, expiresIn?, baseUrl? }, ctx)`** returns an inline HMAC URL that always streams through Filevora. **`mintDownloadTicket(assetId, { version?, filename?, expiresIn?, baseUrl? }, ctx)`** returns an attachment URL lasting 30–600 seconds (default 120).
+
 **`explainError(error, explainer?)`** returns the redacted error report plus an optional `suggestion` from your own explainer. **`redactConfig(files.config)`** returns the resolved config with secrets removed, like `filevora config validate`. `readManifest()` from `filevora/manifest` returns the capability manifest.
 
 ```ts
@@ -360,9 +375,10 @@ Routes come from `HTTP_ROUTES`. The host principal is required on every route ex
 | `POST` | `/sessions/:sessionId/abort` | Abort the session. | `abortUpload` |
 | `GET` | `/assets` | List asset ids. Stored mode only. | `listAssetIds` |
 | `POST` | `/retention/cleanup` | Run retention. Body `{ dryRun?: boolean }`. | `retentionSweep` |
-| `POST` | `/assets/from-url` | Import an http(s) URL. Optional `preset`. Returns the file record before the download finishes. | `createFromUrl` |
+| `POST` | `/assets/from-url` | Import a progressive http(s) file URL. Optional `preset` and `attrs`. Returns the file record before the download finishes. | `createFromUrl` |
+| `POST` | `/files/text` | Store a text asset. No encode job. Body `{ text, name?, visibility?, attrs? }`. | `createTextAsset` |
 | `POST` | `/files/batch` | Read many files by id. Body `{ assetIds }`. Returns `{ assets }`. | `getMany` |
-| `GET` | `/files` | List files for the tenant. Filters: type, dates, tags, `q`, mime, filename, size, duration, dimensions, status, visibility, preset. See [docs/list.md](docs/list.md). | `list` |
+| `GET` | `/files` | List files for the tenant. Filters include `type=text`, tags, `favorited`, and `includeHidden`. See [docs/list.md](docs/list.md). | `list` |
 | `POST` | `/files/semantic-search` | Semantic search. Stored mode and `FILEVORA_GEMINI_API_KEY`. See [docs/search.md](docs/search.md). | `semanticSearch` |
 | `GET` | `/files/:fileId` | Read one file. | `get` |
 | `DELETE` | `/files/:fileId` | Soft-delete the asset and its versions. | `delete` |
@@ -378,6 +394,15 @@ Routes come from `HTTP_ROUTES`. The host principal is required on every route ex
 | `GET` | `/content/:token` | Download bytes for a signed token. No principal. 403 with a `DELIVERY_*` code when the token is bad. | `openOriginal` |
 | `GET` | `/public/:assetId/:version` | Download a public asset with no signature. Private assets return `DELIVERY_PRIVATE`. | `openPublic` |
 | `PUT` | `/files/:fileId/visibility` | Set `public` or `private`. | `setVisibility` |
+| `PATCH` | `/files/:fileId/attrs` | Merge host string attributes. | `patchAttrs` |
+| `PUT` | `/files/:fileId/attrs` | Replace host string attributes. | `patchAttrs` with `'replace'` |
+| `PUT` | `/files/:fileId/tags` | Replace manual tags. Stored mode. | `replaceTags` |
+| `POST` | `/files/:fileId/tags` | Add manual tags. Stored mode. | `addTags` |
+| `DELETE` | `/files/:fileId/tags` | Remove manual tags. Stored mode. | `removeTags` |
+| `PUT` | `/files/:fileId/favorite` | Set or clear the caller’s favorite. Stored mode. Body `{ favorite }`. | `setFavorite` |
+| `PUT` | `/files/:fileId/library-hidden` | Hide or show the asset in the default list. Body `{ hidden }`. | `setLibraryHidden` |
+| `POST` | `/files/:fileId/proxy` | Sign an inline URL that always streams through Filevora. | `signProxyUrl` |
+| `POST` | `/files/:fileId/download-ticket` | Sign a short-lived attachment URL. | `mintDownloadTicket` |
 | `POST` | `/files/:fileId/revoke-urls` | Rotate the asset salt so older signed URLs fail. | `revokeUrls` |
 
 `GET /health` is not in that table. It exists only when the handler is created with `health: true` (or `{ path }`). It returns the doctor report (`files.doctor()`) with no authentication. HTTP 200 when required checks pass, 503 when one fails.

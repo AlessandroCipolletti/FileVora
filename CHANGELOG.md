@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added
+
+- Builtin preset `media-library` (HD / STD / SD ladder for image, video, and audio, including alpha WebM and source thumbs). Opt in with `FILES_DEFAULT_PRESET=media-library` or `defaults.preset`.
+- Host string attributes on create paths, with `PATCH` merge and `PUT` replace. Keys starting with `filevora` are rejected on host input.
+- Manual tags in stored mode (`replaceTags` / `addTags` / `removeTags`). Gemini describe replaces only Gemini-origin tags and leaves manual tags.
+- Text assets (`createTextAsset` / `POST /files/text`) with no encode job. List filter `type=text`.
+- Per-principal favorites and library hide (`setFavorite`, `setLibraryHidden`, list `favorited` / `includeHidden`). Favorites need stored mode.
+- `signProxyUrl` / `POST /files/:id/proxy` (always HMAC inline content) and `mintDownloadTicket` / `POST /files/:id/download-ticket` (short attachment URL).
+- Optional Redis delivery URL cache under `filevora:delivery:` when `REDIS_URL` is set (`FILEVORA_DELIVERY_URL_CACHE_ENABLED`, `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS`).
+- HEIC/HEIF decode via Sharp before the image ladder; audio-only containers (no picture) encode as audio.
+- Agent host-integration guide and index updates for automatic integrators. See ADR [0022](adr/0022-boostrad-file-parity.md).
+
+### Changed
+
+- Migrate also creates `filevora_asset_favorites` and ensures tag `origin` for manual vs Gemini tags.
+- Tag list filters need stored mode but no longer require a Gemini API key. Description search filters still do.
+
 ## 0.3.0 - 2026-12-03
 
 ### Added

@@ -2,6 +2,8 @@
 
 Filevora is the public npm SDK. Do not add billing, accounts, API-key issuance, a customer dashboard, UI components, or a hosted control plane. A separate private project will provide paid hosting later. In this repo, `managed` and `hybrid` providers throw `FEATURE_NOT_AVAILABLE`.
 
+An agent integrating Filevora into another application starts at [llms.txt](llms.txt) and [docs/agents/host-integration.md](docs/agents/host-integration.md). This file is for changing the SDK itself.
+
 ## Commands
 
 From the repository root, with pnpm and Node `>=22.13`:
@@ -49,7 +51,7 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 - `src/client` must not import Node built-ins, `sharp`, or cloud SDKs. `packages/filevora/test/m0.test.ts` bundles the source and the Vite output with esbuild to enforce that.
 - Do not point `new URL('./file.js', import.meta.url)` at a local module. Vite rewrites that into an inlined asset. The worker child path is `path.join(dirname, 'child.js')` so `dist/worker/child.js` stays a real file.
 - Processing progress is SSE consumed with `fetch`, so the host `Authorization` header is preserved. Polling is the fallback. Do not store signed URLs in the resume store. `history()` refetches them. See `adr/0017-processing-progress-channel.md` and `adr/0018-upload-history-storage.md`.
-- Encoding jobs go to BullMQ on `REDIS_URL`. Do not put the asset registry in Redis. Default metadata mode is `lite`: object storage plus Redis, and no SDK database file. A `FILEVORA_DATABASE_URL` selects stored mode. The URL scheme picks PostgreSQL, MySQL/MariaDB, or SQLite. Migrate creates only `filevora_assets` and `filevora_asset_versions`. Object keys are `{tenantHash}/{assetId}_{version}.{ext}`. `GET /files` works in lite for non-description filters. `GET /assets` and `filevora migrate` return `FEATURE_REQUIRES_STORED_MODE` in lite.
+- Encoding jobs go to BullMQ on `REDIS_URL`. Do not put the asset registry in Redis. The same Redis may cache delivery URL maps under `filevora:delivery:`. Default metadata mode is `lite`: object storage plus Redis, and no SDK database file. A `FILEVORA_DATABASE_URL` selects stored mode. The URL scheme picks PostgreSQL, MySQL/MariaDB, or SQLite. Migrate creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Object keys are `{tenantHash}/{assetId}_{version}.{ext}`. `GET /files` works in lite for filters that are not tags, favorites, or description search. `GET /assets` returns `FEATURE_REQUIRES_STORED_MODE` in lite. `filevora migrate` is the stored-mode schema command.
 - GitHub Actions runs typecheck, lint, knip, circular, build, and the test jobs as separate nodes. Local `pnpm run ci` and the pre-commit hook stay one script.
 - Examples under `examples/` are host-app wiring. The SDK does not ship a UI.
 - Architecture choices live in `adr/`. Change a decision with a new ADR, not a silent edit.

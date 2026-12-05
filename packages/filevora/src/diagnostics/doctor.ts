@@ -255,6 +255,7 @@ export async function runDoctor(
     }
   }
   checks.push(await redisCheck(config, env));
+  checks.push(deliveryCacheCheck(env));
   checks.push(
     binaryCheck(
       'ffmpeg',
@@ -404,6 +405,29 @@ function binaryCheck(
       ? `${command} answered ${args.join(' ')}.`
       : `${command} is required for media jobs.`,
     fix: found ? 'No change is required.' : fix,
+  });
+}
+
+function deliveryCacheCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const flag = env.FILEVORA_DELIVERY_URL_CACHE_ENABLED?.toLowerCase();
+  const disabled =
+    flag === '0' || flag === 'false' || flag === 'off' || flag === 'no';
+  const redis = Boolean(env.REDIS_URL || env.FILES_REDIS_URL);
+  const active = !disabled && redis;
+  return described({
+    id: 'delivery-url-cache',
+    status: 'pass',
+    required: false,
+    message: active
+      ? 'Delivery URL cache uses Redis under filevora:delivery:.'
+      : 'Delivery URL cache is off.',
+    code: 'OK',
+    explanation: disabled
+      ? 'FILEVORA_DELIVERY_URL_CACHE_ENABLED is false. Each delivery request signs URLs again.'
+      : redis
+        ? 'URL maps are cached until the configured TTL or until the asset changes.'
+        : 'No Redis URL is set, so the cache is a no-op.',
+    fix: 'Set REDIS_URL and leave FILEVORA_DELIVERY_URL_CACHE_ENABLED unset to cache signed URL maps.',
   });
 }
 

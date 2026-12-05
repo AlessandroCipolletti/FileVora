@@ -44,9 +44,16 @@ import type { Sql } from '../metadata/sqlite.js';
 import {
   metadataObject,
   mimeAllowed,
+  publicAttrs,
   sanitizeFilename,
   sniffMime,
 } from '../mime.js';
+import {
+  deliveryCacheKey,
+  invalidateDeliveryCache,
+  readDeliveryCache,
+  writeDeliveryCache,
+} from '../security/delivery-cache.js';
 import { assertRecipe, type MediaTransform } from '../processors/ffmpeg.js';
 import {
   normalizeCsv,
@@ -168,6 +175,8 @@ export interface OpenedContent {
   total: number;
   contentType: string;
   fileName: string;
+  /** `attachment` forces a download. `inline` is for proxy playback. */
+  disposition?: 'inline' | 'attachment';
 }
 
 export interface WatchProgressOptions {
@@ -227,6 +236,8 @@ interface FileRow {
   described_at?: string | null;
   description_model?: string | null;
   describe_requested?: number | null;
+  library_hidden?: number | null;
+  text_content?: string | null;
 }
 
 interface SessionRow {
@@ -580,6 +591,8 @@ export class FileService {
       mode?: 'single' | 'multipart';
       preset?: string;
       describe?: boolean;
+      metadata?: Record<string, string>;
+      attrs?: Record<string, string>;
     },
     ctx: RequestContext,
   ): Promise<DirectUploadGrant> {
@@ -626,6 +639,7 @@ export class FileService {
     );
     const preset = input.preset ?? this.config.defaults.preset;
     if (input.preset) assertKnownPreset(input.preset, this.config.presets);
+    const hostMeta = hostMetadataJson(input.attrs ?? input.metadata);
     const sql = await this.db();
     await sql.transaction(async () => {
       await sql.run(
@@ -633,7 +647,7 @@ export class FileService {
           id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
           original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
           pinned, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, 'private', 'authorized', 'none', ?, '{}', 0, ?, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, 'private', 'authorized', 'none', ?, ?, 0, ?, ?, NULL)`,
         [
           fileId,
           ctx.principal.tenantId,
@@ -642,6 +656,7 @@ export class FileService {
           mimeType,
           input.bytes,
           preset,
+          hostMeta,
           now,
           now,
         ],
@@ -654,7 +669,7 @@ export class FileService {
         `INSERT INTO upload_sessions (
           id, file_id, tenant_id, owner_id, status, transport, part_size, declared_bytes, part_count,
           expires_at, idempotency_key, declared_mime, filename, preset, metadata_json, checksum, created_at
-        ) VALUES (?, ?, ?, ?, 'authorized', ?, ?, ?, ?, ?, NULL, ?, ?, ?, '{}', NULL, ?)`,
+        ) VALUES (?, ?, ?, ?, 'authorized', ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?)`,
         [
           sessionId,
           fileId,
@@ -668,6 +683,7 @@ export class FileService {
           mimeType,
           filename,
           preset,
+          hostMeta,
           now,
         ],
       );
@@ -1709,6 +1725,8 @@ export class FileService {
       preset?: string;
       visibility?: Visibility;
       describe?: boolean;
+      metadata?: Record<string, string>;
+      attrs?: Record<string, string>;
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
@@ -1739,6 +1757,7 @@ export class FileService {
         visibility,
         preset,
         JSON.stringify({
+          ...hostMetadataRecord(input.attrs ?? input.metadata),
           filevoraSource: 'remote-url',
           ...(await this.checkedWebhook(input.webhook)),
         }),
@@ -2255,6 +2274,17 @@ export class FileService {
     const record = mapFile(row);
     record.variants = await loadVariants(await this.db(), row.id);
     await attachTags(await this.db(), record);
+    if (this.config.metadata.mode === 'stored') {
+      const favorite = await (
+        await this.db()
+      )
+        .get<{ asset_id: string }>(
+          'SELECT asset_id FROM filevora_asset_favorites WHERE tenant_id = ? AND principal_id = ? AND asset_id = ?',
+          [ctx.principal.tenantId, ctx.principal.id, record.id],
+        )
+        .catch(() => undefined);
+      record.favorited = Boolean(favorite);
+    }
     record.asset = toAssetInfo(record, { detailed: opts?.detailed ?? true });
     return record;
   }
@@ -2305,6 +2335,11 @@ export class FileService {
     query: ListQueryInput,
     ctx: RequestContext,
   ): Promise<Page<FileRecord>> {
+    if (query.favorited && this.config.metadata.mode !== 'stored') {
+      throw fail('FEATURE_REQUIRES_STORED_MODE', {
+        message: 'Favorites need stored metadata. Set FILEVORA_DATABASE_URL.',
+      });
+    }
     const parsed = parseListQuery(query, this.config);
     const rows =
       this.config.metadata.mode === 'stored'
@@ -2438,7 +2473,11 @@ export class FileService {
     query: ReturnType<typeof parseListQuery>,
     ctx: RequestContext,
   ): Promise<FileRow[]> {
-    const compiled = storedListSql(query, ctx.principal.tenantId);
+    const compiled = storedListSql(
+      query,
+      ctx.principal.tenantId,
+      ctx.principal.id,
+    );
     return (await this.db()).all<FileRow>(compiled.sql, compiled.params);
   }
 
@@ -2506,11 +2545,12 @@ export class FileService {
       }
       await this.audit(sql, ctx.principal, row.id, 'file.delete', {});
     });
+    await invalidateDeliveryCache(row.tenant_id, row.id);
   }
 
   async getDeliveryUrls(
     fileId: string,
-    input: { expiresInSeconds?: number; baseUrl: string },
+    input: { expiresInSeconds?: number; baseUrl: string; proxy?: boolean },
     ctx: RequestContext,
   ): Promise<DeliveryResult> {
     const record = await this.get(fileId, ctx);
@@ -2534,6 +2574,17 @@ export class FileService {
     ).get<FileRow>('SELECT * FROM files WHERE id = ?', [record.id]);
     const salt = row?.url_salt ?? '';
     const visibility = row?.visibility === 'public' ? 'public' : 'private';
+    const cacheKey = deliveryCacheKey({
+      tenantId: record.tenantId,
+      assetId: record.id,
+      salt,
+      audience: `${visibility}:${input.proxy ? 'proxy' : 'direct'}:${ttl}`,
+    });
+    const cacheable = record.processingState === 'ready';
+    const cached = cacheable
+      ? await readDeliveryCache<DeliveryResult>(cacheKey)
+      : null;
+    if (cached) return cached;
     const exp = Math.floor(Date.now() / 1000) + ttl;
     const base = input.baseUrl.replace(/\/$/, '');
     const signed = (version: string) =>
@@ -2542,7 +2593,11 @@ export class FileService {
       visibility === 'public'
         ? `${base}${plainDeliveryPath(record.id, '_original')}`
         : signed('original');
-    if (visibility === 'private' && this.config.storage.driver === 's3') {
+    if (
+      !input.proxy &&
+      visibility === 'private' &&
+      this.config.storage.driver === 's3'
+    ) {
       const storage = await this.s3();
       if (row?.original_object_key && storage.signDownload) {
         const presigned = await storage.signDownload({
@@ -2584,7 +2639,7 @@ export class FileService {
       const version = asset.versions[name];
       if (version) version.url = target.url;
     }
-    return {
+    const result = {
       id: record.id,
       assetId: record.id,
       status: record.processingState,
@@ -2593,6 +2648,9 @@ export class FileService {
       versions,
       asset,
     };
+    if (cacheable)
+      await writeDeliveryCache(cacheKey, result, Math.min(ttl, 300));
+    return result;
   }
 
   async openOriginal(
@@ -2606,6 +2664,8 @@ export class FileService {
         message: `This URL is bound to ${claims.ip}.`,
       });
     }
+    const text = await this.openTextContent(claims);
+    if (text) return text;
     const opened = await this.readDeliveredObject(
       claims.assetId,
       claims.version,
@@ -2623,6 +2683,7 @@ export class FileService {
         start,
         end,
         fileName: claims.download ?? opened.fileName,
+        disposition: claims.disposition ?? 'attachment',
       };
     }
     const stream = await storage.getObject(opened.objectKey);
@@ -2632,6 +2693,7 @@ export class FileService {
       start: 0,
       end: opened.total - 1,
       fileName: claims.download ?? opened.fileName,
+      disposition: claims.disposition ?? 'attachment',
     };
   }
 
@@ -2676,6 +2738,7 @@ export class FileService {
       download?: string;
       ip?: string;
       baseUrl?: string;
+      disposition?: 'inline' | 'attachment';
     },
     ctx: RequestContext,
   ): Promise<{ url: string; expiresAt: string }> {
@@ -2698,6 +2761,7 @@ export class FileService {
       exp,
       options.download,
       options.ip,
+      options.disposition,
     );
     await this.touchAccess(assetId);
     const base = (
@@ -2709,6 +2773,229 @@ export class FileService {
       url: `${base}${pathName}`,
       expiresAt: new Date(exp * 1000).toISOString(),
     };
+  }
+
+  async patchAttrs(
+    assetId: string,
+    attrs: Record<string, string>,
+    ctx: RequestContext,
+    mode: 'merge' | 'replace' = 'merge',
+  ): Promise<FileRecord> {
+    await this.get(assetId, ctx);
+    const sql = await this.db();
+    const row = await sql.get<FileRow>(
+      'SELECT metadata_json FROM files WHERE id = ?',
+      [assetId],
+    );
+    const current = safeMeta(row?.metadata_json);
+    const incoming = hostMetadataRecord(attrs);
+    const next: Record<string, string> = {};
+    for (const [key, value] of Object.entries(current)) {
+      if (key.startsWith('filevora')) next[key] = value;
+      else if (mode === 'merge') next[key] = value;
+    }
+    Object.assign(next, incoming);
+    metadataObject(publicAttrs(next));
+    await sql.run(
+      'UPDATE files SET metadata_json = ?, updated_at = ? WHERE id = ?',
+      [JSON.stringify(next), nowIso(), assetId],
+    );
+    return this.get(assetId, ctx);
+  }
+
+  async replaceTags(
+    assetId: string,
+    tags: Array<{ tag: string; category?: string }>,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    this.requireStored('Tags');
+    await this.get(assetId, ctx);
+    const normalized = normaliseManualTags(tags);
+    const sql = await this.db();
+    await sql.transaction(async () => {
+      await sql.run(
+        `DELETE FROM filevora_asset_tags WHERE asset_id = ? AND origin = 'manual'`,
+        [assetId],
+      );
+      for (const tag of normalized) {
+        await sql.run(
+          `INSERT INTO filevora_asset_tags (asset_id, tag, category, origin) VALUES (?, ?, ?, 'manual')`,
+          [assetId, tag.tag, tag.category],
+        );
+      }
+    });
+    return this.get(assetId, ctx);
+  }
+
+  async addTags(
+    assetId: string,
+    tags: Array<{ tag: string; category?: string }>,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    this.requireStored('Tags');
+    await this.get(assetId, ctx);
+    const sql = await this.db();
+    for (const tag of normaliseManualTags(tags)) {
+      await sql
+        .run(
+          `INSERT INTO filevora_asset_tags (asset_id, tag, category, origin) VALUES (?, ?, ?, 'manual')`,
+          [assetId, tag.tag, tag.category],
+        )
+        .catch(async () => {
+          await sql.run(
+            `UPDATE filevora_asset_tags SET origin = 'manual' WHERE asset_id = ? AND category = ? AND tag = ?`,
+            [assetId, tag.category, tag.tag],
+          );
+        });
+    }
+    return this.get(assetId, ctx);
+  }
+
+  async removeTags(
+    assetId: string,
+    tags: Array<{ tag: string; category?: string }>,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    this.requireStored('Tags');
+    await this.get(assetId, ctx);
+    const sql = await this.db();
+    for (const tag of normaliseManualTags(tags)) {
+      await sql.run(
+        `DELETE FROM filevora_asset_tags WHERE asset_id = ? AND category = ? AND tag = ? AND origin = 'manual'`,
+        [assetId, tag.category, tag.tag],
+      );
+    }
+    return this.get(assetId, ctx);
+  }
+
+  async setFavorite(
+    assetId: string,
+    favorite: boolean,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    this.requireStored('Favorites');
+    await this.get(assetId, ctx);
+    const sql = await this.db();
+    if (favorite) {
+      await sql
+        .run(
+          `INSERT INTO filevora_asset_favorites (tenant_id, principal_id, asset_id, created_at) VALUES (?, ?, ?, ?)`,
+          [ctx.principal.tenantId, ctx.principal.id, assetId, nowIso()],
+        )
+        .catch(() => undefined);
+    } else {
+      await sql.run(
+        `DELETE FROM filevora_asset_favorites WHERE tenant_id = ? AND principal_id = ? AND asset_id = ?`,
+        [ctx.principal.tenantId, ctx.principal.id, assetId],
+      );
+    }
+    return this.get(assetId, ctx);
+  }
+
+  async setLibraryHidden(
+    assetId: string,
+    hidden: boolean,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    await this.get(assetId, ctx);
+    await (
+      await this.db()
+    ).run('UPDATE files SET library_hidden = ?, updated_at = ? WHERE id = ?', [
+      hidden ? 1 : 0,
+      nowIso(),
+      assetId,
+    ]);
+    return this.get(assetId, ctx);
+  }
+
+  async createTextAsset(
+    input: {
+      text: string;
+      name?: string;
+      visibility?: Visibility;
+      metadata?: Record<string, string>;
+      attrs?: Record<string, string>;
+    },
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    if (typeof input.text !== 'string' || input.text.length === 0) {
+      throw fail('INVALID_CONFIG', { message: 'text is required.' });
+    }
+    if (input.text.length > 200_000) {
+      throw fail('INVALID_CONFIG', {
+        message: 'text is longer than 200000 characters.',
+      });
+    }
+    const visibility = this.resolveVisibility(input.visibility);
+    const now = nowIso();
+    const fileId = createId('file');
+    const filename = sanitizeFilename(input.name ?? 'note.txt');
+    const sql = await this.db();
+    await sql.run(
+      `INSERT INTO files (
+        id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+        original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
+        pinned, created_at, updated_at, deleted_at, text_content
+      ) VALUES (?, ?, ?, ?, 'text/plain', 'text/plain', 0, NULL, NULL, ?, 'verified', 'ready', NULL, ?, 0, ?, ?, NULL, ?)`,
+      [
+        fileId,
+        ctx.principal.tenantId,
+        ctx.principal.id,
+        filename,
+        visibility,
+        JSON.stringify({
+          ...hostMetadataRecord(input.attrs ?? input.metadata),
+          filevoraKind: 'text',
+        }),
+        now,
+        now,
+        input.text,
+      ],
+    );
+    await sql.run('UPDATE files SET url_salt = ? WHERE id = ?', [
+      this.freshSalt(),
+      fileId,
+    ]);
+    return this.get(fileId, ctx);
+  }
+
+  /** Always an HMAC URL on this service, never an S3 presign. */
+  async signProxyUrl(
+    assetId: string,
+    options: { version?: string; expiresIn?: number; baseUrl?: string } = {},
+    ctx: RequestContext,
+  ): Promise<{ url: string; expiresAt: string }> {
+    return this.signUrl(assetId, { ...options, disposition: 'inline' }, ctx);
+  }
+
+  async mintDownloadTicket(
+    assetId: string,
+    options: {
+      version?: string;
+      filename?: string;
+      expiresIn?: number;
+      baseUrl?: string;
+    } = {},
+    ctx: RequestContext,
+  ): Promise<{ url: string; expiresAt: string }> {
+    const record = await this.get(assetId, ctx);
+    const ttl = options.expiresIn ?? 120;
+    if (ttl < 30 || ttl > 600) {
+      throw fail('INVALID_CONFIG', {
+        message: 'Download tickets last between 30 and 600 seconds.',
+      });
+    }
+    return this.signUrl(
+      assetId,
+      {
+        version: options.version,
+        expiresIn: ttl,
+        download: options.filename ?? record.originalName,
+        baseUrl: options.baseUrl,
+        disposition: 'attachment',
+      },
+      ctx,
+    );
   }
 
   async setVisibility(
@@ -2730,6 +3017,7 @@ export class FileService {
       nowIso(),
       assetId,
     ]);
+    await invalidateDeliveryCache(ctx.principal.tenantId, assetId);
     return this.get(assetId, ctx);
   }
 
@@ -2745,6 +3033,7 @@ export class FileService {
       nowIso(),
       assetId,
     ]);
+    await invalidateDeliveryCache(ctx.principal.tenantId, assetId);
     return { assetId, revoked: true };
   }
 
@@ -2755,6 +3044,7 @@ export class FileService {
     exp: number,
     download?: string,
     ip?: string,
+    disposition?: 'inline' | 'attachment',
   ): string {
     const token = signDeliveryToken(this.signingKeys()[0] ?? '', {
       assetId,
@@ -2763,6 +3053,7 @@ export class FileService {
       salt,
       ...(download ? { download } : {}),
       ...(ip ? { ip } : {}),
+      ...(disposition ? { disposition } : {}),
     });
     return `/content/${token}`;
   }
@@ -2784,6 +3075,32 @@ export class FileService {
         message: 'The requested byte range is outside the object.',
       });
     }
+  }
+
+  private async openTextContent(
+    claims: ReturnType<typeof verifyDeliveryToken>,
+  ): Promise<OpenedContent | null> {
+    if (claims.version !== 'original' && claims.version !== '_original') {
+      return null;
+    }
+    const row = await (
+      await this.db()
+    ).get<FileRow>('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL', [
+      claims.assetId,
+    ]);
+    if (!row?.text_content) return null;
+    if ((row.url_salt ?? '') !== claims.salt) throw fail('DELIVERY_REVOKED');
+    const body = new TextEncoder().encode(row.text_content);
+    return {
+      record: mapFile(row),
+      body,
+      start: 0,
+      end: Math.max(0, body.byteLength - 1),
+      total: body.byteLength,
+      contentType: 'text/plain; charset=utf-8',
+      fileName: claims.download ?? safeDownloadName(row.original_name),
+      disposition: claims.disposition ?? 'attachment',
+    };
   }
 
   private async readDeliveredObject(
@@ -3258,14 +3575,14 @@ async function loadVariants(sql: Sql, fileId: string): Promise<FileVariant[]> {
 }
 
 async function attachTags(sql: Sql, record: FileRecord): Promise<void> {
-  if (!record.description) return;
   const tags = await sql
     .all<{ tag: string; category: string }>(
       'SELECT tag, category FROM filevora_asset_tags WHERE asset_id = ? ORDER BY category, tag',
       [record.id],
     )
     .catch(() => []);
-  record.description.tags = tags;
+  record.tags = tags;
+  if (record.description) record.description.tags = tags;
 }
 
 function mapFile(row: FileRow): FileRecord {
@@ -3283,6 +3600,10 @@ function mapFile(row: FileRow): FileRecord {
     processingState: row.processing_state as FileRecord['processingState'],
     preset: row.preset,
     metadata: publicMetadata(row.metadata_json),
+    attrs: publicAttrs(safeMeta(row.metadata_json)),
+    tags: [],
+    libraryHidden: row.library_hidden === 1,
+    textContent: row.text_content ?? null,
     pinned: row.pinned === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -3364,6 +3685,62 @@ function withoutWebhook(
   const next = { ...value };
   delete next.webhook;
   return next;
+}
+
+function hostMetadataRecord(input: unknown): Record<string, string> {
+  try {
+    return metadataObject(input);
+  } catch (error) {
+    if (isFileSdkError(error)) throw error;
+    throw fail('INVALID_CONFIG', {
+      message: error instanceof Error ? error.message : 'Invalid metadata.',
+    });
+  }
+}
+
+function hostMetadataJson(input: unknown): string {
+  return JSON.stringify(hostMetadataRecord(input));
+}
+
+function normaliseManualTags(
+  tags: Array<{ tag: string; category?: string }>,
+): Array<{ tag: string; category: string }> {
+  if (!Array.isArray(tags)) {
+    throw fail('INVALID_CONFIG', { message: 'tags must be an array.' });
+  }
+  const seen = new Set<string>();
+  const output: Array<{ tag: string; category: string }> = [];
+  for (const entry of tags) {
+    const tag = entry?.tag?.trim().toLowerCase();
+    const category = (entry?.category ?? 'custom').trim().toLowerCase();
+    if (!tag || tag.length > 64 || !/^[a-z0-9][a-z0-9_-]*$/.test(tag)) {
+      throw fail('INVALID_CONFIG', { message: 'A tag name is invalid.' });
+    }
+    if (
+      ![
+        'subject',
+        'action',
+        'style',
+        'purpose',
+        'emotion',
+        'kind',
+        'language',
+        'custom',
+      ].includes(category)
+    ) {
+      throw fail('INVALID_CONFIG', { message: 'A tag category is invalid.' });
+    }
+    const key = `${category}:${tag}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    output.push({ tag, category });
+  }
+  if (output.length > 32) {
+    throw fail('INVALID_CONFIG', {
+      message: 'An asset can have at most 32 tags.',
+    });
+  }
+  return output;
 }
 
 function safeMeta(raw: string | null | undefined): Record<string, string> {

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fail } from '../errors/error.js';
 import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
@@ -36,7 +39,8 @@ export async function publishImagePreset(
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const sharp = await loadSharp();
   const local = await materialize(storage, file.original_object_key);
-  const input = local.path;
+  const prepared = await pngFromHeic(sharp, local.path);
+  const input = prepared.path;
   try {
     return await publishImageFromPath(
       sql,
@@ -50,8 +54,40 @@ export async function publishImagePreset(
       afterVariant,
     );
   } finally {
+    prepared.cleanup();
     await local.cleanup();
   }
+}
+
+/** HEIC/HEIF becomes PNG before the image ladder. Other files are unchanged. */
+export async function pngFromHeic(
+  sharp: Awaited<ReturnType<typeof loadSharp>>,
+  input: string,
+): Promise<{ path: string; cleanup: () => void }> {
+  let format: string | undefined;
+  try {
+    format = (await sharp(input).metadata()).format;
+  } catch {
+    return { path: input, cleanup: () => undefined };
+  }
+  if (format !== 'heif') return { path: input, cleanup: () => undefined };
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-heic-'));
+  const png = path.join(dir, 'source.png');
+  try {
+    await sharp(input).rotate().png().toFile(png);
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw fail('PROCESSOR_UNAVAILABLE', {
+      message:
+        error instanceof Error
+          ? error.message
+          : 'HEIC/HEIF conversion needs Sharp built with HEIF support.',
+    });
+  }
+  return {
+    path: png,
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
 }
 
 async function publishImageFromPath(

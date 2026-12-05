@@ -55,10 +55,10 @@ The job starts when a smaller copy exists and keeps going beside later encodes:
 - Audio: a compressed mono AAC copy. Speech descriptions summarise what is said. Music and effects describe the sound.
 - PDFs and text: the original. Inputs over 15 MiB use the Gemini Files API and the uploaded file is deleted afterwards.
 
-`FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `gemini-2.5-flash` still accepts calls until 1 December 2026, then Google routes it to Gemini 3.5 Flash-Lite. The response is JSON with `description_long` (3000 characters), `description_short` (300 characters), and tags. Tags are lowercase, deduplicated, and limited to 12.
+`FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `gemini-2.5-flash` still accepts calls until 1 December 2026, then Google routes it to Gemini 3.5 Flash-Lite. The response is JSON with `description_long` (3000 characters), `description_short` (300 characters), and tags. Tags are lowercase, deduplicated, and limited to 12. A new description replaces previous Gemini tags and leaves tags whose origin is `manual`.
 
 Image and video tag categories are `subject`, `action`, `style`, `purpose`, and `emotion`. Audio categories are `kind` (`music`, `sound-effects`, `speech`) and `language`. PDF and text categories are `subject`, `purpose`, and `language`.
 
-`GET /files/:id` includes `description` when one was requested. `GET /files?tag=landscape` filters stored assets by tag when `FILEVORA_GEMINI_API_KEY` is set. `q`, `tags`, `tagsAll`, `descriptionStatus`, and `hasDescription` use the same rule. See [list filters](list.md).
+`GET /files/:id` includes `description` when one was requested. `GET /files?tag=landscape` filters stored assets by tag without a Gemini key. `q`, `descriptionStatus`, and `hasDescription` still need `FILEVORA_GEMINI_API_KEY`. See [list filters](list.md).
 
 Content is sent to Google only for that job. The API key is not logged.

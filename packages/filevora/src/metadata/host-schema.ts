@@ -64,14 +64,25 @@ CREATE TABLE IF NOT EXISTS filevora_assets (
   description_error ${blob},
   described_at ${blob},
   description_model ${blob},
-  describe_requested ${int} NOT NULL DEFAULT 0
+  describe_requested ${int} NOT NULL DEFAULT 0,
+  library_hidden ${int} NOT NULL DEFAULT 0,
+  text_content ${blob}
 )`.trim();
   const tags = `
 CREATE TABLE IF NOT EXISTS filevora_asset_tags (
   asset_id ${id} NOT NULL,
   tag ${label} NOT NULL,
   category ${label} NOT NULL,
+  origin ${label} NOT NULL DEFAULT 'manual',
   PRIMARY KEY (asset_id, category, tag)
+)`.trim();
+  const favorites = `
+CREATE TABLE IF NOT EXISTS filevora_asset_favorites (
+  tenant_id ${label} NOT NULL,
+  principal_id ${label} NOT NULL,
+  asset_id ${id} NOT NULL,
+  created_at ${blob} NOT NULL DEFAULT '',
+  PRIMARY KEY (tenant_id, principal_id, asset_id)
 )`.trim();
   const versions = `
 CREATE TABLE IF NOT EXISTS filevora_asset_versions (
@@ -115,6 +126,7 @@ CREATE TABLE IF NOT EXISTS filevora_asset_embeddings (
     table(assets),
     table(versions),
     table(tags),
+    table(favorites),
     table(embeddings),
     index(
       dialect === 'mysql'

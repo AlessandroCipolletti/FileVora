@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "name": "filevora",
   "package": "filevora",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "needsAccount": false,
   "managedProvider": "unsupported",
   "billing": "unsupported",
@@ -87,6 +87,17 @@
     "assetListFilters": "tested",
     "semanticSearch": "tested",
     "libraryMethods": "tested",
+    "hostAttrs": "tested",
+    "manualTags": "tested",
+    "textAssets": "tested",
+    "favorites": "tested",
+    "libraryHidden": "tested",
+    "mediaLibraryPreset": "tested",
+    "heicIngest": "tested",
+    "audioOnlyWebm": "tested",
+    "deliveryUrlCache": "tested",
+    "storageProxy": "tested",
+    "downloadTickets": "tested",
     "ocr": "unsupported"
   },
   "notes": [
@@ -95,19 +106,20 @@
     "Local verification recorded in runtimes.node.verifiedOn. GitHub Actions runs typecheck, lint, knip, circular, build, and separate test jobs for Redis, S3, Postgres, and MySQL. Local pnpm run ci and the pre-commit hook are unchanged.",
     "Video posters are image/webp. selectPosterEncoder uses FFmpeg libwebp only when ffmpeg -encoders lists it. FFmpeg 8.1.2 on the machine used for local verification has no libwebp encoder, so posters are encoded by Sharp. doctor check ffmpeg-webp warns in that case and does not fail the report.",
     "S3 tests use an in-process path-style emulator. filevora init --profile local-s3 writes a MinIO Compose file and does not start Docker. A networked S3 test runs when FILEVORA_S3_ENDPOINT, FILEVORA_S3_BUCKET, and the access keys are set. Docker was unavailable on the local machine, so that test was skipped. AWS, R2, and MinIO were not certified in this run.",
-    "Lite metadata is the default and does not create a database file. A FILEVORA_DATABASE_URL selects stored mode. postgres and postgresql use PostgreSQL, mysql and mariadb use MySQL or MariaDB, and sqlite or a file path uses SQLite. Migrate creates filevora_assets, filevora_asset_versions, and, in stored mode, the tag and filevora_asset_embeddings tables. The processing queue is BullMQ when REDIS_URL is set, and JSON files under the storage root when it is not. Asset ids are not stored in Redis.",
+    "Lite metadata is the default and does not create a database file. A FILEVORA_DATABASE_URL selects stored mode. postgres and postgresql use PostgreSQL, mysql and mariadb use MySQL or MariaDB, and sqlite or a file path uses SQLite. Migrate creates filevora_assets, filevora_asset_versions, and, in stored mode, the tag, favorite, and filevora_asset_embeddings tables. The processing queue is BullMQ when REDIS_URL is set, and JSON files under the storage root when it is not. The same Redis may cache delivery URL maps under filevora:delivery:. Asset ids are not stored in Redis.",
     "PDF text extraction reads literal Tj strings from fixtures. pdf.text stores per-page text and document metadata. POST /pdf/merge and POST /files/:id/split create new PDF assets. Office-to-PDF uses LibreOffice soffice and is optional; doctor warns when it is missing and the job fails with PROCESSOR_UNAVAILABLE. Page thumbnails use Poppler pdftoppm (pdf.pages, presets pdf-pages and pdf-cover). When pdftoppm is on PATH, normalize stores a PNG of page 1. A missing binary leaves text extraction working. A page-image job fails with PROCESSOR_UNAVAILABLE. OCR returns OCR_NOT_CONFIGURED.",
     "AI diagnostics were tested with an in-process explainer. No request was sent to OpenAI, Anthropic, or Gemini.",
     "Upload progress is percent plus bytes on the client task. Resume uses the existing resume store. Host env names are in .env.example. Processing progress for video and audio is SSE read with fetch so host Authorization headers still apply, with JSON polling as fallback. Image jobs emit one terminal event. History is in memory for the page load and refetches short-lived delivery URLs.",
     "catalog is generated from the route table, Zod schemas, the error catalog, and public exports. Edit docs/agents/capabilities.hand.json for feature status and notes, then run pnpm manifest.",
-    "Named presets expand to transform operations. The default web-optimized preset still publishes thumbnail, optimized, and hd. Custom presets are a presets object or FILEVORA_PRESETS JSON. See docs/presets.md.",
+    "Named presets expand to transform operations. The default web-optimized preset still publishes thumbnail, optimized, and hd. media-library publishes the Boostrad HD/STD/SD ladder (PNG, WebP, MP4, optional alpha WebM, MP3). Custom presets are a presets object or FILEVORA_PRESETS JSON. See docs/presets.md.",
     "video.poster, video.thumbnails, and video.sprite publish WebP versions through the storage driver. video.sprite also writes a WebVTT file and a JSON timeline. Presets poster, thumbnails, and sprites cover the same operations.",
     "Audio tools use ffmpeg. audio.transcode writes mp3, aac, ogg, or wav. audio.loudnorm uses loudnorm at EBU R128 (-23 LUFS). audio.waveform writes a PNG and JSON peaks. audio.describe writes probe metadata. Presets audio-mp3, audio-aac, audio-loudnorm, audio-waveform, and audio-describe.",
     "Direct S3 upload: POST /uploads/direct signs a single PUT or multipart part URLs. POST /uploads/direct/:sessionId/complete heads the object, checks size and sniffed type, applies the EXIF policy, runs the malware scanner, and queues the same preset pipeline. Filesystem storage cannot sign. Bucket CORS must expose ETag. See docs/direct-upload.md.",
     "Framework helpers are filevora/next, filevora/express, filevora/fastify, filevora/hono, and optional filevora/react. They do not render UI. useUpload and useAssetProgress return state. filevora/client does not import Node builtins.",
-    "Gemini descriptions are stored mode only. FILEVORA_GEMINI_API_KEY, FILEVORA_DESCRIBE_ASSETS (default false), and describe on create. POST /files/:id/describe retriggers. GET /files filters tags and description text only when a key is set. Content is sent to Google only when a description runs. Every processing path starts a requested description once. Progress snapshots, SSE, and webhook bodies carry an optional description { status, terminal, errorCode? }, and webhooks description.completed and description.failed are sent when it finishes. See docs/descriptions.md and docs/list.md.",
-    "GET /files filters by type, date, size, mime, filename, duration, dimensions, visibility, preset, and processing status in lite and stored mode. tags, tagsAll, q, descriptionStatus, and hasDescription need stored mode and FILEVORA_GEMINI_API_KEY. document means PDF, text, CSV, and Office. There is no separate search endpoint.",
-    "Private assets are served with HMAC delivery URLs or S3 presigned URLs. Public assets use /public. FILEVORA_SIGNING_SECRET is a comma-separated key list. A missing asset card is private. See docs/access-control.md.",
+    "Gemini descriptions are stored mode only. FILEVORA_GEMINI_API_KEY, FILEVORA_DESCRIBE_ASSETS (default false), and describe on create. POST /files/:id/describe retriggers. Tag list filters do not need the key. q, descriptionStatus, and hasDescription do. A description replaces Gemini tags and leaves manual tags. Content is sent to Google only when a description runs. Every processing path starts a requested description once. Progress snapshots, SSE, and webhook bodies carry an optional description { status, terminal, errorCode? }, and webhooks description.completed and description.failed are sent when it finishes. See docs/descriptions.md and docs/list.md.",
+    "GET /files filters by type, date, size, mime, filename, duration, dimensions, visibility, preset, and processing status in lite and stored mode. Tag filters need stored mode and do not need a Gemini key. q, descriptionStatus, and hasDescription need stored mode and FILEVORA_GEMINI_API_KEY. document means PDF, text, CSV, and Office. type=text is a text-only asset. There is no separate search endpoint.",
+    "Private assets are served with HMAC delivery URLs or S3 presigned URLs. signProxyUrl always uses HMAC /content. mintDownloadTicket returns a short-lived attachment URL. Optional Redis caches delivery maps under filevora:delivery:. Public assets use /public. FILEVORA_SIGNING_SECRET is a comma-separated key list. A missing asset card is private. See docs/access-control.md.",
+    "An agent adding Filevora to another app follows docs/agents/host-integration.md: authenticate to a principal, map workspace to tenantId, pick web-optimized or media-library, and use attrs, tags, favorites, text assets, signProxyUrl, and mintDownloadTicket instead of a second file stack.",
     "Every feature is an in-process method on the Files instance from filevora/server (README section Library methods). Each HTTP route calls that method, so validation and error codes match. POST /files/batch is getMany, the progress SSE stream is watchProgress, GET /health is doctor. ctx.policy carries UploadPolicy limits for createUploadSession. verifyWebhookSignature checks received webhooks.",
     "The package is ESM. Node 22.13 and newer can require() the same entry points. filevora worker uses BullMQ when REDIS_URL is set and a filesystem queue otherwise. It also reads FILEVORA_CONFIG_PATH and does not start redis-memory-server. --once, --max-jobs, and --max-idle-ms bound a run. cancelJob sends SIGTERM to the recorded FFmpeg pid."
   ],
@@ -436,11 +448,29 @@
             "url": "string",
             "preset": "string?",
             "visibility": "private | public?",
-            "webhook": "{ url: string, secret?: string }?"
+            "webhook": "{ url: string, secret?: string }?",
+            "attrs": "Record<string, string>?"
           }
         },
         "response": {
           "status": 202,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/text",
+        "operation": "file.import",
+        "auth": "principal",
+        "modes": [
+          "lite",
+          "stored"
+        ],
+        "request": {
+          "body": "{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string> }"
+        },
+        "response": {
+          "status": 201,
           "body": "FileRecord"
         }
       },
@@ -476,7 +506,7 @@
           "query": {
             "limit": "number?",
             "cursor": "string?",
-            "type": "image|video|document|audio?",
+            "type": "image|video|document|audio|text?",
             "createdFrom": "iso?",
             "createdTo": "iso?",
             "updatedFrom": "iso?",
@@ -498,6 +528,8 @@
             "visibility": "public|private?",
             "preset": "string?",
             "hasDescription": "boolean?",
+            "favorited": "boolean?",
+            "includeHidden": "boolean?",
             "sort": "created|updated|size|filename?",
             "order": "asc|desc?",
             "tag": "string?"
@@ -616,7 +648,7 @@
           "stored"
         ],
         "request": {
-          "body": "{ filename, mimeType, bytes, mode?: single|multipart, preset? }"
+          "body": "{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }"
         },
         "response": {
           "status": 201,
@@ -758,6 +790,182 @@
         "response": {
           "status": 200,
           "body": "DeliveryResult"
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/files/:fileId/attrs",
+        "operation": "file.visibility",
+        "auth": "principal",
+        "modes": [
+          "lite",
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ attrs: Record<string, string> }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "PUT",
+        "path": "/files/:fileId/attrs",
+        "operation": "file.visibility",
+        "auth": "principal",
+        "modes": [
+          "lite",
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ attrs: Record<string, string> }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "PUT",
+        "path": "/files/:fileId/tags",
+        "operation": "file.visibility",
+        "auth": "principal",
+        "modes": [
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ tags: { tag: string, category?: string }[] }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/:fileId/tags",
+        "operation": "file.visibility",
+        "auth": "principal",
+        "modes": [
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ tags: { tag: string, category?: string }[] }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "DELETE",
+        "path": "/files/:fileId/tags",
+        "operation": "file.visibility",
+        "auth": "principal",
+        "modes": [
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ tags: { tag: string, category?: string }[] }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "PUT",
+        "path": "/files/:fileId/favorite",
+        "operation": "file.visibility",
+        "auth": "principal",
+        "modes": [
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ favorite: boolean }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "PUT",
+        "path": "/files/:fileId/library-hidden",
+        "operation": "file.visibility",
+        "auth": "principal",
+        "modes": [
+          "lite",
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ hidden: boolean }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/:fileId/proxy",
+        "operation": "delivery.sign",
+        "auth": "principal",
+        "modes": [
+          "lite",
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ version?: string, expiresIn?: number }"
+        },
+        "response": {
+          "status": 200,
+          "body": "{ url, expiresAt }"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/:fileId/download-ticket",
+        "operation": "delivery.sign",
+        "auth": "principal",
+        "modes": [
+          "lite",
+          "stored"
+        ],
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ version?: string, filename?: string, expiresIn?: number }"
+        },
+        "response": {
+          "status": 200,
+          "body": "{ url, expiresAt }"
         }
       },
       {
