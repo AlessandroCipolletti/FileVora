@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-05
+
 ### Added
 
 - Builtin preset `media-library` (HD / STD / SD ladder for image, video, and audio, including alpha WebM and source thumbs). Opt in with `FILES_DEFAULT_PRESET=media-library` or `defaults.preset`.
