@@ -444,7 +444,7 @@ export const ERROR_CATALOG = {
       'No object matched {assetId}_original.* for this tenant. Asset ids are not listed from Redis.',
     resolution: resolution(
       'docs/errors/ASSET_NOT_FOUND.md',
-      'Lite get-by-id probes object storage for {assetId}_original.{ext} under the tenant prefix. A missing key is not found.',
+      'The id is missing from filevora_assets for this tenant. Redis is not an asset registry.',
       [
         action(
           'check_id',
@@ -464,7 +464,7 @@ export const ERROR_CATALOG = {
       [
         action(
           'use_self_host',
-          'Use filesystem or your own S3 and database. A Filevora account is not required and cannot enable this feature.',
+          'Use your own database, Redis, and S3. A Filevora account is not required and cannot enable this feature.',
         ),
       ],
     ),

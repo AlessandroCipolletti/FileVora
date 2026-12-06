@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "name": "filevora",
   "package": "filevora",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "needsAccount": false,
   "managedProvider": "unsupported",
   "billing": "unsupported",
@@ -2516,7 +2516,7 @@
         "httpStatus": 404,
         "category": "storage",
         "retryable": false,
-        "cause": "Lite get-by-id probes object storage for {assetId}_original.{ext} under the tenant prefix. A missing key is not found.",
+        "cause": "The id is missing from filevora_assets for this tenant. Redis is not an asset registry.",
         "fix": "Use the assetId returned when the upload session was created, and confirm the original object is in this tenant prefix."
       },
       {
@@ -2525,7 +2525,7 @@
         "category": "config",
         "retryable": false,
         "cause": "Managed hosting, billing, accounts, and other reserved providers are intentionally unsupported in the open-source package.",
-        "fix": "Use filesystem or your own S3 and database. A Filevora account is not required and cannot enable this feature."
+        "fix": "Use your own database, Redis, and S3. A Filevora account is not required and cannot enable this feature."
       },
       {
         "code": "INVALID_CONFIG",

@@ -86,7 +86,7 @@ Request those names in `signUrl`, `signProxyUrl`, and `mintDownloadTicket`. An u
 | Merge | `patchAttrs(id, attrs, ctx)` | `PATCH /files/:id/attrs` body `{ attrs }` |
 | Replace host keys | `patchAttrs(id, attrs, ctx, 'replace')` | `PUT /files/:id/attrs` body `{ attrs }` |
 
-Tags are stored mode. Category defaults to `custom`. Allowed categories: `subject`, `action`, `style`, `purpose`, `emotion`, `kind`, `language`, `custom`.
+Category defaults to `custom`. Allowed categories: `subject`, `action`, `style`, `purpose`, `emotion`, `kind`, `language`, `custom`.
 
 | Action | Method | HTTP |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ A Gemini description deletes only tags it wrote (`origin` gemini) and leaves man
 
 `createTextAsset({ text, name?, attrs?, visibility? }, ctx)` stores text and does not enqueue an encode. `text` is required and at most 200000 characters. `GET` returns `textContent`. List with `type=text`.
 
-`setFavorite(id, true, ctx)` is per user inside the tenant. Stored mode. List with `favorited=true`. `setLibraryHidden(id, true, ctx)` hides the asset from `GET /files` until `includeHidden=true`. `pinned` is retention only. Do not use it as a favorite.
+`setFavorite(id, true, ctx)` is per user inside the tenant. List with `favorited=true`. `setLibraryHidden(id, true, ctx)` hides the asset from `GET /files` until `includeHidden=true`. `pinned` is retention only. Do not use it as a favorite.
 
 ## Hand a file to a browser or another service
 
@@ -108,7 +108,7 @@ A Gemini description deletes only tags it wrote (`origin` gemini) and leaves man
 | Always stream through Filevora | `signProxyUrl` or `POST /files/:id/proxy` | HMAC URL, `Content-Disposition: inline`. Use this when the caller cannot read the bucket. |
 | Browser save dialog | `mintDownloadTicket` or `POST /files/:id/download-ticket` | HMAC URL, `Content-Disposition: attachment`. TTL 30–600 seconds, default 120. Open it with navigation, not `fetch` into a blob. |
 
-`POST /files/:id/revoke-urls` invalidates older tokens. With `REDIS_URL`, ready delivery maps are cached under `filevora:delivery:` and dropped when the asset changes. Set `FILEVORA_DELIVERY_URL_CACHE_ENABLED=false` to sign on every request. A missing Redis does not fail delivery.
+`POST /files/:id/revoke-urls` invalidates older tokens. Ready delivery maps are cached in Redis under `filevora:delivery:` and dropped when the asset changes. Set `FILEVORA_DELIVERY_URL_CACHE_ENABLED=false` to sign on every request. Delivery still works if that cache read fails.
 
 ## Do not
 

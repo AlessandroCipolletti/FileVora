@@ -315,8 +315,7 @@ export async function runDoctor(
         fix: 'Set FILES_DEFAULT_PRESET or define presets in config. See docs/presets.md.',
       }),
     );
-    const describedReady =
-      config.metadata.mode === 'stored' && Boolean(config.gemini.apiKey);
+    const describedReady = Boolean(config.gemini.apiKey);
     checks.push(
       described({
         id: 'descriptions',

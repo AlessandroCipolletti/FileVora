@@ -12,7 +12,7 @@
 }
 ```
 
-`replace` defaults to `true`: the same `assetId` is kept, the original file is replaced, and stored mode updates the database row. `false` creates a new `assetId` and leaves the source asset in place.
+`replace` defaults to `true`: the same `assetId` is kept, the original file is replaced, and the database row is updated. `false` creates a new `assetId` and leaves the source asset in place.
 
 The config is one object. `operations` is a list of discriminated steps. Unknown keys are rejected.
 

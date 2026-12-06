@@ -1143,7 +1143,7 @@ export class FileService {
       retention: this.config.retention,
       sessionTtlSeconds: this.config.upload.sessionTtlSeconds,
       tenantId: ctx.principal.tenantId,
-      purgeEmbeddings: this.config.metadata.mode === 'stored',
+      purgeEmbeddings: true,
       dryRun: Boolean(opts.dryRun),
       remove: async (key) => {
         await storage.deleteObject(key);
@@ -2193,17 +2193,15 @@ export class FileService {
     const record = mapFile(row);
     record.variants = await loadVariants(await this.db(), row.id);
     await attachTags(await this.db(), record);
-    if (this.config.metadata.mode === 'stored') {
-      const favorite = await (
-        await this.db()
+    const favorite = await (
+      await this.db()
+    )
+      .get<{ asset_id: string }>(
+        'SELECT asset_id FROM filevora_asset_favorites WHERE tenant_id = ? AND principal_id = ? AND asset_id = ?',
+        [ctx.principal.tenantId, ctx.principal.id, record.id],
       )
-        .get<{ asset_id: string }>(
-          'SELECT asset_id FROM filevora_asset_favorites WHERE tenant_id = ? AND principal_id = ? AND asset_id = ?',
-          [ctx.principal.tenantId, ctx.principal.id, record.id],
-        )
-        .catch(() => undefined);
-      record.favorited = Boolean(favorite);
-    }
+      .catch(() => undefined);
+    record.favorited = Boolean(favorite);
     record.asset = toAssetInfo(record, { detailed: opts?.detailed ?? true });
     return record;
   }
@@ -2401,12 +2399,10 @@ export class FileService {
         `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
         [row.id],
       );
-      if (this.config.metadata.mode === 'stored') {
-        await sql.run(
-          'DELETE FROM filevora_asset_embeddings WHERE asset_id = ?',
-          [row.id],
-        );
-      }
+      await sql.run(
+        'DELETE FROM filevora_asset_embeddings WHERE asset_id = ?',
+        [row.id],
+      );
       await this.audit(sql, ctx.principal, row.id, 'file.delete', {});
     });
     await invalidateDeliveryCache(row.tenant_id, row.id);

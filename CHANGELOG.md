@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Error text and agent docs no longer describe a filesystem store, a missing Redis, or a second metadata mode. Favorites and embedding cleanup always use the host database.
+
 ## 0.5.0 - 2026-12-06
 
 ### Changed

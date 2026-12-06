@@ -1,6 +1,6 @@
 # Semantic search
 
-`POST /files/semantic-search` finds assets by meaning. Send a natural-language prompt in any language and get a paginated list of matching assets, each with a similarity `score`. It needs stored mode and `FILEVORA_GEMINI_API_KEY`. No new service is required: vectors live in your host database and the ranking runs in your Node process.
+`POST /files/semantic-search` finds assets by meaning. Send a natural-language prompt in any language and get a paginated list of matching assets, each with a similarity `score`. It needs `FILEVORA_GEMINI_API_KEY`. No new service is required: vectors live in your host database and the ranking runs in your Node process.
 
 ## How it works
 

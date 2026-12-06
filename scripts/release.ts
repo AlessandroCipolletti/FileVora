@@ -357,10 +357,10 @@ async function main(): Promise<void> {
   checkNotPublished(next, secrets.length > 0);
 
   await runChecks();
-  build();
-  verifyPack();
 
   if (dry) {
+    build();
+    verifyPack();
     publish(next, tag);
     log(
       `\nDry run finished. Skipped: version bump, CHANGELOG edit, commit, tag, push, publish. Next: pnpm release ${target}.`,
@@ -368,7 +368,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  step(`Bump to ${next}, update CHANGELOG, commit, tag`);
+  step(`Bump to ${next}, rebuild, update CHANGELOG, commit, tag`);
   let committed = false;
   try {
     if (next !== current) {
@@ -379,10 +379,18 @@ async function main(): Promise<void> {
       );
     }
     if (changelog.changed) writeFileSync(changelogPath, changelog.text);
+    // The CLI, doctor, and capability manifest read FILEVORA_VERSION from dist.
+    // Rebuild after the source bump so the published tarball matches the version.
+    build();
+    step('Refresh capability manifest');
+    run('pnpm', ['manifest']);
+    verifyPack();
     git([
       'add',
       'packages/filevora/package.json',
       'packages/filevora/src/version.ts',
+      'packages/filevora/capabilities.json',
+      'docs/agents/capabilities.json',
       'CHANGELOG.md',
     ]);
     git(['commit', '--no-verify', '--allow-empty', '-m', `release: ${gitTag}`]);

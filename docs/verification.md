@@ -1,5 +1,7 @@
 # Verification
 
+These notes record early milestone runs. Current Filevora requires a database, Redis, and S3. Start at [docs/agents/host-integration.md](agents/host-integration.md).
+
 Commands were run on darwin, Node v26.5.0, from `/Users/cippo/Workspace/Me/Filevora`. GitHub Actions has not been executed here.
 
 ## M0

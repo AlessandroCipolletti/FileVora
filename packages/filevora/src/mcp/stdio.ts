@@ -233,8 +233,7 @@ async function runTool(
     try {
       const config = resolveConfig({}, env);
       return JSON.stringify({
-        ready:
-          Boolean(config.gemini.apiKey) && config.metadata.mode === 'stored',
+        ready: Boolean(config.gemini.apiKey),
         model: config.gemini.model,
         describeAssets: config.gemini.describeAssets,
         endpoint: 'POST /files/:assetId/describe',
