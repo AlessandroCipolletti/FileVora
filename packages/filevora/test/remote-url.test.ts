@@ -7,6 +7,7 @@ import test from 'node:test';
 import { createUploadClient } from '../dist/client/index.js';
 import { FileSdkError } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
+import { pinnedLookup } from '../dist/remote/download.js';
 import { checkRemoteUrl, type RemotePolicy } from '../dist/remote/policy.js';
 import { blockReason, decodeIPv4Hostname } from '../dist/remote/address.js';
 import type { Files } from '../dist/server/index.js';
@@ -34,6 +35,19 @@ function codeOf(error: unknown): string {
   assert.ok(error instanceof FileSdkError);
   return error.code;
 }
+
+test('pinned lookup answers Node when it asks for every address', () => {
+  const lookup = pinnedLookup('1.2.3.4');
+  lookup('example.com', { all: true }, (error, address) => {
+    assert.equal(error, null);
+    assert.deepEqual(address, [{ address: '1.2.3.4', family: 4 }]);
+  });
+  lookup('example.com', {}, (error, address, family) => {
+    assert.equal(error, null);
+    assert.equal(address, '1.2.3.4');
+    assert.equal(family, 4);
+  });
+});
 
 test('remote URL policy rejects schemes, credentials, ports, and unsafe addresses', async () => {
   assert.equal(decodeIPv4Hostname('2130706433'), '127.0.0.1');

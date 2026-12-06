@@ -99,6 +99,29 @@ async function follow(
   return response;
 }
 
+/**
+ * Node asks for every address when Happy Eyeballs is on (`options.all`).
+ * Returning one string in that case makes the connection IP undefined.
+ */
+export function pinnedLookup(address: string) {
+  const family = address.includes(':') ? 6 : 4;
+  return (
+    _hostname: string,
+    options: { all?: boolean },
+    callback: (
+      error: NodeJS.ErrnoException | null,
+      address: string | Array<{ address: string; family: number }>,
+      family?: number,
+    ) => void,
+  ) => {
+    if (options.all) {
+      callback(null, [{ address, family }]);
+      return;
+    }
+    callback(null, address, family);
+  };
+}
+
 function requestOnce(
   target: URL,
   address: string,
@@ -106,7 +129,6 @@ function requestOnce(
   signal: AbortSignal,
 ): Promise<http.IncomingMessage> {
   const lib = target.protocol === 'https:' ? https : http;
-  const family = address.includes(':') ? 6 : 4;
   return new Promise((resolve, reject) => {
     const timer: { id?: ReturnType<typeof setTimeout> } = {};
     const req = lib.request(
@@ -114,9 +136,7 @@ function requestOnce(
       {
         method: 'GET',
         headers: { accept: '*/*', 'user-agent': 'filevora' },
-        lookup: (_hostname, _options, callback) => {
-          callback(null, address, family);
-        },
+        lookup: pinnedLookup(address),
         signal,
       },
       (response) => {
