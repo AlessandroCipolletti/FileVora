@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-06
+
 ### Changed
 
 - Filevora now requires a host database (`FILEVORA_DATABASE_URL`), Redis (`REDIS_URL`), and S3 or MinIO. `createFiles` throws `INVALID_CONFIG` when any of those is missing.
