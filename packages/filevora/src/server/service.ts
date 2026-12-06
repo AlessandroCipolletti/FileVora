@@ -266,8 +266,8 @@ interface PartRow {
 }
 
 /**
- * Filesystem and SQLite file service. The database opens on the first call,
- * not when `createFiles` validates configuration.
+ * The database opens on the first call, not when `createFiles` validates
+ * configuration. Object bytes are in S3. Jobs wait on Redis for the worker.
  */
 async function sharedDownloadProgress(
   fileId: string,

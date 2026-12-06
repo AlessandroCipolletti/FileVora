@@ -7,9 +7,10 @@ export type Files = FileService;
 /**
  * Create a Filevora server instance.
  *
- * Configuration is validated immediately. SQLite and the object directory are
- * opened on the first file operation, not during construction, and no worker
- * is spawned.
+ * Configuration is validated immediately. A database URL, Redis, and an S3
+ * bucket are required. Missing any of them throws `INVALID_CONFIG`. The
+ * database and S3 client open on the first file operation, not during
+ * construction, and no worker is spawned. Run `filevora worker` separately.
  *
  * A Filevora account is not used and cannot be configured here.
  *
@@ -18,8 +19,19 @@ export type Files = FileService;
  * import { createFiles } from 'filevora/server';
  *
  * const files = createFiles({
- *   storage: { driver: 's3', s3: { bucket: 'filevora' } },
- *   metadata: { driver: 'sqlite', filename: './.files/metadata.sqlite' },
+ *   metadata: { url: process.env.FILEVORA_DATABASE_URL },
+ *   queue: { redisUrl: process.env.REDIS_URL },
+ *   storage: {
+ *     driver: 's3',
+ *     s3: {
+ *       endpoint: process.env.FILES_S3_ENDPOINT,
+ *       region: process.env.FILES_S3_REGION,
+ *       bucket: process.env.FILES_S3_BUCKET,
+ *       accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID,
+ *       secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY,
+ *       forcePathStyle: true,
+ *     },
+ *   },
  * });
  * ```
  */
