@@ -2,7 +2,7 @@
  * Published package version. Keep this aligned with `packages/filevora/package.json`.
  * `pnpm release` rewrites it together with package.json (scripts/release.ts).
  */
-export const FILEVORA_VERSION = '0.5.0';
+export const FILEVORA_VERSION = '0.5.1';
 
 /** Highest processing-job payload schema this build can execute. */
 export const JOB_SCHEMA_VERSION = 1;
