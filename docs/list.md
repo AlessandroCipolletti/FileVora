@@ -38,11 +38,11 @@ A tag may name its category: `kind:speech`, `language:italian`, `emotion:joyful`
 
 ## Description filters
 
-`tag`, `tags`, `tagsAll`, and `tagCategory` need stored mode. They do not need a Gemini key. Hosts can set tags with `PUT /files/:id/tags`. `q`, `descriptionStatus` (`pending`, `done`, `failed`), and `hasDescription` still need stored mode and `FILEVORA_GEMINI_API_KEY`.
+`tag`, `tags`, `tagsAll`, and `tagCategory` do not need a Gemini key. Hosts can set tags with `PUT /files/:id/tags`. `q`, `descriptionStatus` (`pending`, `done`, `failed`), and `hasDescription` need `FILEVORA_GEMINI_API_KEY`.
 
-Lite mode returns `DESCRIPTION_REQUIRES_DATABASE`. Stored mode without a key returns `DESCRIPTION_NOT_CONFIGURED`. The filter is not ignored.
+A missing key returns `DESCRIPTION_NOT_CONFIGURED`. The filter is not ignored.
 
-Every other filter works in lite and stored mode. Lite mode reads the asset cards for that tenant and filters them in process. `GET /assets` stays stored-only.
+Every other filter is a SQL query on the host database. `GET /assets` lists ids for the same tenant.
 
 ## Examples
 

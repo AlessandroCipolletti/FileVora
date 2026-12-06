@@ -129,6 +129,13 @@ async function sessions(
     );
     return undefined;
   }
+  if (/^UPDATE upload_sessions SET object_key = \? WHERE id = \?$/i.test(sql)) {
+    await inner.run(
+      'UPDATE filevora_assets SET session_object_key = ? WHERE session_id = ?',
+      params,
+    );
+    return undefined;
+  }
   if (
     /^UPDATE upload_sessions SET storage_upload_id = \?, object_key = \? WHERE id = \?$/i.test(
       sql,

@@ -111,6 +111,21 @@ export async function startS3Emulator(options: {
         );
         return;
       }
+      if (req.method === 'GET' && url.searchParams.get('list-type') === '2') {
+        const prefix = url.searchParams.get('prefix') ?? '';
+        const contents = [...objects.entries()]
+          .filter(([name]) => name.startsWith(prefix))
+          .map(
+            ([name, body]) =>
+              `<Contents><Key>${name}</Key><Size>${body.byteLength}</Size></Contents>`,
+          )
+          .join('');
+        res.writeHead(200, { 'content-type': 'application/xml', ...cors() });
+        res.end(
+          `<ListBucketResult><Name>${options.bucket}</Name>${contents}</ListBucketResult>`,
+        );
+        return;
+      }
       if (req.method === 'GET') {
         const headerAuth = Boolean(req.headers.authorization);
         const querySigned = [...url.searchParams.keys()].some(

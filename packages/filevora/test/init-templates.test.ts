@@ -57,7 +57,7 @@ test('init templates compile against the client base path', () => {
       'next',
       'node',
     ] as const) {
-      const plan = planInit({ dir, framework, mode: 'lite' });
+      const plan = planInit({ dir, framework });
       const handler = plan.files.find((file) =>
         file.path.endsWith('handler.ts'),
       );

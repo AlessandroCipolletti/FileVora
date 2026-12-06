@@ -8,12 +8,14 @@ import { FileSdkError } from '../dist/errors/error.js';
 import { createFiles } from '../dist/server/index.js';
 import {
   createTestFiles,
+  type TestFiles,
   sampleMp4,
   samplePng,
 } from '../dist/testing/index.js';
+import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 
 test('named presets reject unknown names and the wrong media type', async () => {
-  const files = createTestFiles();
+  const files = await createTestFiles();
   await assert.rejects(
     () =>
       files.files.createUploadSession(
@@ -68,8 +70,8 @@ test('named presets reject unknown names and the wrong media type', async () => 
   await files.close();
 });
 
-test('avatar and a custom preset publish versions in lite mode', async () => {
-  const files = createTestFiles({
+test('avatar and a custom preset publish versions in stored mode', async () => {
+  const files = await createTestFiles({
     presets: {
       badge: {
         family: 'image',
@@ -122,7 +124,7 @@ test('avatar and a custom preset publish versions in lite mode', async () => {
 });
 
 test('poster and 720p presets keep the original video and add a version', async () => {
-  const files = createTestFiles();
+  const files = await createTestFiles();
   const video = await sampleMp4();
   const poster = await upload(
     files,
@@ -148,13 +150,11 @@ test('poster and 720p presets keep the original video and add a version', async 
 
 test('a stored database uses the same preset versions', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-preset-stored-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
-    processing: { mode: 'sync', spawn: 'never' },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
+    processing: { mode: 'sync', spawn: 'never' },
   });
+  const files = stack.files;
   const principal = { id: 'user-a', tenantId: 'tenant-a' };
   const body = await sharp({
     create: {
@@ -180,7 +180,8 @@ test('a stored database uses the same preset versions', async () => {
   const square = stored.variants.find((variant) => variant.name === 'square');
   assert.equal(square?.width, 1080);
   assert.equal(square?.height, 1080);
-  await files.close();
+  await stack.files.close();
+  await stack.closeEmulator();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -195,8 +196,8 @@ test('the thumbnail preset follows the configured width', async () => {
   })
     .png()
     .toBuffer();
-  const wide = createTestFiles();
-  const narrow = createTestFiles({ defaults: { thumbnailWidth: 320 } });
+  const wide = await createTestFiles();
+  const narrow = await createTestFiles({ defaults: { thumbnailWidth: 320 } });
   try {
     const full = await upload(wide, body, 'wide.png', 'thumbnail');
     const small = await upload(narrow, body, 'wide.png', 'thumbnail');
@@ -238,7 +239,11 @@ test('custom presets that reuse a built-in name are rejected', () => {
     () =>
       createFiles({
         env: 'test',
-        storage: { root: path.join(tmpdir(), 'filevora-preset-bad') },
+        metadata: {
+          filename: path.join(tmpdir(), 'filevora-preset-bad.sqlite'),
+        },
+        storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
+        queue: { redisUrl: TEST_REDIS_URL },
         presets: {
           thumbnail: {
             family: 'image',
@@ -255,7 +260,7 @@ test('custom presets that reuse a built-in name are rejected', () => {
 });
 
 async function upload(
-  files: ReturnType<typeof createTestFiles>,
+  files: TestFiles,
   body: Buffer,
   filename: string,
   preset: string,

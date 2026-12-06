@@ -7,7 +7,7 @@ import test from 'node:test';
 import { runCli } from '../dist/cli/main.js';
 import { createUploadClient } from '../dist/client/index.js';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
+import { reopenLocalFiles } from './local-stack.ts';
 import { startS3Emulator } from '../dist/storage/s3-emulator.js';
 
 const PNG = Buffer.from(
@@ -16,11 +16,10 @@ const PNG = Buffer.from(
 );
 const secret = 'localpassword';
 
-test('browser upload goes to the S3 emulator and filesystem mode still works', async () => {
+test('browser upload goes to the S3 emulator and chunked HTTP still works', async () => {
   const emulator = await startS3Emulator({ bucket: 'uploads', secret });
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m6-'));
-  const files = createFiles({
-    env: 'test',
+  const files = reopenLocalFiles(dir, emulator.url, {
     storage: {
       driver: 's3',
       s3: {
@@ -32,9 +31,8 @@ test('browser upload goes to the S3 emulator and filesystem mode still works', a
         forcePathStyle: true,
       },
     },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
   });
   const handler = createFilesHandler({
     files,
@@ -100,12 +98,10 @@ test('browser upload goes to the S3 emulator and filesystem mode still works', a
       0,
     );
 
-    const local = createFiles({
-      env: 'test',
-      storage: { root: path.join(dir, 'objects') },
-      metadata: { filename: path.join(dir, 'local.sqlite') },
+    const local = reopenLocalFiles(dir, emulator.url, {
+      metadata: { filename: path.join(dir, 'local.sqlite'), mode: 'stored' },
       upload: { chunkBytes: 64 * 1024 },
-      processing: { mode: 'inline', spawn: 'never' },
+      processing: { mode: 'sync', spawn: 'never' },
     });
     const session = await local.createUploadSession(
       { filename: 'dot.png', mimeType: 'image/png', bytes: PNG.byteLength },

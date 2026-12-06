@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { planRetention } from '../dist/retention/plan.js';
-import { createFiles } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 const PNG = Buffer.from(
@@ -15,14 +15,12 @@ const PNG = Buffer.from(
 
 test('retention dry-run lists candidates and pins are kept', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m9-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     retention: { enabled: true, maxAgeDays: 1, gracePeriodDays: 0 },
   });
+  const files = stack.files;
   try {
     const session = await files.createUploadSession(
       { filename: 'old.png', mimeType: 'image/png', bytes: PNG.byteLength },
@@ -78,7 +76,8 @@ test('retention dry-run lists candidates and pins are kept', async () => {
     assert.equal(untouched.length, 0);
     db.close();
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });

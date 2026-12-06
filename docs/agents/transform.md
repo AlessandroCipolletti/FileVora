@@ -52,7 +52,7 @@ Valid operations depend on the sniffed original, not the filename:
 
 `video.poster`, `video.thumbnails`, and `video.sprite` publish versions on the same asset. They can be sent alone, or as the `poster`, `thumbnails`, and `sprites` presets. Mixing one of them with `video.resize`, `video.crop`, or `video.trim` is `TRANSFORM_REJECTED`. `video.poster` takes `atMs` or `atPercent`. `video.thumbnails` takes `count`, `intervalMs`, `atMs`, or `atPercent`. `video.sprite` takes `columns`, `rows`, and optional `cellWidth` and `intervalMs`, and also writes `{version}-vtt` (`text/vtt`) and `{version}-json`.
 
-Lite mode looks for `{tenantHash}/{assetId}_original.*` in object storage. A missing object is `ASSET_NOT_FOUND`. Stored mode reads the metadata database.
+The source asset is read from the metadata database. A missing row is `ASSET_NOT_FOUND`.
 
 A bad config is `TRANSFORM_REJECTED` before a job starts. `context.field` is the key, `context.reason` says why, `context.detectedType` is the sniffed type, and `context.validOperations` lists what that type accepts.
 

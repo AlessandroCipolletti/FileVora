@@ -7,7 +7,7 @@
 - public exports, from `package.json` and each entry file
 - HTTP routes, from `HTTP_ROUTES`
 - config keys, from the Zod options schema
-- env variables, from `envSchema`, with the default used when the variable is unset and whether it applies to lite, stored, or both
+- env variables, from `envSchema`, with the default used when the variable is unset
 - error codes, from `ERROR_CATALOG`, including the cause and the first fix
 - the progress event fields, from `PROGRESS_EVENT_FIELDS`
 

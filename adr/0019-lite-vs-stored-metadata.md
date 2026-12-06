@@ -1,5 +1,7 @@
 # Lite and stored metadata
 
+Superseded by [0023](0023-stored-s3-redis.md). Filevora no longer has a lite mode.
+
 Filevora has two metadata modes. The processing queue is Redis and BullMQ in both.
 
 Lite (`FILEVORA_METADATA_MODE=lite`, the default) stores bytes in object storage and does not create a database file. Get-by-id probes `{tenantHash}/{assetId}_original.{ext}` and `{assetId}_{version}.{ext}`. List, search, and `filevora migrate` return `FEATURE_REQUIRES_STORED_MODE` with the env vars, migrate command, and doctor check.

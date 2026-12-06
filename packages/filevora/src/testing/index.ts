@@ -7,6 +7,7 @@ import type { FilesOptions } from '../config/schema.js';
 import type { ProgressEvent } from '../progress/event.js';
 import { signDeliveryToken } from '../security/delivery.js';
 import { createFiles, type Files } from '../server/index.js';
+import { startS3Emulator } from '../storage/s3-emulator.js';
 import type { FileRecord, Principal } from '../types/index.js';
 
 const PNG = Buffer.from(
@@ -16,29 +17,55 @@ const PNG = Buffer.from(
 
 export interface TestFiles {
   files: Files;
-  /** Filesystem object root. Lite mode stores its JSON cards under this directory. */
+  /** Temp directory that holds the SQLite metadata file. */
   root: string;
   principal: Principal;
   close(): Promise<void>;
 }
 
 /**
- * Filesystem storage, lite metadata, and synchronous processing.
- * Does not open Redis, S3, or a database server.
+ * SQLite metadata, an in-process S3 emulator, and synchronous processing.
+ * Requires REDIS_URL because configuration refuses to start without Redis.
  * `processing.mode` is `sync`: upload and transform finish the job before they return.
  */
-export function createTestFiles(overrides: FilesOptions = {}): TestFiles {
-  const root =
-    overrides.storage?.root ??
-    mkdtempSync(path.join(tmpdir(), 'filevora-testing-'));
+export async function createTestFiles(
+  overrides: FilesOptions = {},
+): Promise<TestFiles> {
+  const root = mkdtempSync(path.join(tmpdir(), 'filevora-testing-'));
+  const emulator = await startS3Emulator({
+    bucket: 'filevora-test',
+    secret: 'test-secret-value',
+  });
+  const redisUrl =
+    overrides.queue?.redisUrl ||
+    process.env.REDIS_URL ||
+    process.env.FILES_REDIS_URL ||
+    'redis://127.0.0.1:6379';
   const files = createFiles({
     env: 'test',
     upload: { chunkBytes: 64 * 1024 },
+    signingSecrets: ['filevora-test-signing-secret'],
     ...overrides,
     storage: {
-      ...overrides.storage,
-      driver: 'filesystem',
-      root,
+      driver: 's3',
+      s3: {
+        endpoint: emulator.url,
+        bucket: 'filevora-test',
+        region: 'us-east-1',
+        accessKeyId: 'test',
+        secretAccessKey: 'test-secret-value',
+        forcePathStyle: true,
+        ...overrides.storage?.s3,
+      },
+    },
+    metadata: {
+      filename: path.join(root, 'filevora.sqlite'),
+      ...overrides.metadata,
+      mode: 'stored',
+    },
+    queue: {
+      redisUrl,
+      ...overrides.queue,
     },
     processing: {
       spawn: 'never',
@@ -53,8 +80,8 @@ export function createTestFiles(overrides: FilesOptions = {}): TestFiles {
     principal,
     async close() {
       await files.close();
-      if (!overrides.storage?.root)
-        rmSync(root, { recursive: true, force: true });
+      await emulator.close();
+      rmSync(root, { recursive: true, force: true });
     },
   };
 }

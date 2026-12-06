@@ -131,7 +131,6 @@ export async function runCli(
           : undefined;
       const plan = planInit({
         dir,
-        mode: readOption(args, '--mode') === 'stored' ? 'stored' : 'lite',
         ...(framework ? { framework } : {}),
         ...(readOption(args, '--database-url')
           ? { databaseUrl: readOption(args, '--database-url') }
@@ -198,25 +197,28 @@ export async function runCli(
       const { createFiles } = await import('../server/index.js');
       const maxAge = Number(env.FILES_RETENTION_MAX_AGE_DAYS || '');
       const unused = Number(env.FILES_UNUSED_RETENTION_DAYS || '');
-      const files = createFiles({
-        ...(env.FILES_ENV === 'production' ||
-        env.FILES_ENV === 'development' ||
-        env.FILES_ENV === 'test'
-          ? { env: env.FILES_ENV }
-          : { env: 'test' as const }),
-        storage: {
-          root: env.FILES_STORAGE_ROOT || './.files/objects',
+      const files = createFiles(
+        {
+          ...(env.FILES_ENV === 'production' ||
+          env.FILES_ENV === 'development' ||
+          env.FILES_ENV === 'test'
+            ? { env: env.FILES_ENV }
+            : { env: 'test' as const }),
+          storage: {
+            root: env.FILES_STORAGE_ROOT || './.files/objects',
+          },
+          retention: {
+            enabled: env.FILES_RETENTION_ENABLED === 'true',
+            ...(Number.isFinite(maxAge) && maxAge > 0
+              ? { maxAgeDays: maxAge }
+              : {}),
+            ...(Number.isFinite(unused) && unused > 0
+              ? { unusedAfterDays: unused }
+              : {}),
+          },
         },
-        retention: {
-          enabled: env.FILES_RETENTION_ENABLED === 'true',
-          ...(Number.isFinite(maxAge) && maxAge > 0
-            ? { maxAgeDays: maxAge }
-            : {}),
-          ...(Number.isFinite(unused) && unused > 0
-            ? { unusedAfterDays: unused }
-            : {}),
-        },
-      });
+        env,
+      );
       try {
         const report = await files.retentionSweep(
           { dryRun: args.includes('--dry-run') },
@@ -257,7 +259,7 @@ export async function runCli(
             '  --max-jobs      exit after N jobs',
             '  --max-idle-ms   exit after M ms with an empty queue',
             '  --config        load JSON options written for an embedded worker',
-            'Redis uses BullMQ. Without REDIS_URL the queue is files under the storage root.',
+            'Redis and BullMQ are required. Run this beside the host process.',
             '',
           ].join('\n'),
         );

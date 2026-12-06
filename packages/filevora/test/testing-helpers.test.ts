@@ -10,7 +10,7 @@ import {
 } from '../dist/testing/index.js';
 
 test('testing helpers encode an image and keep PDF and video fixtures local', async () => {
-  const harness = createTestFiles();
+  const harness = await createTestFiles();
   const redisBefore = process.env.REDIS_URL;
   try {
     const image = await uploadBytes(

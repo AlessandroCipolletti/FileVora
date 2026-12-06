@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Extends [ADR 0003](0003-sqlite-queue.md). The metadata database stays the asset registry. This decision is only about the processing queue.
+Superseded by [0023](0023-stored-s3-redis.md). Redis is required. The filesystem queue is gone. This record is kept as history.
 
 ## Problem
 

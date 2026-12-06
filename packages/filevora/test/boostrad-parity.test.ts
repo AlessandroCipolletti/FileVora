@@ -9,8 +9,9 @@ import { createFilesHandler } from '../dist/http/index.js';
 import { isAudioOnlyProbe } from '../dist/processors/ffmpeg.js';
 import { pngFromHeic } from '../dist/processors/image.js';
 import { readDeliveryCache } from '../dist/security/delivery-cache.js';
-import { createFiles, type Files } from '../dist/server/index.js';
+import { type Files } from '../dist/server/index.js';
 import { samplePng } from '../dist/testing/index.js';
+import { startLocalStack } from './local-stack.ts';
 import type { FileRecord } from '../dist/types/index.js';
 import sharp from 'sharp';
 
@@ -43,16 +44,8 @@ function codeOf(error: unknown): string {
   return error.code;
 }
 
-function openStored(dir: string) {
-  return createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: {
-      mode: 'stored',
-      driver: 'sqlite',
-      filename: path.join(dir, 'meta.sqlite'),
-    },
-    processing: { mode: 'sync', spawn: 'never' },
+async function openStored(dir: string) {
+  return startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
     signingSecrets: ['test-signing-secret-value'],
   });
@@ -60,7 +53,8 @@ function openStored(dir: string) {
 
 test('host attrs merge, replace, and reject reserved keys', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-attrs-'));
-  const files = openStored(dir);
+  const stack = await openStored(dir);
+  const files = stack.files;
   try {
     const uploaded = await upload(files, samplePng(), 'dot.png', 'image/png', {
       metadata: { source: 'uploaded', campaign: 'spring' },
@@ -87,14 +81,16 @@ test('host attrs merge, replace, and reject reserved keys', async () => {
       (error: unknown) => codeOf(error) === 'INVALID_CONFIG',
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('manual tags do not need a Gemini key and survive a merge policy', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-tags-'));
-  const files = openStored(dir);
+  const stack = await openStored(dir);
+  const files = stack.files;
   try {
     const uploaded = await upload(files, samplePng(), 'dot.png', 'image/png');
     const tagged = await files.replaceTags(
@@ -127,14 +123,16 @@ test('manual tags do not need a Gemini key and survive a merge policy', async ()
       true,
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('favorites and library hide are per principal and list-aware', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-fav-'));
-  const files = openStored(dir);
+  const stack = await openStored(dir);
+  const files = stack.files;
   try {
     const uploaded = await upload(files, samplePng(), 'dot.png', 'image/png');
     const saved = await files.setFavorite(uploaded.id, true, { principal });
@@ -155,14 +153,16 @@ test('favorites and library hide are per principal and list-aware', async () => 
       true,
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('text assets have no encode job and are listed as text', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-text-'));
-  const files = openStored(dir);
+  const stack = await openStored(dir);
+  const files = stack.files;
   try {
     const note = await files.createTextAsset(
       { text: 'hello library', name: 'note.txt', attrs: { source: 'note' } },
@@ -189,14 +189,16 @@ test('text assets have no encode job and are listed as text', async () => {
     );
     assert.equal(await response.text(), 'hello library');
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('media-library publishes HD PNG plus STD and SD WebP', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-ladder-'));
-  const files = openStored(dir);
+  const stack = await openStored(dir);
+  const files = stack.files;
   try {
     const wide = await sharp({
       create: {
@@ -223,14 +225,16 @@ test('media-library publishes HD PNG plus STD and SD WebP', async () => {
     assert.equal(sd?.mimeType, 'image/webp');
     assert.ok((sd?.width ?? 0) <= 640);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('proxy URLs are inline and download tickets are attachments', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-delivery-'));
-  const files = openStored(dir);
+  const stack = await openStored(dir);
+  const files = stack.files;
   try {
     const uploaded = await upload(files, samplePng(), 'dot.png', 'image/png');
     const proxy = await files.signProxyUrl(
@@ -259,7 +263,8 @@ test('proxy URLs are inline and download tickets are attachments', async () => {
     );
     assert.match(download.headers.get('content-disposition') ?? '', /dot\.png/);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -273,18 +278,11 @@ test('remote import stores host attrs and stays off YouTube', async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: {
-      mode: 'stored',
-      driver: 'sqlite',
-      filename: path.join(dir, 'meta.sqlite'),
-    },
-    processing: { mode: 'sync', spawn: 'never' },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
     remote: { allowPrivate: true, allowedPorts: [port] },
   });
+  const files = stack.files;
   try {
     const created = await files.createFromUrl(
       {
@@ -296,7 +294,8 @@ test('remote import stores host attrs and stays off YouTube', async () => {
     assert.equal(created.attrs.source, 'imported');
     assert.equal(created.metadata.filevoraSource, 'remote-url');
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });

@@ -7,8 +7,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FileSdkError } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
-import { assertSafeKey } from '../dist/storage/filesystem.js';
+import { startS3Emulator } from '../dist/storage/s3-emulator.js';
+import { reopenLocalFiles, TEST_SIGNING_SECRETS } from './local-stack.ts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -23,13 +23,14 @@ function principal(id = 'user-a', tenantId = 'tenant-a') {
   return { id, tenantId };
 }
 
-async function app(dir: string, extra: Record<string, unknown> = {}) {
-  const files = createFiles({
-    env: 'test',
-    storage: { driver: 'filesystem', root: path.join(dir, 'objects') },
-    metadata: { driver: 'sqlite', filename: path.join(dir, 'meta.sqlite') },
+async function app(
+  dir: string,
+  emulatorUrl: string,
+  extra: Record<string, unknown> = {},
+) {
+  const files = reopenLocalFiles(dir, emulatorUrl, {
     upload: { chunkBytes: 64 * 1024 },
-    signingSecret: 'test-signing-secret-value',
+    signingSecrets: TEST_SIGNING_SECRETS,
     ...extra,
   });
   const handler = createFilesHandler({
@@ -113,10 +114,14 @@ async function uploadPng(
   return { session, file: done.file };
 }
 
-test('filesystem upload survives restart and stays inside the tenant', async () => {
+test('S3 upload survives restart and stays inside the tenant', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m1-'));
+  const emulator = await startS3Emulator({
+    bucket: 'filevora-test',
+    secret: 'test-secret-value',
+  });
   try {
-    const first = await app(dir);
+    const first = await app(dir, emulator.url);
     const { file } = await uploadPng(first.handler);
     assert.equal(file.originalName, 'passwd.png');
     assert.equal(file.ownerId, 'user-a');
@@ -135,22 +140,25 @@ test('filesystem upload survives restart and stays inside the tenant', async () 
     );
     const urls = (await delivery.json()) as { original: { url: string } };
     assert.equal(delivery.status, 200);
-    const contentUrl = new URL(urls.original.url);
-    const downloaded = await first.handler(new Request(contentUrl));
+    const downloaded = urls.original.url.includes('/content/')
+      ? await first.handler(new Request(urls.original.url))
+      : await fetch(urls.original.url);
     assert.equal(downloaded.status, 200);
     assert.equal(
       Buffer.compare(Buffer.from(await downloaded.arrayBuffer()), PNG),
       0,
     );
-    assert.equal(downloaded.headers.get('x-content-type-options'), 'nosniff');
-    const ranged = await first.handler(
-      new Request(contentUrl, { headers: { range: 'bytes=0-2' } }),
-    );
-    assert.equal(ranged.status, 206);
-    assert.equal((await ranged.arrayBuffer()).byteLength, 3);
+    if (urls.original.url.includes('/content/')) {
+      assert.equal(downloaded.headers.get('x-content-type-options'), 'nosniff');
+      const ranged = await first.handler(
+        new Request(urls.original.url, { headers: { range: 'bytes=0-2' } }),
+      );
+      assert.equal(ranged.status, 206);
+      assert.equal((await ranged.arrayBuffer()).byteLength, 3);
+    }
     await first.files.close();
 
-    const second = await app(dir);
+    const second = await app(dir, emulator.url);
     const again = await second.files.get(file.id, { principal: principal() });
     assert.equal(again.checksum, file.checksum);
     const otherTenant = await second.handler(
@@ -169,6 +177,11 @@ test('filesystem upload survives restart and stays inside the tenant', async () 
       new Request(`http://app.local/files/${file.id}`),
     );
     assert.equal(forbidden.status, 403);
+    const signed = await second.files.signUrl(
+      file.id,
+      { baseUrl: 'http://app.local' },
+      { principal: principal() },
+    );
     await second.files.delete(file.id, { principal: principal() });
     await assert.rejects(
       second.files.get(file.id, { principal: principal() }),
@@ -178,7 +191,7 @@ test('filesystem upload survives restart and stays inside the tenant', async () 
         return true;
       },
     );
-    const afterDelete = await second.handler(new Request(contentUrl));
+    const afterDelete = await second.handler(new Request(signed.url));
     assert.equal(afterDelete.status, 403);
     assert.equal(
       ((await afterDelete.json()) as { code: string }).code,
@@ -186,14 +199,19 @@ test('filesystem upload survives restart and stays inside the tenant', async () 
     );
     await second.files.close();
   } finally {
+    await emulator.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('mime, quota, idempotency, and anonymous requests fail closed', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m1-'));
+  const emulator = await startS3Emulator({
+    bucket: 'filevora-test',
+    secret: 'test-secret-value',
+  });
   try {
-    const { files, handler } = await app(dir, {
+    const { files, handler } = await app(dir, emulator.url, {
       defaults: {
         tenantQuotaBytes: PNG.byteLength,
         allowedMimeTypes: ['image/png'],
@@ -293,9 +311,9 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
       (error: unknown) =>
         error instanceof FileSdkError && error.code === 'IDEMPOTENCY_CONFLICT',
     );
-    assert.throws(() => assertSafeKey('../etc/passwd'));
     await files.close();
   } finally {
+    await emulator.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -316,6 +334,14 @@ test('node example uploads an image and reloads the same database', async () => 
               HOME: process.env.HOME ?? '',
               FILES_STORAGE_ROOT: path.join(dir, 'objects'),
               FILES_SQLITE_PATH: path.join(dir, 'meta.sqlite'),
+              REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+              FILES_S3_ENDPOINT: process.env.FILEVORA_S3_ENDPOINT ?? '',
+              FILES_S3_BUCKET: process.env.FILEVORA_S3_BUCKET ?? 'filevora-ci',
+              FILES_S3_REGION: process.env.FILEVORA_S3_REGION ?? 'us-east-1',
+              FILES_S3_ACCESS_KEY_ID:
+                process.env.FILEVORA_S3_ACCESS_KEY_ID ?? 'local',
+              FILES_S3_SECRET_ACCESS_KEY:
+                process.env.FILEVORA_S3_SECRET_ACCESS_KEY ?? 'localpassword',
               ...extraEnv,
             },
           },

@@ -5,7 +5,7 @@ import { silenceSqliteWarning } from './sqlite-warning.js';
 
 const require = createRequire(import.meta.url);
 
-/** Async metadata session. SQLite, Postgres, and lite cards share this shape. */
+/** Async metadata session. SQLite, Postgres, and MySQL share this shape. */
 export interface Sql {
   exec(sql: string): Promise<void>;
   get<T>(sql: string, params?: unknown[]): Promise<T | undefined>;

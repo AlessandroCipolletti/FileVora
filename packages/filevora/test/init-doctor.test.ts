@@ -7,7 +7,8 @@ import test from 'node:test';
 import { runCli } from '../dist/cli/main.js';
 import { runDoctor } from '../dist/diagnostics/doctor.js';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
+import { startS3Emulator } from '../dist/storage/s3-emulator.js';
+import { startLocalStack } from './local-stack.ts';
 
 test('init detects the framework and does not overwrite without --force', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-init-'));
@@ -21,7 +22,7 @@ test('init detects the framework and does not overwrite without --force', async 
   writeFileSync(path.join(dir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
   const lines: string[] = [];
   const preview = await runCli(
-    ['init', '--dir', dir, '--mode', 'lite', '--dry-run', '--json'],
+    ['init', '--dir', dir, '--dry-run', '--json'],
     {},
     { stdout: (line) => lines.push(line), stderr: () => undefined },
   );
@@ -36,9 +37,9 @@ test('init detects the framework and does not overwrite without --force', async 
   assert.equal(plan.dryRun, true);
   assert.equal(plan.framework, 'express');
   assert.equal(plan.packageManager, 'pnpm');
-  assert.equal(plan.mode, 'lite');
+  assert.equal(plan.mode, 'stored');
   assert.equal(existsSync(path.join(dir, 'filevora', 'handler.ts')), false);
-  assert.match(plan.migration, /No migration/);
+  assert.match(plan.migration, /filevora migrate/);
 
   const written: string[] = [];
   const created = await runCli(
@@ -84,21 +85,49 @@ test('init detects the framework and does not overwrite without --force', async 
 test('doctor names the mode, the storage round trip, and a missing Redis URL', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-doctor-'));
   mkdirSync(dir, { recursive: true });
-  const report = await runDoctor(
-    { env: 'test', storage: { root: dir }, runtime: 'long-running' },
-    { FILES_ENV: 'test', NODE_ENV: 'test' },
-  );
-  const byId = Object.fromEntries(
-    report.checks.map((check) => [check.id, check]),
-  );
-  assert.equal(byId.mode?.status, 'pass');
-  assert.match(byId.mode?.message ?? '', /lite/);
-  assert.equal(byId.storage?.code, 'OK');
-  assert.equal(byId.redis?.code, 'DOCTOR_REDIS_UNSET');
-  assert.equal(byId.redis?.status, 'warn');
-  assert.match(byId.redis?.fix ?? '', /REDIS_URL/);
-  assert.equal(typeof byId.ffprobe?.code, 'string');
-  assert.equal(byId.scanner?.code, 'OK');
+  const emulator = await startS3Emulator({
+    bucket: 'filevora-test',
+    secret: 'test-secret-value',
+  });
+  try {
+    const report = await runDoctor(
+      {
+        env: 'test',
+        metadata: { filename: path.join(dir, 'meta.sqlite') },
+        queue: { redisUrl: 'redis://127.0.0.1:1' },
+        storage: {
+          driver: 's3',
+          s3: {
+            bucket: 'filevora-test',
+            endpoint: emulator.url,
+            region: 'us-east-1',
+            accessKeyId: 'test',
+            secretAccessKey: 'test-secret-value',
+            forcePathStyle: true,
+          },
+        },
+        runtime: 'long-running',
+      },
+      { FILES_ENV: 'test', NODE_ENV: 'test' },
+    );
+    const byId = Object.fromEntries(
+      report.checks.map((check) => [check.id, check]),
+    );
+    assert.equal(byId.mode?.status, 'pass');
+    assert.match(byId.mode?.message ?? '', /stored/);
+    assert.equal(byId.storage?.code, 'OK');
+    assert.equal(byId.redis?.code, 'DOCTOR_REDIS_UNREACHABLE');
+    assert.equal(byId.redis?.status, 'fail');
+    assert.equal(typeof byId.ffprobe?.code, 'string');
+    assert.equal(byId.scanner?.code, 'OK');
+  } finally {
+    await emulator.close();
+  }
+  const missing = await runDoctor({}, { FILES_ENV: 'test', NODE_ENV: 'test' });
+  const unset = missing.checks.find((check) => check.id === 'redis');
+  assert.equal(unset?.code, 'DOCTOR_REDIS_UNSET');
+  assert.equal(unset?.status, 'fail');
+  assert.match(unset?.fix ?? '', /REDIS_URL/);
   const bad = await runDoctor(
     {},
     {
@@ -116,11 +145,8 @@ test('doctor names the mode, the storage round trip, and a missing Redis URL', a
 
 test('the health route returns doctor JSON without authentication', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-health-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: dir },
-    runtime: 'long-running',
-  });
+  const stack = await startLocalStack(dir, { runtime: 'long-running' });
+  const files = stack.files;
   const handler = createFilesHandler({
     files,
     health: true,
@@ -138,6 +164,7 @@ test('the health route returns doctor JSON without authentication', async () => 
   const body = (await response.json()) as { checks: Array<{ id: string }> };
   assert.equal(response.status === 200 || response.status === 503, true);
   assert.ok(body.checks.some((check) => check.id === 'mode'));
-  await files.close();
+  await stack.files.close();
+  await stack.closeEmulator();
   rmSync(dir, { recursive: true, force: true });
 });

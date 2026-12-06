@@ -18,7 +18,6 @@ npm install filevora
 
 - [Install](#install)
 - [Quick start](#quick-start)
-- [Lite and stored](#lite-and-stored)
 - [Features](#features)
 - [Library methods](#library-methods)
 - [HTTP API](#http-api)
@@ -29,17 +28,29 @@ npm install filevora
 
 ## Quick start
 
-**1. Create the server.** With no database URL this is lite mode: files on disk, no metadata database.
+**1. Create the server.** Database, Redis, and S3 are required. MinIO is the local S3.
 
 ```ts
 import { createFiles } from 'filevora/server';
 
 const files = createFiles({
-  storage: { driver: 'filesystem', root: './.files/objects' },
+  metadata: { url: process.env.FILEVORA_DATABASE_URL },
+  queue: { redisUrl: process.env.REDIS_URL },
+  storage: {
+    driver: 's3',
+    s3: {
+      endpoint: process.env.FILES_S3_ENDPOINT,
+      region: process.env.FILES_S3_REGION ?? 'us-east-1',
+      bucket: process.env.FILES_S3_BUCKET,
+      accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID,
+      secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY,
+      forcePathStyle: true,
+    },
+  },
 });
 ```
 
-`createFiles` validates configuration and does not start a worker. The object directory opens on the first upload.
+`createFiles` validates configuration and does not start a worker. Missing database, Redis, or bucket throws `INVALID_CONFIG`.
 
 **2. Mount the HTTP handler.** You authenticate the caller. Filevora ignores `ownerId` and `tenantId` in the request body.
 
@@ -86,22 +97,19 @@ The package is ESM (`"type": "module"`). Node 22.13 and newer can also `require(
 To scaffold the handler, a client snippet, and an env file without prompts:
 
 ```bash
-npx filevora init --framework express --mode lite --dry-run --json
+npx filevora init --framework express --dry-run --json
 ```
 
-## Lite and stored
+## Required services
 
-Mode follows the environment. Omit `FILEVORA_DATABASE_URL` and the SDK uses **lite**. Set that URL and it uses **stored**. `FILEVORA_METADATA_MODE` can override the choice. Stored mode without a database URL throws `INVALID_CONFIG`.
+| Piece | Required |
+| --- | --- |
+| Metadata | `FILEVORA_DATABASE_URL`: `postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `sqlite://`, or a SQLite file path |
+| Queue | `REDIS_URL`. Jobs are BullMQ. Asset ids are not stored in Redis |
+| Objects | S3. `FILES_S3_BUCKET` plus region, endpoint, and keys. Use MinIO locally |
+| Worker | `npx filevora worker` in a separate process |
 
-| | Lite | Stored |
-| --- | --- | --- |
-| When | No `FILEVORA_DATABASE_URL` | `postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `sqlite://`, or a SQLite file path |
-| Metadata | A JSON card next to the object | Your database. `filevora migrate` creates only `filevora_assets` and `filevora_asset_versions` |
-| `GET /assets` | `FEATURE_REQUIRES_STORED_MODE` | Id list. Stored mode only |
-| Queue | BullMQ when `REDIS_URL` is set. Otherwise a filesystem queue under the storage root. Asset ids are not stored in Redis | Same |
-| Object key | `{tenantHash}/{assetId}_{version}.{ext}` in both modes | Same |
-
-`mariadb://` is rewritten to `mysql://`. Auto-migrate is on unless `FILEVORA_AUTO_MIGRATE` turns it off. Names and defaults are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
+`npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Object keys are `{tenantHash}/{assetId}_{version}.{ext}`. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set. Names are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
 
 ## Features
 
@@ -115,15 +123,15 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Progress.** `GET /files/:fileId/progress` is one event shape for upload, download, and processing: `phase`, `state`, `percentage`, `etaMs`, and a terminal `versions` list. SSE is the default. JSON is the fallback. The browser client sends the host `Authorization` header.
 - **Versions and delivery.** `GET /files/:fileId/versions` returns signed URLs. `_original` is available as soon as the upload is verified, including while encoding is queued or after it fails.
 - **Webhooks.** Optional `FILEVORA_WEBHOOK_URL` or a per-request `webhook`. Events are `upload.completed`, `processing.completed`, `processing.failed`, `transform.completed`, and, for assets that asked for a description, `description.completed` and `description.failed`. The body is the terminal progress event, HMAC-signed. [docs/agents/webhooks.md](docs/agents/webhooks.md)
-- **Retention and cleanup.** `FILES_RETENTION_*` and `FILES_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` (the asset row in stored mode, the asset card in lite). Cleanup also removes old orphans. Pins are kept. [docs/agents/retention.md](docs/agents/retention.md)
+- **Retention and cleanup.** `FILES_RETENTION_*` and `FILES_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` on the asset row. Cleanup also removes old orphans. Pins are kept. [docs/agents/retention.md](docs/agents/retention.md)
 - **Upload safety.** Optional ClamAV scan after the original is stored and before encoding. No scanner means the scan is skipped. `FILEVORA_EXIF_STRIP` defaults to `gps`. `FILEVORA_TYPE_MAX_BYTES` limits size by the sniffed type, not the extension.
-- **Test helpers.** `filevora/testing` uses a temporary filesystem, lite mode, and synchronous processing. No Redis or S3. [docs/agents/testing.md](docs/agents/testing.md)
+- **Test helpers.** `filevora/testing` uses SQLite, an in-process S3 emulator, Redis, and synchronous processing when `env` is `test`. [docs/agents/testing.md](docs/agents/testing.md)
 - **Init and doctor.** `filevora init` detects Express, Fastify, Hono, Next.js, or Node and writes files only with `--force` when they already exist. The env template sets `FILES_DEFAULT_PRESET`. `filevora doctor` checks config, mode, storage, Redis, the database, ffmpeg, ffprobe, the scanner, webhooks, and that the default preset exists. `health: true` serves that report. [docs/agents/init.md](docs/agents/init.md) · [docs/agents/doctor.md](docs/agents/doctor.md)
 - **Manifest and MCP.** `filevora manifest --json` and `readManifest()` return the versioned capability document. `filevora mcp` exposes lookup, config validation, and doctor over stdio with no extra dependency. [docs/agents/manifest.md](docs/agents/manifest.md)
-- **Storage.** Filesystem, or S3-compatible storage via `FILES_S3_BUCKET`, `FILES_S3_REGION`, `FILES_S3_ENDPOINT`, `FILES_S3_ACCESS_KEY_ID`, and `FILES_S3_SECRET_ACCESS_KEY`. Clients can PUT straight to S3 with a signed single or multipart upload; complete verifies the object and starts processing ([docs/direct-upload.md](docs/direct-upload.md)). `filevora init --profile local-s3` writes a MinIO Compose file and does not start Docker. Postgres tables use `FILES_POSTGRES_SCHEMA` (default `filevora`).
-- **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. Stored mode only. `describe` overrides `FILEVORA_DESCRIBE_ASSETS` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
+- **Storage.** S3-compatible storage via `FILES_S3_BUCKET`, `FILES_S3_REGION`, `FILES_S3_ENDPOINT`, `FILES_S3_ACCESS_KEY_ID`, and `FILES_S3_SECRET_ACCESS_KEY`. Clients can PUT straight to S3 with a signed single or multipart upload; complete verifies the object and starts processing ([docs/direct-upload.md](docs/direct-upload.md)). `filevora init --profile local-s3` writes a MinIO Compose file and does not start Docker. Postgres tables use `FILES_POSTGRES_SCHEMA` (default `filevora`).
+- **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. `describe` overrides `FILEVORA_DESCRIBE_ASSETS` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
 - **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload` and `useAssetProgress` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
-- **Metadata databases.** Lite has none. Stored uses PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme.
+- **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
 - **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:assetId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
 - **Host fields.** String `attrs` on create and `PATCH /files/:id/attrs`. Manual tags, per-user favorites, and hide-from-library need the notes in [docs/agents/host-integration.md](docs/agents/host-integration.md). `POST /files/text` stores text with no encode job. Preset `media-library` publishes `HD`, `STD`, and `SD`.
 
@@ -136,15 +144,13 @@ Every feature is a typed method you can call in process from `filevora/server`. 
 ```ts
 import { createFiles, isFileSdkError } from 'filevora/server';
 
-const files = createFiles({
-  storage: { driver: 'filesystem', root: './.files/objects' },
-});
+const files = createFiles();
 const ctx = { principal: { id: 'user-1', tenantId: 'acme' } };
 ```
 
 Instance methods take a `ctx` (`RequestContext`) as their last argument. `ctx.principal` is the caller your app has already authenticated, and its `tenantId` scopes every read and write. You can also set `ctx.policy` (`UploadPolicy`: `maxFileBytes`, `allowedMimeTypes`, `ownerId`) to narrow upload limits. Filevora does not check permissions here; your app decides what the principal may do before it calls a method.
 
-Failures throw a `FileSdkError` with a stable `code` (see [docs/errors](docs/errors)). `isFileSdkError(error)` narrows it. Methods that need stored mode throw `FEATURE_REQUIRES_STORED_MODE` or `DESCRIPTION_REQUIRES_DATABASE` in lite mode.
+Failures throw a `FileSdkError` with a stable `code` (see [docs/errors](docs/errors)). `isFileSdkError(error)` narrows it. Description filters without a Gemini key throw `DESCRIPTION_NOT_CONFIGURED`.
 
 ```ts
 try {
@@ -177,7 +183,7 @@ for (let part = 1; part <= session.partCount; part += 1) {
 const file = await files.completeUpload(session.id, {}, ctx);
 ```
 
-**`getUploadSession(sessionId, ctx): Promise<UploadSession>`** reads a session. **`abortUpload(sessionId, ctx): Promise<void>`** aborts it and removes stored parts; a verified session throws `INVALID_CONFIG`. **`partUploadUrls(sessionId, ctx): Promise<Record<string, string>>`** returns presigned part URLs for an S3 multipart session, and `{}` on filesystem storage.
+**`getUploadSession(sessionId, ctx): Promise<UploadSession>`** reads a session. **`abortUpload(sessionId, ctx): Promise<void>`** aborts it and removes stored parts; a verified session throws `INVALID_CONFIG`. **`partUploadUrls(sessionId, ctx): Promise<Record<string, string>>`** returns presigned part URLs for an S3 multipart session.
 
 ```ts
 const current = await files.getUploadSession(session.id, ctx);
@@ -200,16 +206,16 @@ const imported = await files.createFromUrl({ url: 'https://example.com/logo.png'
 
 ### Read and list
 
-**`get(fileId, ctx, { detailed? }): Promise<FileRecord>`** reads one asset. `detailed` defaults to `true` (the HTTP route defaults to `false` in lite mode). Error: `ASSET_NOT_FOUND`.
+**`get(fileId, ctx, { detailed? }): Promise<FileRecord>`** reads one asset. `detailed` defaults to `true`. Error: `ASSET_NOT_FOUND`.
 
-**`getMany(assetIds, ctx): Promise<FileRecord[]>`** reads many assets in request order and skips missing or deleted ids. More than 20 ids return summary `asset` blocks. Lite mode throws `FEATURE_REQUIRES_STORED_MODE` above 20 ids.
+**`getMany(assetIds, ctx): Promise<FileRecord[]>`** reads many assets in request order and skips missing or deleted ids. More than 20 ids return summary `asset` blocks.
 
 ```ts
 const one = await files.get(file.id, ctx);
 const many = await files.getMany([file.id, imported.id], ctx);
 ```
 
-**`list(query, ctx): Promise<Page<FileRecord>>`** lists the tenant's assets. `query` (`ListQueryInput`) takes `type`, `createdFrom`/`createdTo`, `updatedFrom`/`updatedTo`, `mime`, `filename`, `sizeMin`/`sizeMax`, `durationMin`/`durationMax`, `widthMin`/`heightMin`, `status`, `visibility`, `preset`, `sort`, `order`, `limit`, and `cursor`. `tags`, `tagsAll`, `tagCategory`, `q`, `descriptionStatus`, and `hasDescription` need stored mode and a Gemini key. Error: `LIST_QUERY_INVALID`. See [docs/list.md](docs/list.md).
+**`list(query, ctx): Promise<Page<FileRecord>>`** lists the tenant's assets. `query` (`ListQueryInput`) takes `type`, `createdFrom`/`createdTo`, `updatedFrom`/`updatedTo`, `mime`, `filename`, `sizeMin`/`sizeMax`, `durationMin`/`durationMax`, `widthMin`/`heightMin`, `status`, `visibility`, `preset`, `sort`, `order`, `limit`, and `cursor`. `q`, `descriptionStatus`, and `hasDescription` need a Gemini key. Error: `LIST_QUERY_INVALID`. See [docs/list.md](docs/list.md).
 
 **`listAssetIds({ limit?, cursor? }, ctx): Promise<{ assetIds, nextCursor }>`** returns ids only. Stored mode only.
 
@@ -320,7 +326,7 @@ const plan = await files.retentionSweep({ dryRun: true }, ctx);
 await files.touch(file.id, ctx);
 ```
 
-**`doctor(): Promise<DoctorReport>`** runs the `filevora doctor` checks for this instance's config. `GET /health` serves the same report. **`migrate(): Promise<{ ok: true, mode: 'stored' }>`** creates the Filevora tables in the host database like `filevora migrate`. Lite mode throws `FEATURE_REQUIRES_STORED_MODE`.
+**`doctor(): Promise<DoctorReport>`** runs the `filevora doctor` checks for this instance's config. `GET /health` serves the same report. **`migrate(): Promise<{ ok: true, mode: 'stored' }>`** creates the Filevora tables in the host database like `filevora migrate`.
 
 ```ts
 const report = await files.doctor();
@@ -348,7 +354,7 @@ Full steps for another application are in [docs/agents/host-integration.md](docs
 
 **`patchAttrs(assetId, attrs, ctx, mode?): Promise<FileRecord>`** merges string attributes. Pass `'replace'` to drop previous host keys. Keys starting with `filevora` are rejected. `PATCH /files/:id/attrs` merges. `PUT /files/:id/attrs` replaces.
 
-**`replaceTags` / `addTags` / `removeTags`** edit manual tags. Stored mode, or `DESCRIPTION_REQUIRES_DATABASE`. A later Gemini description does not delete manual tags.
+**`replaceTags` / `addTags` / `removeTags`** edit manual tags. A later Gemini description does not delete manual tags.
 
 **`setFavorite(assetId, favorite, ctx)`** is per principal inside the tenant. Stored mode. **`setLibraryHidden(assetId, hidden, ctx)`** hides the asset from the default list.
 
@@ -462,9 +468,9 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 | `mcp` | MCP stdio server: `manifest_lookup`, `validate_config`, `doctor`. |
 | `migrate` | Create `filevora_assets` and `filevora_asset_versions`. Stored mode only. |
 | `cleanup [--dry-run] [--json]` | Run retention. `--tenant` selects the tenant. |
-| `init [--framework express\|fastify\|hono\|next\|node] [--mode lite\|stored] [--dry-run] [--json]` | Write handler, client snippet, and env template. Refuses to overwrite without `--force`. Also accepts `--dir` and `--database-url`. |
+| `init [--framework express\|fastify\|hono\|next\|node] [--dry-run] [--json]` | Write handler, client snippet, and env template for the database, Redis, and S3. Refuses to overwrite without `--force`. Also accepts `--dir` and `--database-url`. |
 | `init --profile local-s3` | Write a MinIO Compose file. Does not start Docker. |
-| `worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]` | Process the queue. BullMQ when `REDIS_URL` is set, otherwise files under the storage root. |
+| `worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]` | Process the BullMQ queue. Run this in a separate process from the HTTP server. |
 | `--help` | List commands. |
 | `--version` | Print the package version. |
 
@@ -526,7 +532,7 @@ pnpm test:docker  # full tests with Redis, MinIO, Postgres, and MySQL in Docker
 pnpm test         # needs REDIS_URL; networked S3, Postgres, and MySQL tests skip without their variables
 ```
 
-The Docker services are for testing this repository only. The default setup for your app is unchanged: filesystem storage, and Redis only when you want a BullMQ queue shared across machines. Without `REDIS_URL`, `filevora worker` uses a filesystem queue.
+The Docker services are for testing this repository only. An application still needs its own database, Redis, and S3 or MinIO.
 
 Use `pnpm run ci`, not bare `pnpm ci`. Public imports are `filevora/server`, `filevora/client`, `filevora/http`, `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/react`, `filevora/worker`, `filevora/types`, `filevora/testing`, and `filevora/manifest`. Contributor rules are in [AGENTS.md](AGENTS.md).
 

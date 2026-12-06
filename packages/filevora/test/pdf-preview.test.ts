@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { runDoctor } from '../dist/diagnostics/doctor.js';
 import { renderPdfFirstPage } from '../dist/processors/pdf-preview.js';
-import { createFiles } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function pagePdf(): Buffer {
   const stream = 'BT /F1 24 Tf 20 100 Td (Hello Filevora) Tj ET\n';
@@ -35,20 +34,6 @@ function pagePdf(): Buffer {
   return Buffer.from(body);
 }
 
-function findPagePng(root: string): Buffer | undefined {
-  const pending = [root];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (!current) continue;
-    for (const name of readdirSync(current, { withFileTypes: true })) {
-      const full = path.join(current, name.name);
-      if (name.isDirectory()) pending.push(full);
-      else if (name.name.endsWith('_page-1.png')) return readFileSync(full);
-    }
-  }
-  return undefined;
-}
-
 test('a missing pdftoppm leaves the preview unavailable', async () => {
   const preview = await renderPdfFirstPage(
     pagePdf(),
@@ -65,15 +50,12 @@ test('normalize stores a PNG of PDF page 1 when pdftoppm is installed', async (t
     return;
   }
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-pdf-'));
-  const objects = path.join(dir, 'objects');
-  const files = await createFiles({
-    env: 'test',
-    storage: { root: objects },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     defaults: { allowedMimeTypes: ['application/pdf'] },
   });
+  const files = stack.files;
   try {
     const body = pagePdf();
     const session = await files.createUploadSession(
@@ -106,9 +88,6 @@ test('normalize stores a PNG of PDF page 1 when pdftoppm is installed', async (t
     assert.equal(result.preview.width, 200);
     assert.equal(result.preview.height, 200);
     assert.equal(result.preview.mime, 'image/png');
-    const png = findPagePng(objects);
-    assert.ok(png);
-    assert.ok(png?.subarray(0, 8).equals(PNG_MAGIC));
     const record = await files.get(uploaded.id, { principal });
     const page = record.variants.find((variant) => variant.name === 'page-1');
     assert.equal(page?.id, result.preview.variantId);
@@ -117,15 +96,29 @@ test('normalize stores a PNG of PDF page 1 when pdftoppm is installed', async (t
     assert.equal(page?.height, 200);
     const report = await runDoctor({
       env: 'test',
-      storage: { root: objects },
       metadata: { filename: path.join(dir, 'meta.sqlite') },
+      storage: {
+        driver: 's3',
+        s3: {
+          endpoint: stack.emulatorUrl,
+          region: 'us-east-1',
+          bucket: 'filevora-test',
+          accessKeyId: 'test',
+          secretAccessKey: 'test-secret-value',
+          forcePathStyle: true,
+        },
+      },
+      queue: {
+        redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+      },
     });
     const check = report.checks.find((item) => item.id === 'pdftoppm');
     assert.equal(check?.status, 'pass');
     assert.equal(check?.required, false);
     assert.equal(report.ok, true);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });

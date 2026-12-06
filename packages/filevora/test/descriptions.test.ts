@@ -8,7 +8,8 @@ import { askGemini } from '../dist/descriptions/gemini.js';
 import { clip, normaliseTags } from '../dist/descriptions/run.js';
 import { FileSdkError } from '../dist/errors/error.js';
 import { hostStatements } from '../dist/metadata/host-schema.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 import {
   createTestFiles,
   sampleMp4,
@@ -94,12 +95,12 @@ function mockFetch(calls: string[]) {
   return fetchImpl;
 }
 
-function stored(dir: string, fetchImpl: typeof fetch, describeAssets = false) {
-  return createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
-    processing: { mode: 'sync', spawn: 'never' },
+async function stored(
+  dir: string,
+  fetchImpl: typeof fetch,
+  describeAssets = false,
+) {
+  return startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
     gemini: {
       apiKey: 'test-key',
@@ -111,7 +112,7 @@ function stored(dir: string, fetchImpl: typeof fetch, describeAssets = false) {
 }
 
 async function upload(
-  files: ReturnType<typeof stored>,
+  files: Files,
   body: Uint8Array,
   filename: string,
   mimeType: string,
@@ -130,8 +131,8 @@ async function upload(
   return files.completeUpload(session.id, {}, { principal });
 }
 
-test('lite mode refuses a description and a configured key', async () => {
-  const files = createTestFiles();
+test('describe without a Gemini key is rejected in stored mode', async () => {
+  const files = await createTestFiles();
   await assert.rejects(
     () =>
       files.files.createUploadSession(
@@ -145,12 +146,7 @@ test('lite mode refuses a description and a configured key', async () => {
       ),
     (error: unknown) => {
       assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'DESCRIPTION_REQUIRES_DATABASE');
-      assert.match(error.message, /FILEVORA_DATABASE_URL/);
-      assert.match(
-        String(error.resolution?.actions[0]?.description),
-        /sqlite:\/\//,
-      );
+      assert.equal(error.code, 'DESCRIPTION_NOT_CONFIGURED');
       return true;
     },
   );
@@ -159,7 +155,7 @@ test('lite mode refuses a description and a configured key', async () => {
     () => resolveConfig({}, { FILEVORA_GEMINI_API_KEY: 'test-key' }),
     (error: unknown) => {
       assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'DESCRIPTION_REQUIRES_DATABASE');
+      assert.equal(error.code, 'INVALID_CONFIG');
       return true;
     },
   );
@@ -167,12 +163,10 @@ test('lite mode refuses a description and a configured key', async () => {
 
 test('describe true without a key names FILEVORA_GEMINI_API_KEY', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-describe-key-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
-    processing: { mode: 'sync', spawn: 'never' },
+  const stack = await startLocalStack(dir, {
+    gemini: undefined,
   });
+  const files = stack.files;
   try {
     await assert.rejects(
       () =>
@@ -193,7 +187,8 @@ test('describe true without a key names FILEVORA_GEMINI_API_KEY', async () => {
       },
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -201,7 +196,8 @@ test('describe true without a key names FILEVORA_GEMINI_API_KEY', async () => {
 test('describe overrides the default and stores tags', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-describe-ok-'));
   const calls: string[] = [];
-  const files = stored(dir, mockFetch(calls), true);
+  const stack = await stored(dir, mockFetch(calls), true);
+  const files = stack.files;
   try {
     const skipped = await upload(
       files,
@@ -212,16 +208,21 @@ test('describe overrides the default and stores tags', async () => {
     );
     assert.equal(skipped.description, undefined);
     assert.equal(calls.length, 0);
-    const plain = stored(path.join(dir, 'plain'), mockFetch(calls), false);
+    const plainStack = await stored(
+      path.join(dir, 'plain'),
+      mockFetch(calls),
+      false,
+    );
     const forced = await upload(
-      plain,
+      plainStack.files,
       samplePng(),
       'forced.png',
       'image/png',
       true,
     );
     assert.equal(forced.description?.status, 'done');
-    await plain.close();
+    await plainStack.files.close();
+    await plainStack.closeEmulator();
     const image = await upload(files, samplePng(), 'hill.png', 'image/png');
     assert.equal(calls.includes('image/webp'), true);
     assert.equal(image.description?.status, 'done');
@@ -268,7 +269,8 @@ test('describe overrides the default and stores tags', async () => {
     );
     assert.equal(calls.includes('video/mp4'), true);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -276,7 +278,8 @@ test('describe overrides the default and stores tags', async () => {
 test('a text file is described from its original bytes', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-describe-csv-'));
   const calls: string[] = [];
-  const files = stored(dir, mockFetch(calls), false);
+  const stack = await stored(dir, mockFetch(calls), false);
+  const files = stack.files;
   try {
     const csv = new TextEncoder().encode('name,city\nAda,Rome\n');
     const file = await upload(files, csv, 'people.csv', 'text/csv', true);
@@ -288,7 +291,8 @@ test('a text file is described from its original bytes', async () => {
       false,
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -297,7 +301,8 @@ test('a Gemini failure does not fail the asset', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-describe-fail-'));
   const fetchImpl: typeof fetch = async () =>
     new Response('no', { status: 400 });
-  const files = stored(dir, fetchImpl);
+  const stack = await stored(dir, fetchImpl);
+  const files = stack.files;
   try {
     const image = await upload(
       files,
@@ -315,7 +320,8 @@ test('a Gemini failure does not fail the asset', async () => {
     assert.equal(image.description?.error?.includes('400'), false);
     assert.equal(image.processingState === 'failed', false);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -2,15 +2,23 @@ import http from 'node:http';
 import { createFilesHandler, handleNodeRequest } from 'filevora/http';
 import { createFiles } from 'filevora/server';
 
-const root = process.env.FILES_STORAGE_ROOT ?? './.files/objects';
 const filename = process.env.FILES_SQLITE_PATH ?? './.files/metadata.sqlite';
 const files = createFiles({
-  env: 'test',
-  storage: { driver: 'filesystem', root },
-  metadata: { driver: 'sqlite', filename },
+  env: 'development',
+  storage: {
+    driver: 's3',
+    s3: {
+      endpoint: process.env.FILES_S3_ENDPOINT ?? 'http://127.0.0.1:9000',
+      region: process.env.FILES_S3_REGION ?? 'us-east-1',
+      bucket: process.env.FILES_S3_BUCKET ?? 'filevora',
+      accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID ?? 'minio',
+      secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY ?? 'minio-secret',
+      forcePathStyle: true,
+    },
+  },
+  metadata: { filename },
+  queue: { redisUrl: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379' },
   upload: { chunkBytes: 64 * 1024 },
-  // Without Redis, run the preset in this process. With REDIS_URL, use the queue.
-  ...(process.env.REDIS_URL ? {} : { processing: { mode: 'sync' as const } }),
   ...(process.env.FILES_SIGNING_SECRET
     ? { signingSecret: process.env.FILES_SIGNING_SECRET }
     : {}),

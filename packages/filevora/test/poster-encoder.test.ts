@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { runDoctor } from '../dist/diagnostics/doctor.js';
+import { startS3Emulator } from '../dist/storage/s3-emulator.js';
 import {
   probeFfmpegEncoders,
   selectPosterEncoder,
@@ -27,11 +28,28 @@ test('selectPosterEncoder uses libwebp only when the encoder list contains it', 
 
 test('doctor reports Sharp posters when FFmpeg has no libwebp encoder', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-poster-'));
+  const emulator = await startS3Emulator({
+    bucket: 'filevora-test',
+    secret: 'test-secret-value',
+  });
   try {
     const report = await runDoctor({
       env: 'test',
-      storage: { root: path.join(dir, 'objects') },
       metadata: { filename: path.join(dir, 'meta.sqlite') },
+      storage: {
+        driver: 's3',
+        s3: {
+          endpoint: emulator.url,
+          region: 'us-east-1',
+          bucket: 'filevora-test',
+          accessKeyId: 'test',
+          secretAccessKey: 'test-secret-value',
+          forcePathStyle: true,
+        },
+      },
+      queue: {
+        redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+      },
     });
     const check = report.checks.find((item) => item.id === 'ffmpeg-webp');
     assert.ok(check);
@@ -47,6 +65,7 @@ test('doctor reports Sharp posters when FFmpeg has no libwebp encoder', async ()
     assert.match(check?.message ?? '', /Sharp/);
     assert.equal(report.ok, true);
   } finally {
+    await emulator.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

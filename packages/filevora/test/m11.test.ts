@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FileSdkError } from '../dist/errors/error.js';
-import { createFiles } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 import { runWorker } from '../dist/worker/index.js';
 import { workerConfigOptions } from '../dist/worker/supervisor.js';
 
@@ -16,13 +16,11 @@ const PNG = Buffer.from(
 
 test('corrupt bytes and a measured image variant stay within the tested limits', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m11-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
   });
+  const files = stack.files;
   try {
     const junk = Buffer.from('this is not a png');
     const session = await files.createUploadSession(
@@ -54,7 +52,8 @@ test('corrupt bytes and a measured image variant stay within the tested limits',
     const ready = await files.get(record.id, { principal });
     assert.equal(ready.variants.length, 3);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });

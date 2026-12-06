@@ -13,7 +13,7 @@ PUT /files/:assetId/visibility
 
 `public` is rejected unless `FILES_ALLOW_PUBLIC_FILES=true` or `defaults.allowPublicFiles` is set.
 
-Stored mode keeps `visibility` on `filevora_assets`. Lite mode keeps it on the asset card at `{storage}/.filevora/files/{assetId}.json`, the same JSON object that stores `last_accessed_at`. A missing card is private. It is never treated as public.
+`visibility` is a column on `filevora_assets`. A missing row is not public.
 
 ## Signed URLs
 
@@ -49,11 +49,11 @@ The token is `base64url(payload).hmac`. The payload contains the asset id, versi
 
 Issuing a signed URL sets `last_accessed_at`, which retention uses as access time.
 
-`POST /files/:assetId/revoke-urls` replaces `url_salt`. Stored mode keeps that column on `filevora_assets`. Lite mode keeps it on the asset card. Older URLs then return `DELIVERY_REVOKED`.
+`POST /files/:assetId/revoke-urls` replaces `url_salt` on `filevora_assets`. Older URLs then return `DELIVERY_REVOKED`.
 
 ## What a client receives
 
-Private assets: progress events, webhooks, and the versions route return signed `/content` URLs. When storage is S3, the original is an S3 presigned URL instead of a raw object URL. A URL with no signature cannot read the object. Cold `GET /content` and `GET /public` read the object through the storage driver, including `Range`. Lite cards for those assets live in the bucket, not on the API host's disk.
+Private assets: progress events, webhooks, and the versions route return signed `/content` URLs. The original is an S3 presigned URL instead of a raw object URL. A URL with no signature cannot read the object. Cold `GET /content` and `GET /public` read the object through S3, including `Range`.
 
 Public assets: those same responses use `/public/:assetId/:version`. That route does not require a principal and does not expire. It still refuses private assets.
 

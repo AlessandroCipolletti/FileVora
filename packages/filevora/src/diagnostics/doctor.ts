@@ -1,7 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import path from 'node:path';
 import { type ResolvedConfig, resolveConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import { isFileSdkError } from '../errors/error.js';
@@ -77,10 +75,7 @@ export async function runDoctor(
         required: true,
         message: `${config.metadata.mode} (${config.metadata.driver})`,
         code: 'OK',
-        explanation:
-          config.metadata.mode === 'lite'
-            ? 'No FILEVORA_DATABASE_URL is set, so metadata stays on the asset cards.'
-            : `Stored mode uses ${config.metadata.driver}.`,
+        explanation: `Metadata uses ${config.metadata.driver}.`,
         fix: 'No change is required.',
       }),
     );
@@ -100,40 +95,7 @@ export async function runDoctor(
       }),
     );
   }
-  if (config?.storage.driver === 'filesystem') {
-    try {
-      mkdirSync(config.storage.root, { recursive: true, mode: 0o700 });
-      const probe = path.join(config.storage.root, `.doctor-${process.pid}`);
-      writeFileSync(probe, 'ok', { mode: 0o600 });
-      const readBack = readFileSync(probe, 'utf8');
-      rmSync(probe);
-      if (readBack !== 'ok') throw new Error('read mismatch');
-      checks.push(
-        described({
-          id: 'storage',
-          status: 'pass',
-          required: true,
-          message: 'Filesystem storage round trip succeeded.',
-          code: 'OK',
-          explanation: 'A probe file was written, read, and deleted.',
-          fix: 'No change is required.',
-        }),
-      );
-    } catch {
-      checks.push(
-        described({
-          id: 'storage',
-          status: 'fail',
-          required: true,
-          message: 'Filesystem storage round trip failed.',
-          code: 'DOCTOR_STORAGE_ROUNDTRIP',
-          explanation:
-            'The storage root could not complete a write, read, and delete.',
-          fix: 'Create FILES_STORAGE_ROOT and grant the process write permission.',
-        }),
-      );
-    }
-  } else if (config?.storage.driver === 's3') {
+  if (config?.storage.driver === 's3') {
     let storage: { close?: () => Promise<void> } | undefined;
     try {
       const { openStorage } = await import('../storage/stage.js');
@@ -176,17 +138,17 @@ export async function runDoctor(
       await storage?.close?.();
     }
   }
-  if (!config || config.metadata.mode === 'lite') {
+  if (!config) {
     checks.push(
       described({
         id: 'metadata',
-        status: 'pass',
+        status: 'fail',
         required: true,
-        message:
-          'Lite mode uses object storage plus Redis. It does not open a database file.',
-        code: 'OK',
-        explanation: 'Lite mode has no migration.',
-        fix: 'No change is required.',
+        message: 'Metadata was not checked because configuration is invalid.',
+        code: 'DOCTOR_CONFIG_INVALID',
+        explanation:
+          'Set FILEVORA_DATABASE_URL, REDIS_URL, and FILES_S3_BUCKET.',
+        fix: 'Run npx filevora config validate --json.',
       }),
     );
   } else if (config.metadata.driver === 'sqlite' && config.metadata.filename) {
@@ -362,12 +324,10 @@ export async function runDoctor(
         required: false,
         message: describedReady
           ? `Gemini descriptions use ${config.gemini.model}. Semantic search embeds them with ${config.gemini.embeddingModel} at ${config.gemini.embeddingDimensions} dimensions. Content is sent to Google only when a description or a search query runs. Embedding sends a rendition of the file with its description when Google accepts the type.`
-          : config.metadata.mode === 'lite'
-            ? 'Descriptions need a database. Set FILEVORA_DATABASE_URL before FILEVORA_GEMINI_API_KEY.'
-            : 'Descriptions are off. Set FILEVORA_GEMINI_API_KEY to send assets to Google Gemini.',
+          : 'Descriptions are off. Set FILEVORA_GEMINI_API_KEY to send assets to Google Gemini.',
         code: describedReady ? 'OK' : 'DESCRIPTION_NOT_CONFIGURED',
         explanation:
-          'Descriptions and tags are rows in the host database. Lite asset cards never store them. The bytes sent to Gemini are a smaller derivative when one exists.',
+          'Descriptions and tags are rows in the host database. The bytes sent to Gemini are a smaller derivative when one exists.',
         fix: 'Set FILEVORA_DATABASE_URL and FILEVORA_GEMINI_API_KEY. See docs/descriptions.md.',
       }),
     );
@@ -424,9 +384,7 @@ function deliveryCacheCheck(env: NodeJS.ProcessEnv): DoctorCheck {
     code: 'OK',
     explanation: disabled
       ? 'FILEVORA_DELIVERY_URL_CACHE_ENABLED is false. Each delivery request signs URLs again.'
-      : redis
-        ? 'URL maps are cached until the configured TTL or until the asset changes.'
-        : 'No Redis URL is set, so the cache is a no-op.',
+      : 'URL maps are cached until the configured TTL or until the asset changes.',
     fix: 'Set REDIS_URL and leave FILEVORA_DELIVERY_URL_CACHE_ENABLED unset to cache signed URL maps.',
   });
 }
@@ -440,14 +398,12 @@ async function redisCheck(
   if (!url) {
     return described({
       id: 'redis',
-      status: 'warn',
-      required: false,
-      message:
-        'REDIS_URL is not set. The worker uses the local filesystem queue.',
+      status: 'fail',
+      required: true,
+      message: 'REDIS_URL is not set.',
       code: 'DOCTOR_REDIS_UNSET',
-      explanation:
-        'Without Redis, processing jobs are JSON files under the storage root. Set REDIS_URL to share a BullMQ queue across machines.',
-      fix: 'Set REDIS_URL to a Redis server, for example redis://127.0.0.1:6379, when more than one machine runs the worker.',
+      explanation: 'Processing jobs run on BullMQ. A Redis URL is required.',
+      fix: 'Set REDIS_URL to a Redis server, for example redis://127.0.0.1:6379.',
     });
   }
   const { Redis } = await import('ioredis');
@@ -459,29 +415,43 @@ async function redisCheck(
     enableOfflineQueue: false,
   });
   client.on('error', () => undefined);
+  client.on('connect', () => {
+    (
+      client as unknown as { stream?: { unref?: () => void } }
+    ).stream?.unref?.();
+  });
   try {
     await withTimeout(client.connect(), 1500);
     const pong = await withTimeout(client.ping(), 1500);
     if (pong !== 'PONG') throw new Error('no pong');
     const { Queue } = await import('bullmq');
-    const { processingQueueName } =
+    const { processingQueueName, queueScope } =
       await import('../queue/processing-queue.js');
+    const queueConnection = new Redis(url, {
+      connectTimeout: 800,
+      maxRetriesPerRequest: 1,
+      lazyConnect: true,
+      retryStrategy: () => null,
+      enableOfflineQueue: false,
+    });
+    queueConnection.on('error', () => undefined);
+    queueConnection.on('connect', () => {
+      (
+        queueConnection as unknown as { stream?: { unref?: () => void } }
+      ).stream?.unref?.();
+    });
     const queue = new Queue(
-      processingQueueName(config?.env ?? 'production', config?.storage.root),
-      {
-        connection: {
-          url,
-          connectTimeout: 800,
-          maxRetriesPerRequest: 1,
-          retryStrategy: () => null,
-          enableOfflineQueue: false,
-        },
-      },
+      processingQueueName(
+        config?.env ?? 'production',
+        config ? queueScope(config) : undefined,
+      ),
+      { connection: queueConnection },
     );
     try {
       await withTimeout(queue.getJobCounts('waiting'), 2000);
     } finally {
       await queue.close().catch(() => undefined);
+      queueConnection.disconnect();
     }
     return described({
       id: 'redis',

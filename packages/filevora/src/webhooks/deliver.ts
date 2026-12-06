@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { ResolvedConfig } from '../config/load.js';
 import { createId } from '../ids.js';
-import { enqueueProcessingJob } from '../queue/processing-queue.js';
+import { enqueueProcessingJob, queueScope } from '../queue/processing-queue.js';
 import { assertWebhookUrl } from './target.js';
 
 export type WebhookEventName =
@@ -77,7 +77,7 @@ export async function enqueueWebhookJob(input: {
     },
     maxAttempts: input.config.queue.maxAttempts,
     backoffMs: input.config.queue.backoffBaseMs,
-    scope: input.config.storage.root,
+    scope: queueScope(input.config),
   });
 }
 

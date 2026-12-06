@@ -12,9 +12,9 @@ Tags are matched case-insensitively on `filevora_asset_tags`. `tags` is any-of. 
 
 Other filters: `mime` (exact, or a prefix ending in `/`), `filename`, `sizeMin`, `sizeMax`, `durationMin`, `durationMax` (milliseconds), `widthMin`, `heightMin`, `status`, `visibility` (`public` or `private`), `preset`, `updatedFrom`, `updatedTo`. `sort` is `created`, `updated`, `size`, or `filename`. `order` is `asc` or `desc`.
 
-`tag`, `tags`, `tagsAll`, and `tagCategory` require stored mode. They do not require `FILEVORA_GEMINI_API_KEY`. Lite mode returns `DESCRIPTION_REQUIRES_DATABASE`. `q`, `descriptionStatus`, and `hasDescription` also require the Gemini key, or the response is `DESCRIPTION_NOT_CONFIGURED`. Do not retry the same query unchanged. `favorited` requires stored mode. Hidden assets stay out of the list unless `includeHidden=true`.
+`tag`, `tags`, `tagsAll`, and `tagCategory` do not require `FILEVORA_GEMINI_API_KEY`. `q`, `descriptionStatus`, and `hasDescription` require the Gemini key, or the response is `DESCRIPTION_NOT_CONFIGURED`. Do not retry the same query unchanged. Hidden assets stay out of the list unless `includeHidden=true`.
 
-Type, date, size, mime, filename, dimensions, duration, visibility, preset, and processing status work in lite and stored mode. `GET /assets` does not. Lite reads cards for one tenant. It does not scan every object in the bucket.
+Type, date, size, mime, filename, dimensions, duration, visibility, preset, and processing status are SQL filters on the host database. Tag and favorite filters use the same database. Description text filters need `FILEVORA_GEMINI_API_KEY`.
 
 ## Examples
 

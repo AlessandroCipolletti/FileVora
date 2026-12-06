@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,8 +9,7 @@ import {
   signDeliveryToken,
   verifyDeliveryToken,
 } from '../dist/server/index.js';
-import { createFiles } from '../dist/server/index.js';
-import { startS3Emulator } from '../dist/storage/s3-emulator.js';
+import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 import {
   createTestFiles,
   samplePng,
@@ -56,8 +55,8 @@ test('verifyDeliveryToken reports expiry, tampering, and key rotation', () => {
   );
 });
 
-test('lite mode signs private URLs and serves public URLs without a signature', async () => {
-  const harness = createTestFiles({
+test('stored mode signs private URLs and serves public URLs without a signature', async () => {
+  const harness = await createTestFiles({
     defaults: { allowPublicFiles: true },
     signingSecrets: [KEY_A, KEY_B],
   });
@@ -84,8 +83,14 @@ test('lite mode signs private URLs and serves public URLs without a signature', 
       { principal },
       { baseUrl: 'http://app.local' },
     );
-    assert.match(progress.versions?._original?.url ?? '', /\/content\//);
-    assert.match(progress.versions?.thumbnail?.url ?? '', /\/content\//);
+    assert.match(
+      progress.versions?._original?.url ?? '',
+      /\/content\/|X-Amz-Algorithm/,
+    );
+    assert.match(
+      progress.versions?.thumbnail?.url ?? '',
+      /\/content\/|X-Amz-Algorithm/,
+    );
 
     const signed = await harness.files.signUrl(
       uploaded.id,
@@ -100,11 +105,6 @@ test('lite mode signs private URLs and serves public URLs without a signature', 
     const ok = await handler(new Request(signed.url));
     assert.equal(ok.status, 200);
     assert.match(ok.headers.get('content-disposition') ?? '', /dot\.png/);
-    const card = readdirSync(
-      path.join(harness.root, '.filevora', 'files'),
-    ).find((name) => name.endsWith('.json'));
-    assert.ok(card);
-
     const blocked = await handler(
       new Request(`http://app.local/public/${uploaded.id}/_original`),
     );
@@ -191,15 +191,13 @@ test('lite mode signs private URLs and serves public URLs without a signature', 
 
 test('stored mode keeps visibility and the url salt on filevora_assets', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-access-stored-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
-    processing: { mode: 'sync', spawn: 'never' },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
     defaults: { allowPublicFiles: true },
     signingSecrets: [KEY_A],
+    processing: { mode: 'sync', spawn: 'never' },
   });
+  const files = stack.files;
   const handler = handlerFor(files);
   try {
     const png = samplePng();
@@ -230,42 +228,38 @@ test('stored mode keeps visibility and the url salt on filevora_assets', async (
       200,
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('private S3 originals are presigned and a bare object URL is refused', async () => {
-  const emulator = await startS3Emulator({
-    bucket: 'uploads',
-    secret: 'localpassword',
-  });
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-access-s3-'));
-  const files = createFiles({
-    env: 'test',
+  const stack = await startLocalStack(dir, {
     storage: {
       driver: 's3',
-      root: dir,
       s3: {
-        endpoint: emulator.url,
-        region: 'us-east-1',
         bucket: 'uploads',
         accessKeyId: 'local',
         secretAccessKey: 'localpassword',
+        region: 'us-east-1',
         forcePathStyle: true,
       },
     },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     signingSecrets: [KEY_A],
+    queue: { redisUrl: TEST_REDIS_URL },
   });
+  const files = stack.files;
+  const emulatorUrl = stack.emulatorUrl;
   try {
     const png = samplePng();
     const handler = handlerFor(files);
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = String(input);
-      if (url.startsWith(emulator.url)) return fetch(input, init);
+      if (url.startsWith(emulatorUrl)) return fetch(input, init);
       return handler(new Request(input, init));
     };
     const client = createUploadClient({
@@ -291,7 +285,7 @@ test('private S3 originals are presigned and a bare object URL is refused', asyn
       { principal },
     );
     const url = delivery.original?.url ?? '';
-    assert.equal(url.startsWith(emulator.url), true);
+    assert.equal(url.startsWith(emulatorUrl), true);
     assert.equal(url.toLowerCase().includes('x-amz-signature'), true);
     assert.equal(url.includes('localpassword'), false);
     const bare = new URL(url);
@@ -301,13 +295,13 @@ test('private S3 originals are presigned and a bare object URL is refused', asyn
     const fetched = await fetch(url);
     assert.equal(fetched.status, 200);
   } finally {
-    await files.close();
-    await emulator.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-function handlerFor(files: ReturnType<typeof createTestFiles>['files']) {
+function handlerFor(files: import('../dist/server/index.js').Files) {
   return createFilesHandler({
     files,
     async authenticate() {

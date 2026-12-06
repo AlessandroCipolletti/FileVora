@@ -22,15 +22,6 @@ export interface ManifestHand {
   notes: string[];
 }
 
-const STORED_ENV = new Set([
-  'FILEVORA_DATABASE_URL',
-  'FILEVORA_AUTO_MIGRATE',
-  'FILES_METADATA_DRIVER',
-  'FILES_SQLITE_PATH',
-  'FILES_POSTGRES_URL',
-  'FILES_POSTGRES_SCHEMA',
-]);
-
 const ENV_DEFAULTS: Record<string, string | number | boolean | null> = {
   FILES_ENV: 'development',
   FILES_PROVIDER: 'embedded',
@@ -41,7 +32,7 @@ const ENV_DEFAULTS: Record<string, string | number | boolean | null> = {
   FILES_SIGNING_SECRET: null,
   FILEVORA_SIGNING_SECRET: null,
   FILEVORA_DEFAULT_VISIBILITY: 'private',
-  FILES_STORAGE_DRIVER: 'filesystem',
+  FILES_STORAGE_DRIVER: 's3',
   FILES_STORAGE_ROOT: './.files/objects',
   FILES_S3_ENDPOINT: null,
   FILES_S3_REGION: 'us-east-1',
@@ -54,7 +45,6 @@ const ENV_DEFAULTS: Record<string, string | number | boolean | null> = {
   FILES_S3_PART_SIZE_BYTES: 8_388_608,
   FILES_S3_SIGNED_URL_TTL_SECONDS: 900,
   FILES_S3_UPLOAD_GRANT_TTL_SECONDS: 900,
-  FILEVORA_METADATA_MODE: 'lite',
   FILEVORA_DATABASE_URL: null,
   FILEVORA_AUTO_MIGRATE: true,
   FILES_METADATA_DRIVER: 'sqlite',
@@ -237,9 +227,8 @@ function exportedSymbols(file: string): string[] {
   return [...names].sort();
 }
 
-function modeFor(key: string): 'lite' | 'stored' | 'both' {
-  if (STORED_ENV.has(key)) return 'stored';
-  return 'both';
+function modeFor(_key: string): 'stored' {
+  return 'stored';
 }
 
 export function buildManifest(hand: ManifestHand): Record<string, unknown> {

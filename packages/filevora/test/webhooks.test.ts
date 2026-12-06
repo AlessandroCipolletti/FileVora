@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FileSdkError } from '../dist/errors/error.js';
-import { createFiles } from '../dist/server/index.js';
 import { samplePng } from '../dist/testing/index.js';
 import { runWorker } from '../dist/worker/index.js';
+import { workerConfigOptions } from '../dist/worker/supervisor.js';
+import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 const secret = 'webhook-secret';
@@ -31,14 +32,14 @@ async function listen(): Promise<{
     const body = Buffer.concat(chunks).toString('utf8');
     const timestamp = request.headers['x-filevora-timestamp'];
     const header = request.headers['x-filevora-signature'];
-    assert.equal(typeof timestamp, 'string');
-    assert.equal(header, `sha256=${signature(String(timestamp), body)}`);
     events.push({
       event: String(request.headers['x-filevora-event']),
       body: JSON.parse(body) as Record<string, unknown>,
     });
     response.writeHead(204);
     response.end();
+    assert.equal(typeof timestamp, 'string');
+    assert.equal(header, `sha256=${signature(String(timestamp), body)}`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -55,11 +56,10 @@ async function listen(): Promise<{
 
 test('webhook targets use the URL import blocks and allow localhost only by opt-in', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-hook-policy-'));
-  const blocked = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
+  const blockedStack = await startLocalStack(dir, {
     webhooks: { allowLoopback: false, url: 'http://127.0.0.1:9/hook', secret },
   });
+  const blocked = blockedStack.files;
   try {
     await assert.rejects(
       blocked.createUploadSession(
@@ -70,17 +70,18 @@ test('webhook targets use the URL import blocks and allow localhost only by opt-
         error instanceof FileSdkError && error.code === 'WEBHOOK_REJECTED',
     );
   } finally {
-    await blocked.close();
+    await blockedStack.files.close();
+    await blockedStack.closeEmulator();
   }
-  const remote = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects-2') },
+  const dir2 = mkdtempSync(path.join(tmpdir(), 'filevora-hook-policy-2-'));
+  const remoteStack = await startLocalStack(dir2, {
     webhooks: {
       allowLoopback: true,
       url: 'http://10.1.2.3/hook',
       secret,
     },
   });
+  const remote = remoteStack.files;
   try {
     await assert.rejects(
       remote.createUploadSession(
@@ -91,24 +92,26 @@ test('webhook targets use the URL import blocks and allow localhost only by opt-
         error instanceof FileSdkError && error.code === 'REMOTE_URL_BLOCKED',
     );
   } finally {
-    await remote.close();
+    await remoteStack.files.close();
+    await remoteStack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
+    rmSync(dir2, { recursive: true, force: true });
   }
 });
 
 test('completion webhooks send the signed progress payload', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-hook-'));
   const hook = await listen();
-  const options = {
-    env: 'test' as const,
-    storage: { root: path.join(dir, 'objects') },
-    signingSecret: 'signing-secret-value',
+  const stack = await startLocalStack(dir, {
+    signingSecrets: ['signing-secret-value'],
     publicBaseUrl: 'http://files.test',
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline' as const, spawn: 'never' as const },
+    processing: { mode: 'worker', spawn: 'never' },
+    gemini: { describeAssets: false },
     webhooks: { allowLoopback: true, url: hook.url, secret },
-  };
-  const files = createFiles(options);
+  });
+  const files = stack.files;
+  const options = workerConfigOptions(files.config);
   try {
     const png = samplePng();
     const session = await files.createUploadSession(
@@ -133,7 +136,8 @@ test('completion webhooks send the signed progress payload', async () => {
     assert.equal(typeof versions?._original?.url, 'string');
     assert.equal(typeof versions?.thumbnail?.url, 'string');
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     await hook.close();
     rmSync(dir, { recursive: true, force: true });
   }

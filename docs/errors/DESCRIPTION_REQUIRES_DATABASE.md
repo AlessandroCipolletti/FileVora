@@ -1,6 +1,6 @@
 # DESCRIPTION_REQUIRES_DATABASE
 
-Descriptions are stored in the database. Lite mode cannot store them.
+Descriptions are stored in the host database.
 
 Category: `config`. HTTP 422. Retryable: false.
 

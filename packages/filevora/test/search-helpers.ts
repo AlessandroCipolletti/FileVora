@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createFiles } from '../dist/server/index.js';
 import type { FilesOptions } from '../dist/config/schema.js';
+import type { Files } from '../dist/server/index.js';
+import { reopenLocalFiles, startLocalStack } from './local-stack.ts';
 
 /**
  * Offline stand-in for Gemini used by the search tests. It is a mock, not a model:
@@ -213,15 +214,23 @@ export function createMockGemini(): MockGemini {
   return state;
 }
 
-export function openSearchFiles(
+export type SearchFilesHandle = {
+  files: Files;
+  closeFiles: () => Promise<void>;
+  reopen: (
+    overrides?: Partial<NonNullable<FilesOptions['gemini']>>,
+  ) => Promise<Files>;
+  close: () => Promise<void>;
+};
+
+export async function openSearchFiles(
   dir: string,
   gemini: MockGemini,
   overrides: Partial<NonNullable<FilesOptions['gemini']>> = {},
-) {
-  return createFiles({
-    env: 'test',
-    storage: { root: `${dir}/objects` },
-    metadata: { filename: `${dir}/meta.sqlite` },
+): Promise<SearchFilesHandle> {
+  const geminiOptions = (
+    extra: Partial<NonNullable<FilesOptions['gemini']>> = {},
+  ): FilesOptions => ({
     processing: { mode: 'sync', spawn: 'never' },
     upload: { chunkBytes: 64 * 1024 },
     gemini: {
@@ -229,7 +238,25 @@ export function openSearchFiles(
       fetchImpl: gemini.fetchImpl,
       retryDelayMs: 0,
       describeAssets: true,
-      ...overrides,
+      ...extra,
     },
   });
+  const stack = await startLocalStack(dir, geminiOptions(overrides));
+  let current = stack.files;
+  return {
+    get files() {
+      return current;
+    },
+    async closeFiles() {
+      await current.close();
+    },
+    async reopen(extra = {}) {
+      current = reopenLocalFiles(dir, stack.emulatorUrl, geminiOptions(extra));
+      return current;
+    },
+    async close() {
+      await current.close();
+      await stack.closeEmulator();
+    },
+  };
 }

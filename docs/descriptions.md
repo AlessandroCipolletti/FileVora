@@ -35,7 +35,7 @@ Assets created before this behaviour that are still `pending` stay `pending` unt
 
 ## Stored mode only
 
-Descriptions and tags live in the host database (`description_long`, `description_short`, and `filevora_asset_tags`) so list and tag queries stay fast. Lite mode has no database. If the Gemini key is set, `FILEVORA_DESCRIBE_ASSETS` is true, or a request passes `describe: true`, lite mode returns `DESCRIPTION_REQUIRES_DATABASE`.
+Descriptions and tags live in the host database (`description_long`, `description_short`, and `filevora_asset_tags`) so list and tag queries stay fast. A Gemini key is required before a description runs. Without it, `describe: true` returns `DESCRIPTION_NOT_CONFIGURED`.
 
 ```bash
 FILEVORA_DATABASE_URL=postgres://user:password@127.0.0.1:5432/app

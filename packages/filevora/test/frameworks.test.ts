@@ -22,7 +22,7 @@ const options = {
 };
 
 test('Next and Hono handlers serve health without rendering UI', async () => {
-  const files = createTestFiles();
+  const files = await createTestFiles();
   try {
     const handler = createFilesHandler({
       files: files.files,
@@ -46,7 +46,7 @@ test('Next and Hono handlers serve health without rendering UI', async () => {
 });
 
 test('a server action helper stores the form file', async () => {
-  const harness = createTestFiles();
+  const harness = await createTestFiles();
   try {
     const png = samplePng();
     const form = new FormData();

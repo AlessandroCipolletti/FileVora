@@ -4,7 +4,12 @@ import { createFiles } from 'filevora/server';
 import type { FileRecord } from 'filevora/types';
 import { runWorker } from 'filevora/worker';
 
-const files = createFiles({ env: 'test' });
+const files = createFiles({
+  env: 'test',
+  metadata: { filename: './.files/metadata.sqlite' },
+  queue: { redisUrl: 'redis://127.0.0.1:6379' },
+  storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
+});
 const unused: FileRecord | null = null;
 void unused;
 void createUploadClient;

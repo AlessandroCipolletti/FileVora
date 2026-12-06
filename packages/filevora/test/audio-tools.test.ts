@@ -25,7 +25,7 @@ test('audio presets transcode, normalize, describe, and draw a waveform', async 
     t.skip('ffmpeg is not installed');
     return;
   }
-  const files = createTestFiles();
+  const files = await createTestFiles();
   try {
     const mp3 = await upload(files, wav, 'audio-mp3');
     assert.equal(mp3.processingState, 'ready');
@@ -54,12 +54,7 @@ test('audio presets transcode, normalize, describe, and draw a waveform', async 
       loud.variants.find((variant) => variant.name === 'normalized')?.mimeType,
       'audio/mp4',
     );
-    const storage = await openStorage(
-      resolveConfig(
-        { env: 'test', storage: { driver: 'filesystem', root: files.root } },
-        {},
-      ).storage,
-    );
+    const storage = await openStorage(files.files.config.storage);
     try {
       const listed = await storage.list('');
       const meta = listed.find((item) => item.key.endsWith('_describe.json'));
@@ -136,6 +131,10 @@ test('an audio description is stored in the bucket', async (t) => {
           forcePathStyle: true,
         },
       },
+      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      queue: {
+        redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+      },
       processing: { mode: 'sync', spawn: 'never' },
       upload: { chunkBytes: 64 * 1024 },
     });
@@ -143,6 +142,10 @@ test('an audio description is stored in the bucket', async (t) => {
       resolveConfig(
         {
           env: 'test',
+          metadata: { filename: path.join(dir, 'meta.sqlite') },
+          queue: {
+            redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+          },
           storage: {
             driver: 's3',
             root: dir,
@@ -170,19 +173,8 @@ test('an audio description is stored in the bucket', async (t) => {
         },
         { principal },
       );
-      const urls = await files.partUploadUrls(session.id, { principal });
-      const uploaded = await fetch(urls['1'] ?? '', {
-        method: 'PUT',
-        body: wav,
-      });
-      assert.equal(uploaded.status, 200);
-      const etag = uploaded.headers.get('etag');
-      assert.ok(etag);
-      const done = await files.completeUpload(
-        session.id,
-        { parts: [{ partNumber: 1, etag }] },
-        { principal },
-      );
+      await files.writePart(session.id, 1, wav, { principal });
+      const done = await files.completeUpload(session.id, {}, { principal });
       assert.equal(done.processingState, 'ready');
       const listed = await storage.list('');
       const meta = listed.find((item) => item.key.endsWith('_describe.json'));

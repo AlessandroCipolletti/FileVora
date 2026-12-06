@@ -13,7 +13,7 @@ import {
 } from '../dist/client/index.js';
 import { FileSdkError } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -30,16 +30,14 @@ function image(bytes: number, name: string): File {
 }
 
 async function harness(dir: string, sessionTtlSeconds = 86_400) {
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024, sessionTtlSeconds },
     defaults: {
       allowedMimeTypes: ['image/png'],
       maxFileBytes: 10 * 1024 * 1024,
     },
   });
+  const files = stack.files;
   const handler = createFilesHandler({
     files,
     async authenticate(request) {
@@ -57,13 +55,24 @@ async function harness(dir: string, sessionTtlSeconds = 86_400) {
   });
   const fetchImpl: typeof fetch = async (input, init) =>
     handler(new Request(input, init));
-  return { files, handler, fetchImpl, sqlite: path.join(dir, 'meta.sqlite') };
+  return {
+    files,
+    handler,
+    fetchImpl,
+    sqlite: path.join(dir, 'meta.sqlite'),
+    emulatorUrl: stack.emulatorUrl,
+    async close() {
+      await stack.files.close();
+      await stack.closeEmulator();
+    },
+  };
 }
 
 test('an interrupted upload resumes and keeps a single checksum', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m2-'));
   try {
-    const { files, fetchImpl } = await harness(dir);
+    const harnessed = await harness(dir);
+    const { files, fetchImpl } = harnessed;
     const store = createMemoryResumeStore();
     const file = image(64 * 1024 * 5, 'clip.png');
     let puts = 0;
@@ -124,7 +133,7 @@ test('an interrupted upload resumes and keeps a single checksum', async () => {
     assert.equal(page.items.length, 1);
     await task.cancel();
     await abandoned.catch(() => undefined);
-    await files.close();
+    await harnessed.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -133,7 +142,8 @@ test('an interrupted upload resumes and keeps a single checksum', async () => {
 test('expired and unknown sessions fail without storing the bytes', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m2-'));
   try {
-    const { fetchImpl, sqlite, files } = await harness(dir);
+    const harnessed = await harness(dir);
+    const { fetchImpl, sqlite } = harnessed;
     const store = createMemoryResumeStore();
     const fetchWithExpiry: typeof fetch = async (input, init) => {
       const response = await fetchImpl(input, init);
@@ -197,7 +207,7 @@ test('expired and unknown sessions fail without storing the bytes', async () => 
         error instanceof FileSdkError &&
         (error.code === 'NOT_FOUND' || error.code === 'UPLOAD_SESSION_EXPIRED'),
     );
-    await files.close();
+    await harnessed.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -206,7 +216,8 @@ test('expired and unknown sessions fail without storing the bytes', async () => 
 test('two files can upload at once and IndexedDB keeps the resume record', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m2-'));
   try {
-    const { fetchImpl, files } = await harness(dir);
+    const harnessed = await harness(dir);
+    const { fetchImpl, files } = harnessed;
     let puts = 0;
     let releaseSecond: (() => void) | undefined;
     const bothStarted = new Promise<void>((resolve) => {
@@ -261,7 +272,7 @@ test('two files can upload at once and IndexedDB keeps the resume record', async
         processing.processingState === 'processing' ||
         processing.processingState === 'ready',
     );
-    await files.close();
+    await harnessed.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

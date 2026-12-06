@@ -1,6 +1,6 @@
 # Node example
 
-Minimal Node HTTP server. It uses filesystem storage and SQLite. There is no Filevora account.
+Minimal Node HTTP server. It uses SQLite metadata, Redis, and MinIO (S3). There is no Filevora account. Run `npx filevora worker` beside this process.
 
 ```bash
 FILES_ENV=test node --experimental-strip-types examples/node-minimal/server.ts

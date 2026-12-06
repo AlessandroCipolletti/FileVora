@@ -11,6 +11,6 @@ Machine-oriented notes. The table of every built-in preset is in [docs/presets.m
 - `pdf.pages` writes `page-N` images through `pdftoppm`. Presets `pdf-pages` and `pdf-cover`. Omit `pages` to render every page, up to 50. `format` is `png`, `jpeg`, or `webp`. A missing binary is `PROCESSOR_UNAVAILABLE`.
 - Unknown names and names for the wrong sniffed type throw `TRANSFORM_REJECTED`. `context.validPresets` is the list for that type. `context.detectedType` is the sniffed mime, or null when the name is unknown before sniffing.
 - Custom presets: `presets` on `createFiles`, or `FILEVORA_PRESETS` JSON. Same operation schema as transform. A built-in name in that map is `INVALID_CONFIG`.
-- Lite and stored both write the version row and the object key `{tenantHash}/{assetId}_{version}.{ext}`.
+- Each version is a row plus the object key `{tenantHash}/{assetId}_{version}.{ext}`.
 - `listPresets()` from `filevora/server` lists names, families, and version names.
 - `filevora doctor` adds a `presets` check and includes the thumbnail width. `filevora init` writes `FILES_DEFAULT_PRESET=web-optimized` and `FILES_THUMBNAIL_WIDTH=480`.

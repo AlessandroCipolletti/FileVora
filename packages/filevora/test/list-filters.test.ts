@@ -15,16 +15,13 @@ import { handleMcpMessage } from '../dist/mcp/stdio.js';
 import { createFiles } from '../dist/server/index.js';
 import { parseListQuery, storedListSql } from '../dist/server/list-query.js';
 import { samplePng } from '../dist/testing/index.js';
+import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 const png = samplePng();
 
-function openStored(dir: string, apiKey = 'test-key') {
-  return createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
-    processing: { mode: 'sync', spawn: 'never' },
+async function openStored(dir: string, apiKey = 'test-key') {
+  return startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
     ...(apiKey ? { gemini: { apiKey, describeAssets: false } } : {}),
   });
@@ -41,7 +38,8 @@ async function upload(files: ReturnType<typeof createFiles>, filename: string) {
 
 test('list filters query stored sqlite and reject a bad query', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-list-'));
-  const files = openStored(dir);
+  const stack = await openStored(dir);
+  const files = stack.files;
   try {
     const alpha = await upload(files, 'alpha.png');
     const beta = await upload(files, 'beta.png');
@@ -302,30 +300,24 @@ test('list filters query stored sqlite and reject a bad query', async () => {
       },
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('description filters fail closed without a key or a database', async () => {
+test('description filters fail closed without a Gemini key', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-list-gate-'));
-  const stored = openStored(dir, '');
-  const lite = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'lite') },
-    metadata: { mode: 'lite' },
-    processing: { mode: 'sync', spawn: 'never' },
-    upload: { chunkBytes: 64 * 1024 },
-  });
+  const stack = await openStored(dir, '');
   try {
-    const file = await upload(stored, 'plain.png');
-    const found = await stored.list(
+    const file = await upload(stack.files, 'plain.png');
+    const found = await stack.files.list(
       { type: 'image', filename: 'plain' },
       { principal },
     );
     assert.equal(found.items[0]?.id, file.id);
     await assert.rejects(
-      stored.list({ q: 'hill' }, { principal }),
+      stack.files.list({ q: 'hill' }, { principal }),
       (error: unknown) => {
         assert.ok(error instanceof FileSdkError);
         assert.equal(error.code, 'DESCRIPTION_NOT_CONFIGURED');
@@ -333,26 +325,23 @@ test('description filters fail closed without a key or a database', async () => 
         return true;
       },
     );
-    const listed = await upload(lite, 'card.png');
-    const cards = await lite.list(
-      { filename: 'card', type: 'image' },
-      { principal },
-    );
-    assert.equal(cards.items[0]?.id, listed.id);
-    const none = await lite.list({ type: 'video' }, { principal });
-    assert.equal(none.items.length, 0);
-    await assert.rejects(
-      lite.list({ tags: 'joyful' }, { principal }),
+    const tagged = await stack.files.list({ tags: 'joyful' }, { principal });
+    assert.equal(tagged.items.length, 0);
+    assert.throws(
+      () =>
+        createFiles({
+          env: 'test',
+          queue: { redisUrl: TEST_REDIS_URL },
+        }),
       (error: unknown) => {
         assert.ok(error instanceof FileSdkError);
-        assert.equal(error.code, 'DESCRIPTION_REQUIRES_DATABASE');
-        assert.match(error.message, /sqlite:\/\//);
+        assert.equal(error.code, 'INVALID_CONFIG');
         return true;
       },
     );
   } finally {
-    await stored.close();
-    await lite.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -417,7 +406,13 @@ test('the client and MCP tool expose the list query', async () => {
     params: {
       name: 'list_files',
       arguments: {
-        env: { FILES_ENV: 'test' },
+        env: {
+          FILES_ENV: 'test',
+          FILEVORA_DATABASE_URL: 'sqlite://./meta.sqlite',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+          FILES_STORAGE_DRIVER: 's3',
+          FILES_S3_BUCKET: 'filevora-test',
+        },
         query: { q: 'joyful' },
       },
     },
@@ -426,5 +421,5 @@ test('the client and MCP tool expose the list query', async () => {
     listed?.result as { content: Array<{ text: string }>; isError?: boolean }
   ).content[0]?.text;
   assert.equal((listed?.result as { isError?: boolean }).isError, true);
-  assert.match(text ?? '', /DESCRIPTION_REQUIRES_DATABASE/);
+  assert.match(text ?? '', /DESCRIPTION_NOT_CONFIGURED/);
 });

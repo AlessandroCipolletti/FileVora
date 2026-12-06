@@ -464,8 +464,7 @@ async function dispatch(
   }
   if (route.name === 'get' && route.fileId) {
     const detailed =
-      options.files.config.metadata.mode === 'stored' ||
-      new URL(request.url).searchParams.get('detailed') === 'true';
+      new URL(request.url).searchParams.get('detailed') !== 'false';
     return json(
       await options.files.get(route.fileId, ctx, { detailed }),
       200,

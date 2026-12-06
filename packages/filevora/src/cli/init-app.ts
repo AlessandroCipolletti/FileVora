@@ -7,7 +7,7 @@ export type PackageManager = 'pnpm' | 'yarn' | 'npm';
 export interface InitPlan {
   framework: AppFramework;
   packageManager: PackageManager;
-  mode: 'lite' | 'stored';
+  mode: 'stored';
   files: Array<{ path: string; contents: string }>;
   migration: string;
 }
@@ -197,20 +197,16 @@ export function detectPackageManager(dir: string): PackageManager {
 export function planInit(input: {
   dir: string;
   framework?: AppFramework;
-  mode: 'lite' | 'stored';
   databaseUrl?: string;
 }): InitPlan {
   const framework = input.framework ?? detectFramework(input.dir);
   const packageManager = detectPackageManager(input.dir);
-  const env = envTemplate(input.mode, input.databaseUrl);
-  const migration =
-    input.mode === 'stored'
-      ? `${packageManager === 'npm' ? 'npx' : packageManager} filevora migrate`
-      : 'Lite mode does not create a database. No migration is required.';
+  const env = envTemplate(input.databaseUrl);
+  const migration = `${packageManager === 'npm' ? 'npx' : packageManager} filevora migrate`;
   return {
     framework,
     packageManager,
-    mode: input.mode,
+    mode: 'stored',
     migration,
     files: [
       {
@@ -250,27 +246,26 @@ export function applyInit(
   return { written: plan.files.map((file) => file.path), skipped: [] };
 }
 
-function envTemplate(mode: 'lite' | 'stored', databaseUrl?: string): string {
+function envTemplate(databaseUrl?: string): string {
   const lines = [
     'FILES_ENV=development',
-    'FILES_STORAGE_DRIVER=filesystem',
-    'FILES_STORAGE_ROOT=./.files/objects',
+    'FILES_STORAGE_DRIVER=s3',
+    'FILES_S3_ENDPOINT=http://127.0.0.1:9000',
+    'FILES_S3_REGION=us-east-1',
+    'FILES_S3_BUCKET=filevora',
+    'FILES_S3_ACCESS_KEY_ID=minio',
+    'FILES_S3_SECRET_ACCESS_KEY=minio-secret',
+    'FILES_S3_FORCE_PATH_STYLE=true',
     'REDIS_URL=redis://127.0.0.1:6379',
+    `FILEVORA_DATABASE_URL=${databaseUrl ?? 'postgres://user:password@127.0.0.1:5432/app'}`,
     'FILES_DEFAULT_PRESET=web-optimized',
     'FILES_THUMBNAIL_WIDTH=480',
-    '# Descriptions need FILEVORA_DATABASE_URL. Content is sent to Google only when enabled.',
+    '# Optional. Omit the key and descriptions stay off.',
     '# FILEVORA_GEMINI_API_KEY=',
     '# FILEVORA_DESCRIBE_ASSETS=false',
-    '# FILEVORA_GEMINI_MODEL=gemini-3.5-flash-lite',
     'FILEVORA_DEFAULT_VISIBILITY=private',
     'FILEVORA_SIGNING_SECRET=replace-with-a-long-random-string',
   ];
-  if (mode === 'stored') {
-    lines.push(
-      'FILEVORA_METADATA_MODE=stored',
-      `FILEVORA_DATABASE_URL=${databaseUrl ?? 'postgres://user:password@127.0.0.1:5432/app'}`,
-    );
-  }
   return `${lines.join('\n')}\n`;
 }
 

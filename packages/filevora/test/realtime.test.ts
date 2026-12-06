@@ -13,8 +13,9 @@ import { openSqlite } from '../dist/metadata/sqlite.js';
 import { recordProcessingProgress } from '../dist/queue/processing-queue.js';
 import { estimateRemainingMs } from '../dist/progress/estimate.js';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
 import { runWorker } from '../dist/worker/index.js';
+import { workerConfigOptions } from '../dist/worker/supervisor.js';
+import { startLocalStack } from './local-stack.ts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -32,18 +33,16 @@ function image(bytes: number, name: string): File {
 }
 
 async function harness(dir: string) {
-  const options = {
-    env: 'test' as const,
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline' as const, spawn: 'never' as const },
+    processing: { mode: 'worker', spawn: 'never' },
     defaults: {
       allowedMimeTypes: ['image/png', 'video/mp4'],
       maxFileBytes: 10 * 1024 * 1024,
     },
-  };
-  const files = createFiles(options);
+  });
+  const files = stack.files;
+  const options = workerConfigOptions(files.config);
   const handler = createFilesHandler({
     files,
     async authenticate(request) {
@@ -61,7 +60,15 @@ async function harness(dir: string) {
   });
   const fetchImpl: typeof fetch = async (input, init) =>
     handler(new Request(input, init));
-  return { files, fetchImpl, options };
+  return {
+    files,
+    fetchImpl,
+    options,
+    async close() {
+      await stack.files.close();
+      await stack.closeEmulator();
+    },
+  };
 }
 
 function client(fetchImpl: typeof fetch, store = createMemoryResumeStore()) {
@@ -76,7 +83,8 @@ function client(fetchImpl: typeof fetch, store = createMemoryResumeStore()) {
 
 test('upload progress reports percent and bytes', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-rt-'));
-  const { files, fetchImpl } = await harness(dir);
+  const env = await harness(dir);
+  const { fetchImpl } = env;
   try {
     const callbacks: Array<{ percentage: number; bytesUploaded: number }> = [];
     const events: Array<{ percentage: number; bytesUploaded: number }> = [];
@@ -94,14 +102,15 @@ test('upload progress reports percent and bytes', async () => {
     assert.equal(callbacks.at(-1)?.bytesUploaded, file.size);
     assert.equal(events.at(-1)?.bytesUploaded, file.size);
   } finally {
-    await files.close();
+    await env.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('a refreshed client resumes from the stored session', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-rt-'));
-  const { files, fetchImpl } = await harness(dir);
+  const env = await harness(dir);
+  const { fetchImpl } = env;
   try {
     const store = createMemoryResumeStore();
     const file = image(64 * 1024 * 4, 'resume.png');
@@ -140,12 +149,15 @@ test('a refreshed client resumes from the stored session', async () => {
     const listed = await second.history();
     assert.equal(listed.sinceLoad.length, 1);
     assert.equal(listed.completed.length, 1);
-    assert.match(listed.completed[0]?.originalUrl ?? '', /\/content\//);
+    assert.match(
+      listed.completed[0]?.originalUrl ?? '',
+      /\/content\/|X-Amz-Algorithm/,
+    );
     assert.equal(listed.inFlight.length, 0);
     await task.cancel();
     await abandoned.catch(() => undefined);
   } finally {
-    await files.close();
+    await env.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -172,7 +184,8 @@ test('host env vars select resume storage and the progress channel', () => {
 
 test('image progress is one quiet event and video progress includes eta', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-rt-'));
-  const { files, fetchImpl, options } = await harness(dir);
+  const env = await harness(dir);
+  const { files, fetchImpl, options } = env;
   const stopRedis = await ensureRedis();
   try {
     const quietClient = client(fetchImpl);
@@ -192,7 +205,9 @@ test('image progress is one quiet event and video progress includes eta', async 
       .upload(image(64 * 1024, 'motion.png'))
       .complete();
     await files.process(videoFile.id, {}, { principal });
-    const sql = openSqlite(options.metadata.filename);
+    const metaFile = files.config.metadata.filename;
+    assert.ok(metaFile);
+    const sql = openSqlite(metaFile);
     await sql.run(
       `UPDATE filevora_assets SET detected_mime = 'video/mp4', processing_state = 'processing' WHERE id = ?`,
       [videoFile.id],
@@ -205,7 +220,7 @@ test('image progress is one quiet event and video progress includes eta', async 
       async (update) => {
         live.push(update);
         if (update.percentage === 40) {
-          const next = openSqlite(options.metadata.filename);
+          const next = openSqlite(metaFile);
           await next.run(
             `UPDATE filevora_assets SET processing_state = 'ready' WHERE id = ?`,
             [videoFile.id],
@@ -222,7 +237,7 @@ test('image progress is one quiet event and video progress includes eta', async 
     assert.equal(live.at(-1)?.terminal, true);
   } finally {
     await stopRedis();
-    await files.close();
+    await env.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- Filevora now requires a host database (`FILEVORA_DATABASE_URL`), Redis (`REDIS_URL`), and S3 or MinIO. `createFiles` throws `INVALID_CONFIG` when any of those is missing.
+- Processing jobs always use BullMQ. Run `filevora worker` as a separate process. `processing.mode=sync` remains available only when `env` is `test`.
+- Object bytes are stored only in S3. Filesystem object storage and the filesystem queue are removed.
+- Gemini descriptions stay optional and run only when `FILEVORA_GEMINI_API_KEY` is set.
+- See ADR [0023](adr/0023-stored-s3-redis.md).
+
 ## 0.4.0 - 2026-12-05
 
 ### Added

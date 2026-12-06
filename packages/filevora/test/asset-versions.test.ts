@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
 import { runWorker } from '../dist/worker/index.js';
+import { workerConfigOptions } from '../dist/worker/supervisor.js';
+import { startLocalStack } from './local-stack.ts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -13,19 +14,16 @@ const PNG = Buffer.from(
 );
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 
-function harness(dir: string, spawn: 'never' | 'on-demand') {
-  const options = {
-    env: 'test' as const,
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+async function harness(dir: string, spawn: 'never' | 'on-demand') {
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'worker' as const, spawn },
+    processing: { mode: 'worker', spawn },
     defaults: {
       allowedMimeTypes: ['image/png'],
       maxFileBytes: 10 * 1024 * 1024,
     },
-  };
-  const files = createFiles(options);
+  });
+  const files = stack.files;
   const handler = createFilesHandler({
     files,
     async authenticate(request) {
@@ -41,7 +39,12 @@ function harness(dir: string, spawn: 'never' | 'on-demand') {
       return {};
     },
   });
-  return { files, handler, options };
+  return {
+    files,
+    handler,
+    options: workerConfigOptions(files.config),
+    stack,
+  };
 }
 
 async function upload(handler: (request: Request) => Promise<Response>) {
@@ -108,14 +111,17 @@ async function versions(
 
 test('upload start returns a stable asset id and versions keep the original', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-asset-'));
-  const { files, handler, options } = harness(dir, 'never');
+  const { files, handler, options, stack } = await harness(dir, 'never');
   try {
     const { session, file } = await upload(handler);
     assert.equal(session.assetId, session.fileId);
     assert.equal(file.id, session.assetId);
     const pending = await versions(handler, session.assetId);
     assert.equal(pending.assetId, session.assetId);
-    assert.match(pending.versions._original?.url ?? '', /\/content\//);
+    assert.match(
+      pending.versions._original?.url ?? '',
+      /\/content\/|X-Amz-Algorithm/,
+    );
     assert.equal(pending.status, 'queued');
     const listed = await handler(
       new Request('http://app.local/assets', {
@@ -131,7 +137,7 @@ test('upload start returns a stable asset id and versions keep the original', as
     );
     const other = (await hidden.json()) as { assetIds: string[] };
     assert.deepEqual(other.assetIds, []);
-    const sqlPath = options.metadata.filename;
+    const sqlPath = path.join(dir, 'meta.sqlite');
     const { openSqlite } = await import('../dist/metadata/sqlite.js');
     const sql = openSqlite(sqlPath);
     await sql.run(
@@ -141,16 +147,33 @@ test('upload start returns a stable asset id and versions keep the original', as
     await sql.close();
     const failed = await versions(handler, session.assetId);
     assert.equal(failed.status, 'failed');
-    assert.match(failed.versions._original?.url ?? '', /\/content\//);
+    assert.match(
+      failed.versions._original?.url ?? '',
+      /\/content\/|X-Amz-Algorithm/,
+    );
     const second = await upload(handler);
-    await runWorker({ options, once: true });
-    const ready = await versions(handler, second.session.assetId);
-    assert.ok(ready.versions.thumbnail?.url.includes('/content/'));
-    assert.match(ready.versions._original?.url ?? '', /\/content\//);
+    let ready = await versions(handler, second.session.assetId);
+    for (
+      let attempt = 0;
+      attempt < 4 && !ready.versions.thumbnail?.url;
+      attempt += 1
+    ) {
+      await runWorker({ options, once: true });
+      ready = await versions(handler, second.session.assetId);
+    }
+    assert.match(
+      ready.versions.thumbnail?.url ?? '',
+      /\/content\/|X-Amz-Algorithm/,
+    );
+    assert.match(
+      ready.versions._original?.url ?? '',
+      /\/content\/|X-Amz-Algorithm/,
+    );
     const stored = await files.get(second.session.assetId, { principal });
     assert.equal(stored.id, second.session.assetId);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });

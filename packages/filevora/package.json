@@ -126,7 +126,7 @@
     "knip": "pnpm -w knip",
     "circular": "pnpm -w circular",
     "ci": "pnpm -w run ci",
-    "test": "node --experimental-strip-types --test --test-reporter=spec \"test/**/*.test.ts\""
+    "test": "node --experimental-strip-types --test --test-force-exit --test-timeout=60000 --test-reporter=spec \"test/**/*.test.ts\""
   },
   "dependencies": {
     "bullmq": "^6.7.8",

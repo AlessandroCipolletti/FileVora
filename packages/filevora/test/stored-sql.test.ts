@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
-import { createFiles } from '../dist/server/index.js';
 import { runWorker } from '../dist/worker/index.js';
 import { workerConfigOptions } from '../dist/worker/supervisor.js';
+import { startLocalStack } from './local-stack.ts';
 
 async function png(): Promise<Buffer> {
   return sharp({
@@ -26,14 +26,13 @@ async function roundTrip(url: string, label: string): Promise<void> {
   const tenant = `tenant-${label}-${Date.now()}`;
   const principal = { id: 'user-a', tenantId: tenant };
   const body = await png();
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
+  const stack = await startLocalStack(dir, {
     metadata: { mode: 'stored', url },
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'worker', spawn: 'never' },
     defaults: { allowedMimeTypes: ['image/png'] },
   });
+  const files = stack.files;
   try {
     const session = await files.createUploadSession(
       { filename: 'dot.png', mimeType: 'image/png', bytes: body.byteLength },
@@ -64,7 +63,8 @@ async function roundTrip(url: string, label: string): Promise<void> {
     await files.delete(created.id, { principal });
     await assert.rejects(files.get(created.id, { principal }));
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 }

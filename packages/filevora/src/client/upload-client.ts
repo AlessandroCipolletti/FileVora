@@ -261,32 +261,41 @@ export function createUploadClient(options: UploadClientOptions) {
       await gate.acquire();
       try {
         setState('uploading');
-        const record = await runUpload(file, uploadOptions, {
-          endpoint,
-          doFetch,
-          headers: options.headers,
-          partConcurrency,
-          maxAttempts,
-          baseDelayMs,
-          control,
-          setAbort: (controller) => {
-            currentAbort = controller;
-          },
-          onProgress: (progress) => {
-            item.bytesUploaded = progress.bytesUploaded;
-            item.totalBytes = progress.totalBytes;
-            item.percentage = progress.percentage;
-            uploadOptions.onProgress?.(progress);
-            for (const listener of listeners.progress) listener(progress);
-          },
-          onSession: (value) => {
-            session = value;
-          },
-          store:
-            uploadOptions.resume?.enabled === false
-              ? undefined
-              : storeFor(uploadOptions),
-        });
+        const record =
+          uploadOptions.resume?.enabled === false
+            ? ((await uploadDirect(file, {
+                filename: file.name,
+                mimeType: file.type || 'application/octet-stream',
+                ...(uploadOptions.preset
+                  ? { preset: uploadOptions.preset }
+                  : {}),
+                ...(uploadOptions.describe !== undefined
+                  ? { describe: uploadOptions.describe }
+                  : {}),
+              })) as unknown as UploadedFile)
+            : await runUpload(file, uploadOptions, {
+                endpoint,
+                doFetch,
+                headers: options.headers,
+                partConcurrency,
+                maxAttempts,
+                baseDelayMs,
+                control,
+                setAbort: (controller) => {
+                  currentAbort = controller;
+                },
+                onProgress: (progress) => {
+                  item.bytesUploaded = progress.bytesUploaded;
+                  item.totalBytes = progress.totalBytes;
+                  item.percentage = progress.percentage;
+                  uploadOptions.onProgress?.(progress);
+                  for (const listener of listeners.progress) listener(progress);
+                },
+                onSession: (value) => {
+                  session = value;
+                },
+                store: storeFor(uploadOptions),
+              });
         item.fileId = record.id;
         setState('completed');
         return record;
@@ -535,6 +544,7 @@ export function createUploadClient(options: UploadClientOptions) {
       filename?: string;
       mimeType: string;
       mode?: 'single' | 'multipart';
+      preset?: string;
       describe?: boolean;
       onProgress?: (progress: UploadProgress) => void;
     },
@@ -550,6 +560,7 @@ export function createUploadClient(options: UploadClientOptions) {
         mimeType: init.mimeType,
         bytes: file.size,
         ...(init.mode ? { mode: init.mode } : {}),
+        ...(init.preset ? { preset: init.preset } : {}),
         ...(init.describe !== undefined ? { describe: init.describe } : {}),
       }),
     })) as {

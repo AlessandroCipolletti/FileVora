@@ -417,15 +417,15 @@ export const ERROR_CATALOG = {
     httpStatus: 400,
     category: 'config',
     retryable: false,
-    message: 'This API requires stored metadata mode.',
+    message: 'This API needs the host database. Set FILEVORA_DATABASE_URL.',
     resolution: resolution(
       'docs/errors/FEATURE_REQUIRES_STORED_MODE.md',
-      'Lite mode keeps bytes in object storage and the queue in Redis. Listing, search, and migrate need the host database.',
+      'Filevora always uses the host database. Set FILEVORA_DATABASE_URL before calling migrate or library methods.',
       [
         action(
           'set_mode',
-          'Set FILEVORA_METADATA_MODE=stored and FILEVORA_DATABASE_URL to the host database.',
-          'FILEVORA_METADATA_MODE=stored',
+          'Set FILEVORA_DATABASE_URL to the host database and run filevora migrate.',
+          'FILEVORA_DATABASE_URL',
         ),
         action(
           'migrate',
@@ -495,7 +495,7 @@ export const ERROR_CATALOG = {
       'Production configuration is missing an explicit durability acknowledgement or uses ephemeral storage.',
     resolution: resolution(
       'docs/errors/UNSAFE_PRODUCTION_CONFIG.md',
-      'Production must name its storage and metadata drivers. Single-host SQLite or filesystem storage must set FILES_SINGLE_HOST_ACK=true. Storage roots under the OS temp directory are rejected.',
+      'Production SQLite metadata must set FILES_SINGLE_HOST_ACK=true. Object storage is S3.',
       [
         action(
           'ack_storage',
@@ -897,10 +897,10 @@ export const ERROR_CATALOG = {
     category: 'config',
     retryable: false,
     message:
-      'Descriptions are stored in the database. Lite mode cannot store them. Set FILEVORA_DATABASE_URL.',
+      'Descriptions are stored in the host database. Set FILEVORA_DATABASE_URL.',
     resolution: resolution(
       'docs/errors/DESCRIPTION_REQUIRES_DATABASE.md',
-      'Queries over tags stay on the host database. Asset cards and object storage never hold the description text.',
+      'Queries over tags stay on the host database. Object storage never holds the description text.',
       [
         action(
           'enable_stored_mode',

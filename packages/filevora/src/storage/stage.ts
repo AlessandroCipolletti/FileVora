@@ -1,28 +1,16 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
-import { fail } from '../errors/error.js';
 import type { StorageDriver } from '../types/index.js';
-import { concatFiles, createFilesystemStorage } from './filesystem.js';
 
-/** Filesystem or S3 driver for this config. Callers close it when they own it. */
+/** S3 driver for this config. Callers close it when they own it. */
 export async function openStorage(
   storage: ResolvedConfig['storage'],
 ): Promise<StorageDriver> {
-  if (storage.driver === 'filesystem') {
-    mkdirSync(storage.root, { recursive: true, mode: 0o700 });
-    return createFilesystemStorage(storage.root);
-  }
-  if (storage.driver === 's3') {
-    const { createS3Storage } = await import('./s3.js');
-    return createS3Storage(storage.s3);
-  }
-  throw fail('FEATURE_NOT_AVAILABLE', {
-    message: 'That storage driver is not available.',
-    context: { driver: storage.driver },
-  });
+  const { createS3Storage } = await import('./s3.js');
+  return createS3Storage(storage.s3);
 }
 
 export async function readAll(
@@ -48,7 +36,7 @@ export async function readAll(
 
 /**
  * Local path for Sharp, FFmpeg, or PDFium.
- * Filesystem keys stay where they are. S3 objects are copied into a temp file.
+ * S3 objects are copied into a temp file.
  */
 export async function materialize(
   storage: StorageDriver,
@@ -69,19 +57,12 @@ export async function materialize(
   };
 }
 
-/** Join part objects into one key. Filesystem storage still streams on disk. */
+/** Join part objects into one key. */
 export async function concatStored(
   storage: StorageDriver,
   keys: string[],
   destinationKey: string,
 ): Promise<{ bytes: number; checksum: string }> {
-  const first = keys[0];
-  if (storage.localPath && first) {
-    const absolute = storage.localPath(first);
-    const suffix = first.split('/').join(path.sep);
-    const root = absolute.slice(0, absolute.length - suffix.length);
-    return concatFiles(root, keys, destinationKey);
-  }
   const hash = createHash('sha256');
   const chunks: Uint8Array[] = [];
   let bytes = 0;

@@ -69,10 +69,10 @@ test('the bin runs the CLI and CommonJS can load the entries', () => {
     { encoding: 'utf8', env, timeout: 8_000, killSignal: 'SIGKILL' },
   );
   rmSync(storage, { recursive: true, force: true });
-  assert.equal(
-    worker.status,
-    0,
-    worker.stderr || worker.stdout || worker.error?.message,
+  assert.notEqual(worker.status, 0);
+  assert.match(
+    `${worker.stderr}\n${worker.stdout}`,
+    /REDIS_URL|FILEVORA_DATABASE_URL/,
   );
 
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-cjs-'));

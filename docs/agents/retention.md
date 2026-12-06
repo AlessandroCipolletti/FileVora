@@ -8,9 +8,7 @@ Retention is off until `FILES_RETENTION_ENABLED=true`. It also needs `FILES_RETE
 
 Issuing a delivery URL sets `last_accessed_at` on the asset.
 
-Stored mode writes that column on `filevora_assets`. `filevora migrate` adds it when an older database does not have it.
-
-Lite mode has no database server. The same field is stored on the asset card under the object root. That card is the source of truth. Redis is not used for this timestamp, because a flushed Redis would forget a recent request. If the card has no timestamp, cleanup uses `created_at`, so a file is not deleted before the configured lifetime measured from creation. An object that is newer than the cleanup interval is not treated as an orphan.
+That column is `last_accessed_at` on `filevora_assets`. `filevora migrate` adds it when an older database does not have it. Redis is not the source for this timestamp. If the column is empty, cleanup uses `created_at`, so a file is not deleted before the configured lifetime measured from creation. An object that is newer than the cleanup interval is not treated as an orphan.
 
 ## What cleanup removes
 

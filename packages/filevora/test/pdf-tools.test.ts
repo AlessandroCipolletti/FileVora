@@ -14,7 +14,11 @@ import {
   describePdf,
 } from '../dist/processors/pdf-tools.js';
 import { openStorage, readAll } from '../dist/storage/stage.js';
-import { createTestFiles, samplePdf } from '../dist/testing/index.js';
+import {
+  createTestFiles,
+  samplePdf,
+  type TestFiles,
+} from '../dist/testing/index.js';
 
 test('a PDF description lists every page', async () => {
   const described = await describePdf(await samplePdf());
@@ -26,7 +30,7 @@ test('a PDF description lists every page', async () => {
 
 test('pdf-text, merge, and split keep the bytes in storage', async () => {
   const pdf = await samplePdf();
-  const files = createTestFiles();
+  const files = await createTestFiles();
   try {
     const session = await files.files.createUploadSession(
       {
@@ -50,12 +54,7 @@ test('pdf-text, merge, and split keep the bytes in storage', async () => {
       textAsset.variants.find((variant) => variant.name === 'text')?.mimeType,
       'application/json',
     );
-    const storage = await openStorage(
-      resolveConfig(
-        { env: 'test', storage: { driver: 'filesystem', root: files.root } },
-        {},
-      ).storage,
-    );
+    const storage = await openStorage(files.files.config.storage);
     try {
       const listed = await storage.list('');
       const text = listed.find((item) => item.key.endsWith('_text.json'));
@@ -161,6 +160,10 @@ test('a merged PDF is stored in the bucket', async (t) => {
           forcePathStyle: true,
         },
       },
+      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      queue: {
+        redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+      },
       processing: { mode: 'sync', spawn: 'never' },
       upload: { chunkBytes: 64 * 1024 },
     });
@@ -168,6 +171,10 @@ test('a merged PDF is stored in the bucket', async (t) => {
       resolveConfig(
         {
           env: 'test',
+          metadata: { filename: path.join(dir, 'meta.sqlite') },
+          queue: {
+            redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+          },
           storage: {
             driver: 's3',
             root: dir,
@@ -224,16 +231,8 @@ async function uploadS3(
     },
     { principal },
   );
-  const urls = await files.partUploadUrls(session.id, { principal });
-  const uploaded = await fetch(urls['1'] ?? '', { method: 'PUT', body });
-  assert.equal(uploaded.status, 200);
-  const etag = uploaded.headers.get('etag');
-  assert.ok(etag);
-  const done = await files.completeUpload(
-    session.id,
-    { parts: [{ partNumber: 1, etag }] },
-    { principal },
-  );
+  await files.writePart(session.id, 1, body, { principal });
+  const done = await files.completeUpload(session.id, {}, { principal });
   return done.id;
 }
 
@@ -247,7 +246,7 @@ test('merged PDF page count is the sum of the sources', async () => {
 });
 
 async function uploadPlain(
-  files: ReturnType<typeof createTestFiles>,
+  files: TestFiles,
   body: Uint8Array,
   filename: string,
 ) {

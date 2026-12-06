@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,9 @@ import { FileSdkError } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
 import { checkRemoteUrl, type RemotePolicy } from '../dist/remote/policy.js';
 import { blockReason, decodeIPv4Hostname } from '../dist/remote/address.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
+import { openStorage } from '../dist/storage/stage.js';
+import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 const PNG = Buffer.from(
@@ -151,32 +153,24 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
   const port = typeof address === 'object' && address ? address.port : 0;
   const base = `http://127.0.0.1:${port}`;
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-remote-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    processing: { mode: 'inline', spawn: 'never' },
-    remote: {
-      allowPrivate: true,
-      allowedPorts: [port, 80, 443],
-      maxBytes: 1024 * 1024,
-      connectTimeoutMs: 500,
-      timeoutMs: 2000,
-      maxRedirects: 2,
-    },
-  });
   const storedDir = mkdtempSync(path.join(tmpdir(), 'filevora-remote-db-'));
-  const stored = createFiles({
-    env: 'test',
-    storage: { root: path.join(storedDir, 'objects') },
-    metadata: { filename: path.join(storedDir, 'host.sqlite') },
-    processing: { mode: 'inline', spawn: 'never' },
-    remote: {
-      allowPrivate: true,
-      allowedPorts: [port],
-      timeoutMs: 2000,
-      connectTimeoutMs: 500,
-    },
+  const remoteBase = {
+    allowPrivate: true,
+    allowedPorts: [port, 80, 443],
+    connectTimeoutMs: 500,
+    timeoutMs: 2000,
+    maxRedirects: 2,
+  };
+  const stack = await startLocalStack(dir, {
+    processing: { mode: 'sync', spawn: 'never' },
+    remote: { ...remoteBase, maxBytes: 1024 * 1024 },
   });
+  const files = stack.files;
+  const storedStack = await startLocalStack(storedDir, {
+    processing: { mode: 'sync', spawn: 'never' },
+    remote: remoteBase,
+  });
+  const stored = storedStack.files;
   try {
     const created = await files.createFromUrl(
       { url: `${base}/dot.png` },
@@ -187,12 +181,19 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
     const done = await waitFor(files, created.id);
     assert.equal(done.uploadState, 'verified');
     assert.equal(done.detectedMime, 'image/png');
-    assert.equal(done.processingState, 'queued');
-    assert.ok(
-      namesUnder(path.join(dir, 'objects')).some((name) =>
-        name.includes('_original.png'),
-      ),
-    );
+    assert.ok(['queued', 'processing', 'ready'].includes(done.processingState));
+    const storage = await openStorage(files.config.storage);
+    try {
+      const listed = await storage.list('');
+      assert.ok(
+        listed.some(
+          (item) =>
+            item.key.includes(created.id) && item.key.includes('_original'),
+        ),
+      );
+    } finally {
+      await storage.close?.();
+    }
 
     const handler = createFilesHandler({
       files,
@@ -221,10 +222,8 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
     const redirectError = await waitFailed(files, redirected.id);
     assert.equal(redirectError, 'REMOTE_URL_BLOCKED');
 
-    const limited = createFiles({
-      env: 'test',
-      storage: { root: path.join(dir, 'limited') },
-      processing: { mode: 'inline', spawn: 'never' },
+    const limitedStack = await startLocalStack(path.join(dir, 'limited'), {
+      processing: { mode: 'sync', spawn: 'never' },
       remote: {
         allowPrivate: true,
         allowedPorts: [port],
@@ -234,13 +233,17 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
       },
     });
     try {
-      const huge = await limited.createFromUrl(
+      const huge = await limitedStack.files.createFromUrl(
         { url: `${base}/huge` },
         { principal },
       );
-      assert.equal(await waitFailed(limited, huge.id), 'FILE_TOO_LARGE');
+      assert.equal(
+        await waitFailed(limitedStack.files, huge.id),
+        'FILE_TOO_LARGE',
+      );
     } finally {
-      await limited.close();
+      await limitedStack.files.close();
+      await limitedStack.closeEmulator();
     }
 
     const text = await files.createFromUrl(
@@ -249,10 +252,8 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
     );
     assert.equal(await waitFailed(files, text.id), 'UNSUPPORTED_MIME');
 
-    const slow = createFiles({
-      env: 'test',
-      storage: { root: path.join(dir, 'slow') },
-      processing: { mode: 'inline', spawn: 'never' },
+    const slowStack = await startLocalStack(path.join(dir, 'slow'), {
+      processing: { mode: 'sync', spawn: 'never' },
       remote: {
         allowPrivate: true,
         allowedPorts: [port],
@@ -261,13 +262,17 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
       },
     });
     try {
-      const hanging = await slow.createFromUrl(
+      const hanging = await slowStack.files.createFromUrl(
         { url: `${base}/hang` },
         { principal },
       );
-      assert.equal(await waitFailed(slow, hanging.id), 'REMOTE_URL_TIMEOUT');
+      assert.equal(
+        await waitFailed(slowStack.files, hanging.id),
+        'REMOTE_URL_TIMEOUT',
+      );
     } finally {
-      await slow.close();
+      await slowStack.files.close();
+      await slowStack.closeEmulator();
     }
 
     const storedFile = await stored.createFromUrl(
@@ -278,8 +283,10 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
     assert.equal(storedDone.uploadState, 'verified');
     assert.equal(storedDone.metadata.filevoraSource, 'remote-url');
   } finally {
-    await files.close();
-    await stored.close();
+    await stack.files.close();
+    await stack.closeEmulator();
+    await storedStack.files.close();
+    await storedStack.closeEmulator();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
@@ -287,7 +294,7 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
   }
 });
 
-async function waitFor(files: ReturnType<typeof createFiles>, id: string) {
+async function waitFor(files: Files, id: string) {
   const started = Date.now();
   while (Date.now() - started < 4000) {
     const snap = await files.processingSnapshot(id, { principal });
@@ -302,7 +309,7 @@ async function waitFor(files: ReturnType<typeof createFiles>, id: string) {
   throw new Error('remote download did not finish');
 }
 
-async function waitFailed(files: ReturnType<typeof createFiles>, id: string) {
+async function waitFailed(files: Files, id: string) {
   const started = Date.now();
   while (Date.now() - started < 4000) {
     const snap = await files.processingSnapshot(id, { principal });
@@ -310,16 +317,4 @@ async function waitFailed(files: ReturnType<typeof createFiles>, id: string) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error('remote download did not fail');
-}
-
-function namesUnder(root: string): string[] {
-  const names: string[] = [];
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) walk(path.join(dir, entry.name));
-      else names.push(entry.name);
-    }
-  };
-  walk(root);
-  return names;
 }

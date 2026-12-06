@@ -2,7 +2,7 @@
 
 Human guide: [docs/descriptions.md](../descriptions.md).
 
-- Stored mode only. Lite mode, a Gemini key, `FILEVORA_DESCRIBE_ASSETS=true`, or `describe: true` returns `DESCRIPTION_REQUIRES_DATABASE`. Set `FILEVORA_DATABASE_URL` (`postgres://`, `mysql://`, or `sqlite://./filevora.sqlite`) and run `npx filevora migrate`.
+- Descriptions run only when `FILEVORA_GEMINI_API_KEY` is set. Without it, `describe: true` returns `DESCRIPTION_NOT_CONFIGURED`. The database is already required.
 - `describe: true` without `FILEVORA_GEMINI_API_KEY` returns `DESCRIPTION_NOT_CONFIGURED`. The message names that variable.
 - Omit `describe` to use `FILEVORA_DESCRIBE_ASSETS` (default false). `describe: false` wins over a true default.
 - Pass `describe` on `POST /sessions`, `POST /assets/from-url`, `POST /uploads/direct`, `POST /uploads/direct/:sessionId/complete`, `POST /pdf/merge`, and `POST /files/:id/split`.

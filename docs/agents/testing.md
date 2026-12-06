@@ -26,7 +26,7 @@ try {
 }
 ```
 
-`createTestFiles()` uses a temporary filesystem directory and lite metadata. It does not open Redis, S3, Postgres, or MySQL. `processing.mode` is forced to `sync`: the image, video, or transform job finishes inside `completeUpload` or `transform` before that call returns. The job id is `inline_${assetId}`.
+`createTestFiles()` is async. It opens a temporary SQLite file, an in-process S3 emulator, and Redis (`REDIS_URL`, or `redis://127.0.0.1:6379`). `processing.mode` is `sync` because `env` is `test`: the image, video, or transform job finishes inside `completeUpload` or `transform` before that call returns. The job id is `inline_${assetId}`. Call `close()` when the test ends.
 
 `processing.mode: "inline"` is a different setting. It still queues on BullMQ and only stops the SDK from spawning a worker. Use `sync` when a test must not start Redis. `sync` is rejected unless `env` is `test`.
 

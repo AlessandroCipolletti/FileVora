@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -21,6 +21,10 @@ test('embedded worker options keep S3 settings', () => {
   const resolved = resolveConfig(
     {
       env: 'test',
+      metadata: {
+        filename: path.join(tmpdir(), 'filevora-worker-options.sqlite'),
+      },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
       storage: {
         driver: 's3',
         root: path.join(tmpdir(), 'filevora-worker-options'),
@@ -33,6 +37,7 @@ test('embedded worker options keep S3 settings', () => {
           forcePathStyle: true,
         },
       },
+      processing: { mode: 'worker', spawn: 'never' },
       signingSecrets: [SECRET],
     },
     {},
@@ -43,9 +48,10 @@ test('embedded worker options keep S3 settings', () => {
   assert.equal(options.storage?.s3?.endpoint, 'http://127.0.0.1:9000');
   assert.equal(options.storage?.s3?.accessKeyId, 'local');
   assert.equal(options.processing?.mode, 'inline');
+  assert.equal(options.processing?.spawn, 'never');
 });
 
-test('MinIO lite and stored flows', async (t) => {
+test('MinIO stored flow', async (t) => {
   const endpoint = process.env.FILEVORA_S3_ENDPOINT;
   if (!endpoint) {
     t.skip('FILEVORA_S3_ENDPOINT is not set');
@@ -67,14 +73,6 @@ test('MinIO lite and stored flows', async (t) => {
       region,
       accessKeyId,
       secretAccessKey,
-      bucket: 'filevora-matrix-lite',
-      mode: 'lite',
-    });
-    await runMode(client, {
-      endpoint,
-      region,
-      accessKeyId,
-      secretAccessKey,
       bucket: 'filevora-matrix-stored',
       mode: 'stored',
     });
@@ -91,7 +89,7 @@ async function runMode(
     accessKeyId: string;
     secretAccessKey: string;
     bucket: string;
-    mode: 'lite' | 'stored';
+    mode: 'stored';
   },
 ): Promise<void> {
   await client
@@ -113,9 +111,13 @@ async function runMode(
         forcePathStyle: true,
       },
     },
-    ...(target.mode === 'stored'
-      ? { metadata: { filename: path.join(dir, 'meta.sqlite') } }
-      : {}),
+    metadata: { filename: path.join(dir, 'meta.sqlite') },
+    queue: {
+      redisUrl:
+        process.env.REDIS_URL ||
+        process.env.FILES_REDIS_URL ||
+        'redis://127.0.0.1:6379',
+    },
     processing: { mode: 'sync' as const, spawn: 'never' as const },
     upload: { chunkBytes: 64 * 1024 },
     defaults: { allowPublicFiles: true },
@@ -235,26 +237,6 @@ async function runMode(
     );
     const ready = await waitReady(remoteFiles, imported.id, principal);
     assert.equal(ready.processingState, 'ready');
-    if (target.mode === 'lite') {
-      const cards = path.join(dir, '.filevora', 'files');
-      let localCards: string[] = [];
-      try {
-        localCards = readdirSync(cards);
-      } catch {
-        localCards = [];
-      }
-      assert.deepEqual(localCards, []);
-      const storage = await openStorage(resolveConfig(options, {}).storage);
-      try {
-        const listed = await storage.list('.filevora/files/');
-        assert.equal(
-          listed.some((item) => item.key.endsWith('.json')),
-          true,
-        );
-      } finally {
-        await storage.close?.();
-      }
-    }
     const signed = await files.signUrl(
       uploaded.id,
       { baseUrl: 'http://app.local' },

@@ -3,6 +3,7 @@ import type { Sql } from '../metadata/sqlite.js';
 import {
   enqueueProcessingJob,
   processingJobLive,
+  queueScope,
   removeProcessingJob,
 } from '../queue/processing-queue.js';
 import type { StorageDriver } from '../types/index.js';
@@ -22,7 +23,7 @@ export async function enqueueAssetDescription(
   fileId: string,
   options: { allowOriginal?: boolean; retrigger?: boolean } = {},
 ): Promise<void> {
-  if (config.metadata.mode !== 'stored' || !config.gemini.apiKey) return;
+  if (!config.gemini.apiKey) return;
   const row = await sql.get<{
     describe_requested: number | null;
     description_status: string | null;
@@ -45,7 +46,7 @@ export async function enqueueAssetDescription(
   const target = {
     env: config.env,
     redisUrl: config.queue.redisUrl,
-    scope: config.storage.root,
+    scope: queueScope(config),
   };
   const early = `describe_${fileId}`;
   const ready = `describe_ready_${fileId}`;

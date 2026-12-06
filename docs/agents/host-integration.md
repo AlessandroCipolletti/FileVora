@@ -2,7 +2,11 @@
 
 Read this when you are adding Filevora to a project you are building. Do not invent a second upload, encode, or signed-URL stack beside it.
 
-Filevora is a library. The host authenticates. Filevora stores bytes, encodes versions, and signs download URLs. It does not create accounts, bill, or render UI. `provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+Filevora is a library. The host authenticates. Filevora stores library items (binary objects and text assets), encodes versions, and signs download URLs. It does not create accounts, bill, or render UI. `provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+
+`createFiles` refuses to start unless `FILEVORA_DATABASE_URL` (or `metadata.url` / `metadata.filename`), `REDIS_URL`, and S3 bucket settings are set. Object bytes are only stored in S3 (MinIO locally). Processing jobs run on BullMQ. Run `npx filevora migrate` once, then `npx filevora worker` as a separate process. Do not encode inside the HTTP process. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set.
+
+Your domain tables should store Filevora asset ids. Do not copy encode paths or a second asset table for the same bytes.
 
 Confirm a feature in `docs/agents/capabilities.json` before you tell a user it works. `tested` means a test in this repo asserts it. `npx filevora manifest --json` and `import { readManifest } from 'filevora/manifest'` return the same document, including every HTTP route and error code. `npx filevora doctor --json` checks the host machine. `npx filevora mcp` exposes `manifest_lookup`, `validate_config`, `doctor`, `list_files`, `semantic_search_assets`, and `describe_asset` on stdio.
 
@@ -13,8 +17,19 @@ import { createFiles } from 'filevora/server';
 import { createFilesHandler } from 'filevora/http';
 
 const files = createFiles({
-  storage: { driver: 'filesystem', root: './.files/objects' },
-  metadata: { mode: 'stored', url: process.env.FILEVORA_DATABASE_URL },
+  storage: {
+    driver: 's3',
+    s3: {
+      endpoint: process.env.FILES_S3_ENDPOINT,
+      region: process.env.FILES_S3_REGION,
+      bucket: process.env.FILES_S3_BUCKET,
+      accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID,
+      secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY,
+      forcePathStyle: true,
+    },
+  },
+  metadata: { url: process.env.FILEVORA_DATABASE_URL },
+  queue: { redisUrl: process.env.REDIS_URL },
   defaults: { preset: 'media-library' },
 });
 
@@ -38,16 +53,11 @@ const handler = createFilesHandler({
 
 In-process calls use the same rules. Pass `{ principal: { id, tenantId } }` as the last argument. Failures throw `FileSdkError`. Read `error.code`. Do not show `error.message` as the only contract. The catalog lists the cause and the fix for each code.
 
-Run `npx filevora migrate` after you set `FILEVORA_DATABASE_URL`. It creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Encode jobs need a worker: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`. Without Redis the queue is JSON files on disk and only one machine should run the worker.
+Run `npx filevora migrate` after you set `FILEVORA_DATABASE_URL`. It creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Encode jobs need a worker: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
 
-## Choose a mode
+## One shape
 
-| Need | Mode |
-| --- | --- |
-| Upload, encode, signed URLs, hide from library, text assets, proxy URLs, download tickets | Lite (no database) or stored |
-| Tags, favorites, `favorited` list filter, Gemini descriptions, semantic search | Stored (`FILEVORA_DATABASE_URL`) |
-
-Lite calls to tags or favorites throw `DESCRIPTION_REQUIRES_DATABASE` or `FEATURE_REQUIRES_STORED_MODE`. Do not retry them unchanged. Add a database URL and migrate.
+Every call needs the host database, Redis, and S3. Tags, favorites, descriptions, and semantic search use that same database. Descriptions and semantic search also need `FILEVORA_GEMINI_API_KEY`. Without the key those calls return `DESCRIPTION_NOT_CONFIGURED`. Do not retry them unchanged.
 
 ## Choose a preset
 

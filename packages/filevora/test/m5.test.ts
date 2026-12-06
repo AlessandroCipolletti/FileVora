@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,7 +14,10 @@ import {
   runFfmpeg,
 } from '../dist/processors/ffmpeg.js';
 import { readRunnerPid } from '../dist/queue/processing-queue.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
+import { createS3Storage } from '../dist/storage/s3.js';
+import { readAll } from '../dist/storage/stage.js';
+import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 
@@ -27,12 +30,7 @@ function generate(args: string[], output: string): Buffer {
   return readFileSync(output);
 }
 
-async function upload(
-  files: ReturnType<typeof createFiles>,
-  name: string,
-  mime: string,
-  body: Buffer,
-) {
+async function upload(files: Files, name: string, mime: string, body: Buffer) {
   const session = await files.createUploadSession(
     { filename: name, mimeType: mime, bytes: body.byteLength },
     { principal },
@@ -115,10 +113,7 @@ test(
   },
   async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m5-'));
-    const files = createFiles({
-      env: 'test',
-      storage: { root: path.join(dir, 'objects') },
-      metadata: { filename: path.join(dir, 'meta.sqlite') },
+    const stack = await startLocalStack(dir, {
       upload: { chunkBytes: 64 * 1024 },
       queue: { leaseSeconds: 30, pollIntervalMs: 50, timeoutSeconds: 60 },
       processing: {
@@ -129,6 +124,7 @@ test(
       },
       defaults: { maxFileBytes: 30 * 1024 * 1024 },
     });
+    const files = stack.files;
     try {
       const video = generate(
         [
@@ -214,14 +210,14 @@ test(
         .get(stored.id) as {
         storage_key: string;
       };
-      const output = await probeMedia(
-        'ffprobe',
-        path.join(
-          path.resolve(files.config.storage.root),
-          variantRow.storage_key,
-        ),
-        10_000,
+      const storage = await createS3Storage(files.config.storage.s3);
+      const optimizedBytes = Buffer.from(
+        await readAll(await storage.getObject(variantRow.storage_key)),
       );
+      await storage.close?.();
+      const optimizedPath = path.join(dir, 'optimized.mp4');
+      writeFileSync(optimizedPath, optimizedBytes);
+      const output = await probeMedia('ffprobe', optimizedPath, 10_000);
       assert.equal(output.videoCodec, 'h264');
       assert.ok((output.height ?? 999) <= 240);
 
@@ -270,7 +266,8 @@ test(
       assert.equal(trimJob.state, 'succeeded', JSON.stringify(trimJob));
       db.close();
     } finally {
-      await files.close();
+      await stack.files.close();
+      await stack.closeEmulator();
       rmSync(dir, { recursive: true, force: true });
     }
   },

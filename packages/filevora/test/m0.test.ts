@@ -16,6 +16,7 @@ import { createFiles } from '../dist/server/index.js';
 import { FILEVORA_VERSION } from '../dist/version.js';
 import { runDoctor } from '../dist/diagnostics/doctor.js';
 import { runWorker } from '../dist/worker/index.js';
+import { TEST_REDIS_URL } from './local-stack.ts';
 
 const requiredCodes = [
   'UNAUTHORIZED',
@@ -73,7 +74,12 @@ test('error catalog covers the public codes and redacts context', () => {
 
 test('explicit options override environment and defaults', () => {
   const config = resolveConfig(
-    { defaults: { maxFileBytes: 4096 }, storage: { root: './data/objects' } },
+    {
+      defaults: { maxFileBytes: 4096 },
+      storage: { driver: 's3', root: './data/objects', s3: { bucket: 'app' } },
+      metadata: { filename: './data/meta.sqlite' },
+      queue: { redisUrl: TEST_REDIS_URL },
+    },
     {
       FILES_MAX_FILE_BYTES: '99',
       FILES_STORAGE_ROOT: './from-env',
@@ -87,27 +93,37 @@ test('explicit options override environment and defaults', () => {
   assert.equal(config.metadata.schema, 'filevora');
 });
 
+const required = {
+  metadata: { filename: './meta.sqlite' },
+  queue: { redisUrl: 'redis://127.0.0.1:6379' },
+  storage: {
+    driver: 's3' as const,
+    s3: { bucket: 'filevora-test', region: 'us-east-1' },
+  },
+};
+
 test('thumbnail width defaults to 480 and only allows 320 or 480', () => {
-  assert.equal(resolveConfig({}).defaults.thumbnailWidth, 480);
+  assert.equal(resolveConfig(required).defaults.thumbnailWidth, 480);
   assert.equal(
-    resolveConfig({}, { FILES_THUMBNAIL_WIDTH: '320' }).defaults.thumbnailWidth,
+    resolveConfig(required, { FILES_THUMBNAIL_WIDTH: '320' }).defaults
+      .thumbnailWidth,
     320,
   );
   assert.equal(
-    resolveConfig({ defaults: { thumbnailWidth: 320 } }).defaults
+    resolveConfig({ ...required, defaults: { thumbnailWidth: 320 } }).defaults
       .thumbnailWidth,
     320,
   );
   assert.equal(
     resolveConfig(
-      { defaults: { thumbnailWidth: 480 } },
+      { ...required, defaults: { thumbnailWidth: 480 } },
       { FILES_THUMBNAIL_WIDTH: '320' },
     ).defaults.thumbnailWidth,
     480,
   );
   for (const env of ['640', '0', 'wide']) {
     assert.throws(
-      () => resolveConfig({}, { FILES_THUMBNAIL_WIDTH: env }),
+      () => resolveConfig(required, { FILES_THUMBNAIL_WIDTH: env }),
       (error: unknown) => {
         assert.ok(error instanceof FileSdkError);
         assert.equal(error.code, 'INVALID_CONFIG');
@@ -119,6 +135,7 @@ test('thumbnail width defaults to 480 and only allows 320 or 480', () => {
   assert.throws(
     () =>
       resolveConfig({
+        ...required,
         defaults: { thumbnailWidth: 200 as unknown as 320 },
       }),
     (error: unknown) => {
@@ -132,7 +149,12 @@ test('thumbnail width defaults to 480 and only allows 320 or 480', () => {
 
 test('doctor reports the configured thumbnail width', async () => {
   const report = await runDoctor(
-    { env: 'test', defaults: { thumbnailWidth: 320 } },
+    {
+      ...required,
+      env: 'test',
+      defaults: { thumbnailWidth: 320 },
+      queue: { redisUrl: 'redis://127.0.0.1:1' },
+    },
     { FILES_ENV: 'test' },
   );
   const presets = report.checks.find((check) => check.id === 'presets');
@@ -140,14 +162,11 @@ test('doctor reports the configured thumbnail width', async () => {
 });
 
 test('environment overrides defaults when options omit the field', () => {
-  const config = resolveConfig(
-    {},
-    {
-      FILES_MAX_FILE_BYTES: '12345',
-      FILES_ENV: 'test',
-      FILES_RUNTIME: 'long-running',
-    },
-  );
+  const config = resolveConfig(required, {
+    FILES_MAX_FILE_BYTES: '12345',
+    FILES_ENV: 'test',
+    FILES_RUNTIME: 'long-running',
+  });
   assert.equal(config.defaults.maxFileBytes, 12345);
   assert.equal(config.env, 'test');
 });
@@ -170,6 +189,7 @@ test('redacted config removes signing secrets, cloud keys, and database password
         driver: 'postgres',
         url: 'postgresql://user:s3cret@localhost:5432/app',
       },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
       cloud: { apiKey: 'sk-live-abcdefghijklmnopqrstuvwxyz' },
     },
     { FILES_RUNTIME: 'long-running' },
@@ -219,39 +239,18 @@ test('managed, hybrid, and cloud processing are rejected', () => {
   );
 });
 
-test('production rejects unacknowledged local storage and ephemeral roots', () => {
+test('non-S3 storage drivers are rejected', () => {
   assert.throws(
     () =>
-      resolveConfig(
-        {
-          env: 'production',
-          storage: { driver: 'filesystem', root: '/var/lib/filevora' },
-          metadata: {
-            driver: 'sqlite',
-            filename: '/var/lib/filevora/meta.sqlite',
-          },
-        },
-        { FILES_RUNTIME: 'long-running' },
-      ),
+      resolveConfig({
+        env: 'test',
+        metadata: { filename: '/var/lib/filevora/meta.sqlite' },
+        storage: { driver: 'filesystem' as 's3', root: '/var/lib/filevora' },
+        queue: { redisUrl: TEST_REDIS_URL },
+      } as Parameters<typeof resolveConfig>[0]),
     (error: unknown) => {
       assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'UNSAFE_PRODUCTION_CONFIG');
-      return true;
-    },
-  );
-  assert.throws(
-    () =>
-      resolveConfig(
-        {
-          env: 'production',
-          singleHostAcknowledged: true,
-          storage: { driver: 'filesystem', root: tmpdir() },
-        },
-        { FILES_RUNTIME: 'long-running' },
-      ),
-    (error: unknown) => {
-      assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'UNSAFE_PRODUCTION_CONFIG');
+      assert.equal(error.code, 'INVALID_CONFIG');
       return true;
     },
   );
@@ -268,6 +267,7 @@ test('serverless auto-spawn is rejected and distributed metadata mode is allowed
             driver: 'postgres',
             url: 'postgresql://user:pass@db:5432/app',
           },
+          queue: { redisUrl: 'redis://127.0.0.1:6379' },
         },
         { AWS_LAMBDA_FUNCTION_NAME: 'fn' },
       ),
@@ -288,6 +288,7 @@ test('serverless auto-spawn is rejected and distributed metadata mode is allowed
         url: 'postgresql://user:pass@db:5432/app',
       },
       processing: { mode: 'distributed', spawn: 'never' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
     },
     {},
   );
@@ -299,23 +300,28 @@ test('serverless auto-spawn is rejected and distributed metadata mode is allowed
 test('createFiles validates config and does not create storage or spawn a worker', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m0-'));
   const root = path.join(dir, 'objects');
+  const { startLocalStack } = await import('./local-stack.ts');
   try {
-    const files = createFiles({
-      env: 'test',
-      storage: { root },
-      metadata: { filename: path.join(dir, 'meta.sqlite') },
+    const stack = await startLocalStack(dir, {
+      storage: { driver: 's3', root },
     });
-    assert.equal(files.config.env, 'test');
+    assert.equal(stack.files.config.env, 'test');
     assert.equal(existsSync(root), false);
     assert.equal(existsSync(path.join(dir, 'meta.sqlite')), false);
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('handler and worker fail closed until their milestones', async () => {
-  const files = createFiles({ env: 'test' });
+  const files = createFiles({
+    env: 'test',
+    metadata: { filename: path.join(tmpdir(), 'filevora-m0-handler.sqlite') },
+    storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
+    queue: { redisUrl: TEST_REDIS_URL },
+  });
   assert.throws(() =>
     createFilesHandler({
       files,
@@ -342,7 +348,12 @@ test('handler and worker fail closed until their milestones', async () => {
   try {
     await runWorker({
       once: true,
-      options: { env: 'development', storage: { root } },
+      options: {
+        env: 'development',
+        metadata: { filename: path.join(root, 'meta.sqlite') },
+        storage: { driver: 's3', root, s3: { bucket: 'filevora-test' } },
+        queue: { redisUrl: TEST_REDIS_URL },
+      },
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -421,7 +432,6 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'errorCatalog',
     'browserServerSplit',
     'managedProviderRejected',
-    'filesystemStorage',
     'sqliteMetadata',
     'httpUpload',
     'resumableUpload',
@@ -490,7 +500,14 @@ test('CLI capabilities and config validate return JSON', async () => {
   const okLines: string[] = [];
   const ok = await runCli(
     ['config', 'validate', '--json'],
-    { FILES_ENV: 'test', FILES_RUNTIME: 'long-running' },
+    {
+      FILES_ENV: 'test',
+      FILES_RUNTIME: 'long-running',
+      FILEVORA_DATABASE_URL: 'sqlite://./meta.sqlite',
+      REDIS_URL: 'redis://127.0.0.1:6379',
+      FILES_STORAGE_DRIVER: 's3',
+      FILES_S3_BUCKET: 'filevora-test',
+    },
     {
       stdout: (line) => okLines.push(line),
       stderr: () => undefined,

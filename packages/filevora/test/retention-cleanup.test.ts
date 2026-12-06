@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { runCli } from '../dist/cli/main.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
+import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 const PNG = Buffer.from(
@@ -14,7 +14,7 @@ const PNG = Buffer.from(
   'base64',
 );
 
-async function upload(files: ReturnType<typeof createFiles>, name: string) {
+async function upload(files: Files, name: string) {
   const session = await files.createUploadSession(
     { filename: name, mimeType: 'image/png', bytes: PNG.byteLength },
     { principal },
@@ -25,12 +25,9 @@ async function upload(files: ReturnType<typeof createFiles>, name: string) {
 
 test('stored mode records last access and deletes only past the lifetime', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-retain-stored-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     retention: {
       enabled: true,
       unusedAfterDays: 1,
@@ -38,6 +35,7 @@ test('stored mode records last access and deletes only past the lifetime', async
       cleanupIntervalMinutes: 1,
     },
   });
+  const files = stack.files;
   try {
     const old = await upload(files, 'old.png');
     const fresh = await upload(files, 'fresh.png');
@@ -73,72 +71,62 @@ test('stored mode records last access and deletes only past the lifetime', async
     assert.equal((await files.get(fresh.id, { principal })).id, fresh.id);
     db.close();
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('lite mode falls back to creation time and removes old orphan versions', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-retain-lite-'));
-  const root = path.join(dir, 'objects');
-  const files = createFiles({
-    env: 'test',
-    storage: { root },
-    upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'sync', spawn: 'never' },
-    retention: {
-      enabled: true,
-      maxAgeDays: 1,
-      gracePeriodDays: 0,
-      cleanupIntervalMinutes: 1,
+test('retention config without a database URL is rejected', () => {
+  const lines: string[] = [];
+  return runCli(
+    ['cleanup', '--dry-run', '--json', '--tenant', 'tenant-a'],
+    {
+      FILES_ENV: 'test',
+      FILES_RETENTION_ENABLED: 'true',
+      FILES_RETENTION_MAX_AGE_DAYS: '30',
+      REDIS_URL: TEST_REDIS_URL,
     },
+    { stdout: (line) => lines.push(line), stderr: () => undefined },
+  ).then((code) => {
+    assert.equal(code, 1);
+    assert.match(lines.join(''), /INVALID_CONFIG|FILEVORA_DATABASE_URL/);
   });
-  try {
-    const asset = await upload(files, 'card.png');
-    const sql = await import('../dist/metadata/backend.js');
-    const db = await sql.openBackend(files.config);
-    await db.run('UPDATE files SET created_at = ? WHERE id = ?', [
-      new Date(Date.now() - 3 * 86_400_000).toISOString(),
-      asset.id,
-    ]);
-    await db.close();
-    const orphanDir = path.join(root, 'loose');
-    mkdirSync(orphanDir, { recursive: true });
-    const orphan = path.join(orphanDir, 'asset_thumbnail.webp');
-    const recent = path.join(orphanDir, 'asset_hd.webp');
-    writeFileSync(orphan, 'old');
-    writeFileSync(recent, 'new');
-    const past = new Date(Date.now() - 2 * 86_400_000);
-    utimesSync(orphan, past, past);
-    const report = await files.retentionSweep({ dryRun: false }, { principal });
-    assert.equal(report.filesDeleted, 1);
-    assert.ok(
-      report.orphans.some((item) => item.reason === 'version-without-original'),
-    );
-    const { existsSync } = await import('node:fs');
-    assert.equal(existsSync(orphan), false);
-    assert.equal(existsSync(recent), true);
-  } finally {
-    await files.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('cleanup CLI dry-run prints a report', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-retain-cli-'));
-  const lines: string[] = [];
-  const code = await runCli(
-    ['cleanup', '--dry-run', '--json', '--tenant', 'tenant-a'],
-    {
-      FILES_ENV: 'test',
-      FILES_STORAGE_ROOT: path.join(dir, 'objects'),
-      FILES_RETENTION_ENABLED: 'true',
-      FILES_RETENTION_MAX_AGE_DAYS: '30',
+  const stack = await startLocalStack(dir, {
+    retention: {
+      enabled: true,
+      maxAgeDays: 30,
+      gracePeriodDays: 0,
     },
-    { stdout: (line) => lines.push(line), stderr: () => undefined },
-  );
-  assert.equal(code, 0);
-  const report = JSON.parse(lines.join('')) as { dryRun: boolean };
-  assert.equal(report.dryRun, true);
-  rmSync(dir, { recursive: true, force: true });
+  });
+  try {
+    const lines: string[] = [];
+    const code = await runCli(
+      ['cleanup', '--dry-run', '--json', '--tenant', 'tenant-a'],
+      {
+        FILES_ENV: 'test',
+        FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
+        FILES_S3_BUCKET: 'filevora-test',
+        FILES_S3_ENDPOINT: stack.emulatorUrl,
+        FILES_S3_ACCESS_KEY_ID: 'test',
+        FILES_S3_SECRET_ACCESS_KEY: 'test-secret-value',
+        FILES_S3_FORCE_PATH_STYLE: 'true',
+        FILES_RETENTION_ENABLED: 'true',
+        FILES_RETENTION_MAX_AGE_DAYS: '30',
+        REDIS_URL: TEST_REDIS_URL,
+      },
+      { stdout: (line) => lines.push(line), stderr: () => undefined },
+    );
+    assert.equal(code, 0);
+    const report = JSON.parse(lines.join('')) as { dryRun: boolean };
+    assert.equal(report.dryRun, true);
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -51,7 +51,7 @@ export const filesOptionsSchema = z
     signingSecrets: z.array(z.string().min(16)).max(8).optional(),
     storage: z
       .object({
-        driver: z.enum(['filesystem', 's3', 'managed']).optional(),
+        driver: z.enum(['s3', 'managed']).optional(),
         root: z.string().min(1).optional(),
         s3: z
           .object({
@@ -82,7 +82,7 @@ export const filesOptionsSchema = z
       .optional(),
     metadata: z
       .object({
-        mode: z.enum(['lite', 'stored']).optional(),
+        mode: z.enum(['stored']).optional(),
         driver: z.enum(['sqlite', 'postgres', 'mysql']).optional(),
         filename: z.string().min(1).optional(),
         url: z.string().min(1).optional(),
@@ -259,7 +259,7 @@ const envShape = {
   FILES_SIGNING_SECRET: z.string().min(16).optional(),
   FILEVORA_SIGNING_SECRET: z.string().optional(),
   FILEVORA_DEFAULT_VISIBILITY: z.enum(['private', 'public']).optional(),
-  FILES_STORAGE_DRIVER: z.enum(['filesystem', 's3', 'managed']).optional(),
+  FILES_STORAGE_DRIVER: z.enum(['s3', 'managed']).optional(),
   FILES_STORAGE_ROOT: z.string().optional(),
   FILES_S3_ENDPOINT: z.string().url().optional(),
   FILES_S3_REGION: z.string().optional(),
@@ -272,7 +272,6 @@ const envShape = {
   FILES_S3_PART_SIZE_BYTES: byteString.optional(),
   FILES_S3_SIGNED_URL_TTL_SECONDS: byteString.optional(),
   FILES_S3_UPLOAD_GRANT_TTL_SECONDS: byteString.optional(),
-  FILEVORA_METADATA_MODE: z.enum(['lite', 'stored']).optional(),
   FILEVORA_DATABASE_URL: z.string().optional(),
   FILEVORA_AUTO_MIGRATE: boolString.optional(),
   FILES_METADATA_DRIVER: z.enum(['sqlite', 'postgres', 'mysql']).optional(),

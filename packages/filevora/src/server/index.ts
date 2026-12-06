@@ -18,13 +18,16 @@ export type Files = FileService;
  * import { createFiles } from 'filevora/server';
  *
  * const files = createFiles({
- *   storage: { driver: 'filesystem', root: './.files/objects' },
+ *   storage: { driver: 's3', s3: { bucket: 'filevora' } },
  *   metadata: { driver: 'sqlite', filename: './.files/metadata.sqlite' },
  * });
  * ```
  */
-export function createFiles(options: FilesOptions = {}): Files {
-  return new FileService(resolveConfig(options, process.env));
+export function createFiles(
+  options: FilesOptions = {},
+  env: NodeJS.ProcessEnv = process.env,
+): Files {
+  return new FileService(resolveConfig(options, env));
 }
 
 export type {

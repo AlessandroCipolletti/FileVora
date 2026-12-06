@@ -8,7 +8,9 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import type { FilesOptions } from '../dist/config/schema.js';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
+import { workerConfigOptions } from '../dist/worker/supervisor.js';
 import { sampleMp4, samplePdf, samplePng } from '../dist/testing/index.js';
 import { runWorker } from '../dist/worker/index.js';
 import { createMockGemini } from './search-helpers.ts';
@@ -19,7 +21,6 @@ const secret = 'webhook-secret';
 const RAW_PROVIDER_MESSAGE = 'API key test-key is invalid for this project';
 
 type Mode = 'sync' | 'inline';
-type Files = ReturnType<typeof createFiles>;
 type Snapshot = Awaited<ReturnType<Files['processingSnapshot']>> & {
   description?: {
     status: string;
@@ -111,21 +112,19 @@ async function withEnv(
     return gemini.fetchImpl(input, init);
   };
   const hook = options.webhook ? await listen() : undefined;
-  const filesOptions: FilesOptions = {
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
-    processing: { mode, spawn: 'never' },
+  const stack = await startLocalStack(dir, {
+    processing: { mode: mode === 'sync' ? 'sync' : 'worker', spawn: 'never' },
     upload: { chunkBytes: 64 * 1024 },
-    signingSecret: 'signing-secret-value',
+    signingSecrets: ['signing-secret-value'],
     publicBaseUrl: 'http://files.test',
     gemini: { apiKey: 'test-key', fetchImpl, retryDelayMs: 0 },
     ...(hook
       ? { webhooks: { allowLoopback: true, url: hook.url, secret } }
       : {}),
     ...extra,
-  };
-  const files = createFiles(filesOptions);
+  });
+  const files = stack.files;
+  const filesOptions = workerConfigOptions(files.config);
   const stop = new AbortController();
   const worker =
     mode === 'inline'
@@ -146,7 +145,8 @@ async function withEnv(
   } finally {
     stop.abort();
     await Promise.race([worker.catch(() => undefined), sleep(4000)]);
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     await hook?.close();
     rmSync(dir, { recursive: true, force: true });
   }

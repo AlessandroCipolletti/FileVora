@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
 import { createFilesHandler } from '../dist/http/index.js';
-import { createFiles } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 import { runWorker } from '../dist/worker/index.js';
 import { workerConfigOptions } from '../dist/worker/supervisor.js';
 
@@ -26,17 +26,15 @@ async function png(width: number, height: number): Promise<Buffer> {
 }
 
 async function setup(dir: string, maxPixels = 40_000_000) {
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never', imageMaxPixels: maxPixels },
+    processing: { mode: 'worker', spawn: 'never', imageMaxPixels: maxPixels },
     defaults: {
       allowedMimeTypes: ['image/png', 'image/webp'],
       maxFileBytes: 20 * 1024 * 1024,
     },
   });
+  const files = stack.files;
   const handler = createFilesHandler({
     files,
     async authenticate(request) {
@@ -52,7 +50,14 @@ async function setup(dir: string, maxPixels = 40_000_000) {
       return {};
     },
   });
-  return { files, handler };
+  return {
+    files,
+    handler,
+    async close() {
+      await stack.files.close();
+      await stack.closeEmulator();
+    },
+  };
 }
 
 async function store(
@@ -71,7 +76,8 @@ async function store(
 test('web-optimized variants keep the original and do not upscale', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m4-'));
   try {
-    const { files, handler } = await setup(dir);
+    const env = await setup(dir);
+    const { files, handler } = env;
     const large = await png(2000, 1000);
     const originalHash = createHash('sha256').update(large).digest('hex');
     const record = await store(files, large, 'wide.png');
@@ -120,7 +126,7 @@ test('web-optimized variants keep the original and do not upscale', async () => 
       tiny.variants.every((variant) => (variant.width ?? 0) <= 40),
       true,
     );
-    await files.close();
+    await env.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -129,7 +135,8 @@ test('web-optimized variants keep the original and do not upscale', async () => 
 test('an image over the pixel limit fails without a variant', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m4-limit-'));
   try {
-    const { files } = await setup(dir, 100);
+    const env = await setup(dir, 100);
+    const { files } = env;
     const body = await png(50, 50);
     const record = await store(files, body, 'big.png');
     const job = await files.process(record.id, {}, { principal });
@@ -143,7 +150,7 @@ test('an image over the pixel limit fails without a variant', async () => {
       file.checksum,
       createHash('sha256').update(body).digest('hex'),
     );
-    await files.close();
+    await env.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

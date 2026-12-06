@@ -1,24 +1,17 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import { enqueueAssetDescription } from '../descriptions/queue.js';
 import {
   cursorValue,
   encodeListCursor,
-  isAfterCursor,
   parseListQuery,
-  rowMatches,
-  sortRows,
   storedListSql,
   type ListQueryInput,
 } from './list-query.js';
 import { describeIntent } from '../descriptions/policy.js';
-import {
-  DESCRIPTION_DATABASE_MESSAGE,
-  DESCRIPTION_KEY_MESSAGE,
-} from '../descriptions/messages.js';
+import { DESCRIPTION_KEY_MESSAGE } from '../descriptions/messages.js';
 import {
   decodeSearchCursor,
   encodeSearchCursor,
@@ -67,6 +60,7 @@ import { streamsDetailedProgress } from '../progress/estimate.js';
 import {
   closeProcessingQueue,
   enqueueProcessingJob,
+  queueScope,
   readProcessingJob,
   readProcessingProgress,
   recordProcessingProgress,
@@ -101,7 +95,6 @@ import {
   verifyDeliveryToken,
   versionTokenName,
 } from '../security/delivery.js';
-import { createFilesystemStorage } from '../storage/filesystem.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import type {
   DeliveryResult,
@@ -194,7 +187,7 @@ export interface WatchProgressOptions {
 
 const DESCRIPTION_STREAM_TIMEOUT_MS = 600_000;
 
-const LITE_BATCH_CAP = 20;
+const SUMMARY_BATCH_CAP = 20;
 
 export interface CreateSessionInput {
   filename: string;
@@ -322,17 +315,6 @@ export class FileService {
   }
 
   private ensureStorage(): void {
-    if (this.storage || this.storageReady) return;
-    if (this.config.storage.driver === 'filesystem') {
-      const root = path.resolve(this.config.storage.root);
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-      this.storage = createFilesystemStorage(root);
-    } else if (this.config.storage.driver !== 's3') {
-      throw fail('FEATURE_NOT_AVAILABLE', {
-        message: 'That storage driver is not available.',
-        context: { driver: this.config.storage.driver },
-      });
-    }
     this.storageReady = true;
   }
 
@@ -352,24 +334,10 @@ export class FileService {
     if (this.config.env === 'test') return 'filevora-test-signing-secret';
     if (this.config.env === 'production') {
       throw fail('INVALID_CONFIG', {
-        message:
-          'Set FILEVORA_SIGNING_SECRET. Lite mode does not keep a signing secret on the asset card.',
+        message: 'Set FILEVORA_SIGNING_SECRET.',
       });
     }
     return randomBytes(32).toString('base64url');
-  }
-
-  private requireStored(feature: string): void {
-    if (this.config.metadata.mode === 'stored') return;
-    throw fail('FEATURE_REQUIRES_STORED_MODE', {
-      message: `${feature} requires stored metadata mode.`,
-      context: {
-        mode: 'lite',
-        feature,
-        env: 'FILEVORA_METADATA_MODE=stored',
-        database: 'FILEVORA_DATABASE_URL',
-      },
-    });
   }
 
   private async locateOriginal(
@@ -377,20 +345,6 @@ export class FileService {
     ctx: RequestContext,
   ): Promise<{ row: FileRow | null; key: string }> {
     const sql = await this.db();
-    if (this.config.metadata.mode === 'lite') {
-      const key = await this.probeOriginal(ctx.principal.tenantId, assetId);
-      if (!key) {
-        throw fail('ASSET_NOT_FOUND', {
-          message: 'No {assetId}_original file was found for this asset.',
-          context: { assetId },
-        });
-      }
-      const row = await sql.get<FileRow>(
-        'SELECT * FROM files WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
-        [assetId, ctx.principal.tenantId],
-      );
-      return { row: row ?? null, key };
-    }
     const row = await sql.get<FileRow>(
       'SELECT * FROM files WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
       [assetId, ctx.principal.tenantId],
@@ -402,21 +356,6 @@ export class FileService {
       });
     }
     return { row, key: row.original_object_key };
-  }
-
-  private async probeOriginal(
-    tenantId: string,
-    assetId: string,
-  ): Promise<string | null> {
-    const storage = await this.driver();
-    const prefix = `${tenantPath(tenantId)}/${assetId}_original.`;
-    const listed = await storage.list(prefix);
-    const hit = listed.find(
-      (item) =>
-        item.key.startsWith(prefix) &&
-        !item.key.slice(prefix.length).includes('/'),
-    );
-    return hit?.key ?? null;
   }
 
   private async driver(): Promise<StorageDriver> {
@@ -509,7 +448,7 @@ export class FileService {
     this.storage = undefined;
     await closeProcessingQueue({
       env: this.config.env,
-      scope: this.config.storage.root,
+      scope: queueScope(this.config),
     });
   }
 
@@ -581,7 +520,7 @@ export class FileService {
   /**
    * Authorize a browser or client to upload straight to S3.
    * `single` is one presigned PUT. `multipart` is a resumable part list.
-   * Filesystem storage cannot sign an upload.
+   * The host still proxies chunked uploads through writePart. Direct upload is the S3 grant.
    */
   async createDirectUpload(
     input: {
@@ -599,8 +538,7 @@ export class FileService {
     assertUploadFields(input);
     if (this.config.storage.driver !== 's3') {
       throw fail('INVALID_CONFIG', {
-        message:
-          'Direct upload needs S3 storage. Filesystem uploads use the chunked session API.',
+        message: 'Direct upload needs S3 credentials and FILES_S3_BUCKET.',
       });
     }
     if (!Number.isInteger(input.bytes) || input.bytes < 1) {
@@ -669,7 +607,7 @@ export class FileService {
         `INSERT INTO upload_sessions (
           id, file_id, tenant_id, owner_id, status, transport, part_size, declared_bytes, part_count,
           expires_at, idempotency_key, declared_mime, filename, preset, metadata_json, checksum, created_at
-        ) VALUES (?, ?, ?, ?, 'authorized', ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?)`,
+        ) VALUES (?, ?, ?, ?, 'authorized', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           sessionId,
           fileId,
@@ -680,10 +618,12 @@ export class FileService {
           input.bytes,
           partCount,
           expiresAt,
+          null,
           mimeType,
           filename,
           preset,
           hostMeta,
+          null,
           now,
         ],
       );
@@ -1064,7 +1004,7 @@ export class FileService {
           env: this.config.env,
           redisUrl: this.config.queue.redisUrl,
           id: `preset_${assetId}`,
-          scope: this.config.storage.root,
+          scope: queueScope(this.config),
         });
       }
       await this.dispatchJob({
@@ -1156,7 +1096,7 @@ export class FileService {
         env: this.config.env,
         redisUrl: this.config.queue.redisUrl,
         id: `preset_${assetId}`,
-        scope: this.config.storage.root,
+        scope: queueScope(this.config),
       });
     }
     await this.dispatchJob({
@@ -1353,7 +1293,7 @@ export class FileService {
       env: this.config.env,
       redisUrl: this.config.queue.redisUrl,
       id: jobId,
-      scope: this.config.storage.root,
+      scope: queueScope(this.config),
     });
     await (
       await this.db()
@@ -1491,7 +1431,7 @@ export class FileService {
       env: this.config.env,
       redisUrl: this.config.queue.redisUrl,
       id: jobId,
-      scope: this.config.storage.root,
+      scope: queueScope(this.config),
     });
     if (!job || job.data.tenantId !== ctx.principal.tenantId)
       throw fail('NOT_FOUND');
@@ -1663,7 +1603,7 @@ export class FileService {
           fileId,
           ctx.principal.tenantId,
           ctx.principal.id,
-          this.config.storage.driver === 's3' ? 's3-multipart' : 'chunked-http',
+          'chunked-http',
           partSize,
           input.bytes,
           partCount,
@@ -1681,27 +1621,6 @@ export class FileService {
         sessionId,
       });
     });
-    if (this.config.storage.driver === 's3') {
-      const key = assetObjectKey(
-        ctx.principal.tenantId,
-        fileId,
-        'original',
-        extensionForMime(mimeType),
-      );
-      const storage = await this.s3();
-      const upload = await storage.createMultipartUpload?.({
-        key,
-        contentType: mimeType,
-      });
-      if (!upload)
-        throw fail('STORAGE_UNAVAILABLE', {
-          message: 'S3 did not open a multipart upload.',
-        });
-      await sql.run(
-        'UPDATE upload_sessions SET storage_upload_id = ?, object_key = ? WHERE id = ?',
-        [upload.uploadId, key, sessionId],
-      );
-    }
     const created = await sql.get<SessionRow>(
       'SELECT * FROM upload_sessions WHERE id = ?',
       [sessionId],
@@ -2291,21 +2210,14 @@ export class FileService {
 
   /**
    * Read many assets in request order. Missing or deleted ids are skipped.
-   * Lite mode accepts at most 20 ids. More than 20 ids return summary
-   * `asset` blocks instead of detailed ones.
+   * More than 20 ids return summary `asset` blocks instead of detailed ones.
    */
   async getMany(
     assetIds: string[],
     ctx: RequestContext,
   ): Promise<FileRecord[]> {
     const ids = Array.isArray(assetIds) ? assetIds : [];
-    if (this.config.metadata.mode === 'lite' && ids.length > LITE_BATCH_CAP) {
-      throw fail('FEATURE_REQUIRES_STORED_MODE', {
-        message: `Lite batch get is capped at ${LITE_BATCH_CAP} asset ids.`,
-        context: { mode: 'lite', cap: LITE_BATCH_CAP },
-      });
-    }
-    const detailed = ids.length <= LITE_BATCH_CAP;
+    const detailed = ids.length <= SUMMARY_BATCH_CAP;
     const assets: FileRecord[] = [];
     for (const id of ids) {
       if (typeof id !== 'string') continue;
@@ -2323,7 +2235,6 @@ export class FileService {
     query: { limit?: number; cursor?: string },
     ctx: RequestContext,
   ): Promise<{ assetIds: string[]; nextCursor: string | null }> {
-    this.requireStored('Listing asset ids');
     const page = await this.list(query, ctx);
     return {
       assetIds: page.items.map((item) => item.id),
@@ -2335,16 +2246,8 @@ export class FileService {
     query: ListQueryInput,
     ctx: RequestContext,
   ): Promise<Page<FileRecord>> {
-    if (query.favorited && this.config.metadata.mode !== 'stored') {
-      throw fail('FEATURE_REQUIRES_STORED_MODE', {
-        message: 'Favorites need stored metadata. Set FILEVORA_DATABASE_URL.',
-      });
-    }
     const parsed = parseListQuery(query, this.config);
-    const rows =
-      this.config.metadata.mode === 'stored'
-        ? await this.listStored(parsed, ctx)
-        : await this.listLite(parsed, ctx);
+    const rows = await this.listStored(parsed, ctx);
     const page: FileRecord[] = [];
     for (const row of rows.slice(0, parsed.limit)) {
       const record = mapFile(row);
@@ -2368,11 +2271,6 @@ export class FileService {
     input: SemanticSearchFilesInput,
     ctx: RequestContext,
   ): Promise<SemanticSearchFilesPage> {
-    if (this.config.metadata.mode !== 'stored') {
-      throw fail('DESCRIPTION_REQUIRES_DATABASE', {
-        message: DESCRIPTION_DATABASE_MESSAGE,
-      });
-    }
     const { gemini } = this.config;
     if (!gemini.apiKey) {
       throw fail('DESCRIPTION_NOT_CONFIGURED', {
@@ -2479,40 +2377,6 @@ export class FileService {
       ctx.principal.id,
     );
     return (await this.db()).all<FileRow>(compiled.sql, compiled.params);
-  }
-
-  private async listLite(
-    query: ReturnType<typeof parseListQuery>,
-    ctx: RequestContext,
-  ): Promise<FileRow[]> {
-    const sql = await this.db();
-    const rows = await sql.all<FileRow>(
-      'SELECT * FROM files WHERE tenant_id = ? AND deleted_at IS NULL AND upload_state = ?',
-      [ctx.principal.tenantId, 'verified'],
-    );
-    const needsDimensions =
-      query.durationMin !== undefined ||
-      query.durationMax !== undefined ||
-      query.widthMin !== undefined ||
-      query.heightMin !== undefined;
-    const matched: FileRow[] = [];
-    for (const row of rows) {
-      const variants = needsDimensions
-        ? await sql.all<{
-            width: number | null;
-            height: number | null;
-            duration_ms: number | null;
-            status: string;
-          }>(
-            'SELECT width, height, duration_ms, status FROM variants WHERE file_id = ?',
-            [row.id],
-          )
-        : [];
-      if (rowMatches(row, variants, query)) matched.push(row);
-    }
-    return sortRows(matched, query)
-      .filter((row) => isAfterCursor(row, query))
-      .slice(0, query.limit + 1);
   }
 
   async delete(fileId: string, ctx: RequestContext): Promise<void> {
@@ -2808,7 +2672,6 @@ export class FileService {
     tags: Array<{ tag: string; category?: string }>,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    this.requireStored('Tags');
     await this.get(assetId, ctx);
     const normalized = normaliseManualTags(tags);
     const sql = await this.db();
@@ -2832,7 +2695,6 @@ export class FileService {
     tags: Array<{ tag: string; category?: string }>,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    this.requireStored('Tags');
     await this.get(assetId, ctx);
     const sql = await this.db();
     for (const tag of normaliseManualTags(tags)) {
@@ -2856,7 +2718,6 @@ export class FileService {
     tags: Array<{ tag: string; category?: string }>,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    this.requireStored('Tags');
     await this.get(assetId, ctx);
     const sql = await this.db();
     for (const tag of normaliseManualTags(tags)) {
@@ -2873,7 +2734,6 @@ export class FileService {
     favorite: boolean,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    this.requireStored('Favorites');
     await this.get(assetId, ctx);
     const sql = await this.db();
     if (favorite) {
@@ -3262,17 +3122,7 @@ export class FileService {
     key: string,
     code: 'MALWARE_DETECTED' | 'MALWARE_SCAN_FAILED',
   ): Promise<void> {
-    if (key && this.config.storage.driver === 'filesystem') {
-      const { mkdir, rename } = await import('node:fs/promises');
-      const held = path.join(
-        this.root(),
-        '.filevora',
-        'quarantine',
-        path.basename(key),
-      );
-      await mkdir(path.dirname(held), { recursive: true });
-      await rename(path.join(this.root(), key), held).catch(() => undefined);
-    } else if (key) {
+    if (key) {
       await this.storage?.deleteObject(key).catch(() => undefined);
     }
     await (
@@ -3313,7 +3163,6 @@ export class FileService {
     fileId: string,
     opts: { retrigger?: boolean } = {},
   ): Promise<void> {
-    if (this.config.metadata.mode !== 'stored') return;
     try {
       const row = await (
         await this.db()
@@ -3475,7 +3324,7 @@ export class FileService {
       payload: input.payload,
       maxAttempts: input.maxAttempts,
       backoffMs: this.config.queue.backoffBaseMs,
-      scope: this.config.storage.root,
+      scope: queueScope(this.config),
     });
     this.ensureWorker();
   }

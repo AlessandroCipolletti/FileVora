@@ -5,7 +5,7 @@ The published package `filevora` is MIT. Copyright 2026 Alessandro Cipolletti. S
 Runtime dependencies in the package:
 
 - `zod` and `exceljs` are installed with the package.
-- `sharp`, `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, and `pg` are optional. A filesystem install can run without the AWS SDK. Image variants need `sharp`. Networked Postgres tests need `pg`.
+- `sharp`, `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, and `pg` are optional dependencies that production installs need for images, S3, and Postgres. Image variants need `sharp`. Networked Postgres tests need `pg`.
 
 Programs this package does not ship:
 

@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { fail } from '../errors/error.js';
-import { assetObjectKey, extensionForMime, nowIso, sha256 } from '../ids.js';
+import {
+  assetObjectKey,
+  createId,
+  extensionForMime,
+  nowIso,
+  sha256,
+} from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { probeMedia, runFfmpeg } from '../processors/ffmpeg.js';
 import {
@@ -130,6 +136,31 @@ export async function applyAssetTransform(input: {
       );
     }
     const now = nowIso();
+    let width: number | null = null;
+    let height: number | null = null;
+    if (outMime.startsWith('image/')) {
+      const sharp = (await import('sharp')).default;
+      const meta = await sharp(body).metadata();
+      width = meta.width ?? null;
+      height = meta.height ?? null;
+    }
+    await input.sql.run(
+      `INSERT INTO variants (
+        id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height,
+        duration_ms, checksum, status, created_at
+      ) VALUES (?, ?, '_original', 'transform', 1, ?, ?, ?, ?, ?, NULL, ?, 'ready', ?)`,
+      [
+        createId('variant'),
+        input.targetId,
+        key,
+        outMime,
+        body.byteLength,
+        width,
+        height,
+        sha256(body),
+        now,
+      ],
+    );
     await input.sql.run(
       `UPDATE files SET detected_mime = ?, declared_mime = ?, bytes = ?, checksum = ?,
       original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ?

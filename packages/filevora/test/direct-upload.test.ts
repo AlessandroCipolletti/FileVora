@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
-import { FileSdkError } from '../dist/errors/error.js';
 import { createFiles } from '../dist/server/index.js';
 import { createTestFiles } from '../dist/testing/index.js';
 
@@ -13,25 +12,38 @@ const PNG = Buffer.from(
   'base64',
 );
 
-test('filesystem storage cannot sign a direct upload', async () => {
-  const files = createTestFiles();
+test('S3 storage signs direct uploads through the test harness', async () => {
+  const harness = await createTestFiles();
   try {
-    await assert.rejects(
-      () =>
-        files.files.createDirectUpload(
-          {
-            filename: 'dot.png',
-            mimeType: 'image/png',
-            bytes: PNG.byteLength,
-            mode: 'single',
-          },
-          { principal: files.principal },
-        ),
-      (error: unknown) =>
-        error instanceof FileSdkError && error.code === 'INVALID_CONFIG',
+    const created = await harness.files.createDirectUpload(
+      {
+        filename: 'dot.png',
+        mimeType: 'image/png',
+        bytes: PNG.byteLength,
+        mode: 'single',
+        preset: 'thumbnail',
+      },
+      { principal: harness.principal },
     );
+    assert.equal(created.mode, 'single');
+    assert.ok(created.url);
+    const put = await fetch(created.url, {
+      method: 'PUT',
+      headers: created.headers,
+      body: PNG,
+    });
+    assert.equal(put.status, 200, await put.text());
+    const done = await harness.files.completeDirectUpload(
+      created.sessionId,
+      {},
+      { principal: harness.principal },
+    );
+    assert.equal(done.uploadState, 'verified');
+    assert.equal(done.detectedMime, 'image/png');
+    assert.equal(done.processingState, 'ready');
+    assert.ok(done.variants.some((variant) => variant.name === 'thumbnail'));
   } finally {
-    await files.close();
+    await harness.close();
   }
 });
 
@@ -59,6 +71,13 @@ test('a single presigned PUT is verified and processed', async (t) => {
       .catch(() => undefined);
     const files = createFiles({
       env: 'test',
+      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      queue: {
+        redisUrl:
+          process.env.REDIS_URL ||
+          process.env.FILES_REDIS_URL ||
+          'redis://127.0.0.1:6379',
+      },
       storage: {
         driver: 's3',
         root: dir,

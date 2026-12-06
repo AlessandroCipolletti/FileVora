@@ -7,10 +7,10 @@ Each check has `id`, `status` (`pass`, `fail`, or `warn`), `code`, `explanation`
 | Check | What it does |
 | --- | --- |
 | `config` | Validates the resolved configuration. |
-| `mode` | Reports lite or stored, and the database driver in stored mode. |
-| `storage` | Writes, reads, and deletes a probe in the filesystem root. |
-| `metadata` | In stored mode, connects and reads `filevora_assets`. Lite mode has no database. |
-| `redis` | Pings Redis and reads the BullMQ queue when `REDIS_URL` is set. An unset URL is a warning, `DOCTOR_REDIS_UNSET`. |
+| `mode` | Reports stored metadata and the database driver. |
+| `storage` | Writes, reads, and deletes a probe object in the S3 bucket. |
+| `metadata` | Connects and reads `filevora_assets`. |
+| `redis` | Pings Redis and reads the BullMQ queue. An unset URL fails with `DOCTOR_REDIS_UNSET`. |
 | `ffmpeg` / `ffprobe` | Looks for both binaries. |
 | `scanner` | When `FILEVORA_MALWARE_SCAN=clamav`, opens a TCP connection to clamd. |
 | `webhook` | Checks that a configured URL has a secret and passes the URL-import SSRF rules. |

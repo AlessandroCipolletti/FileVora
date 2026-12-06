@@ -113,7 +113,7 @@ export interface AssetVersionInfo {
 
 /**
  * Agent-facing asset payload. Upload, get, and delivery all use this shape.
- * `createdAt` is present when the service remembered it (stored mode, or a lite card).
+ * `createdAt` is the time the asset row was stored.
  */
 export interface AssetInfo {
   assetId: string;
@@ -430,7 +430,7 @@ export interface ProcessRequest {
 }
 
 export interface StorageCapabilities {
-  driver: 'filesystem' | 's3' | 'managed';
+  driver: 's3' | 'managed';
   multipart: boolean;
   presignedUpload: boolean;
   presignedDownload: boolean;

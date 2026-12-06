@@ -5,17 +5,6 @@ import { Redis } from 'ioredis';
 import { fail, isFileSdkError } from '../errors/error.js';
 import { estimateRemainingMs } from '../progress/estimate.js';
 import type { ProcessingJobData } from './job-data.js';
-import {
-  cancelFilesystemJob,
-  DESCRIBE_STALE_MS,
-  enqueueFilesystemJob,
-  readFileProgress,
-  readFilesystemJob,
-  readRunnerPidFile,
-  writeFileProgress,
-  writeRunnerPidFile,
-  type FilesystemJob,
-} from './filesystem-queue.js';
 
 export const PROCESSING_QUEUE = 'filevora-processing';
 
@@ -35,20 +24,45 @@ export function processingQueueRoot(scope?: string): string {
   );
 }
 
-/** Redis when a URL is configured. Otherwise the filesystem queue is used. */
+/** Redis URL. Processing always uses BullMQ. */
 export async function optionalRedisUrl(input: {
   env: string;
   redisUrl?: string;
-}): Promise<string | null> {
+}): Promise<string> {
   const configured =
     input.redisUrl ||
     process.env.REDIS_URL ||
     process.env.FILES_REDIS_URL ||
     '';
-  if (!configured) return null;
+  if (!configured) {
+    throw fail('INVALID_CONFIG', {
+      message:
+        'REDIS_URL is required. Filevora runs processing jobs on BullMQ.',
+    });
+  }
   process.env.REDIS_URL = configured;
   await probeRedis(configured);
   return configured;
+}
+
+/**
+ * Test processes share one Redis. Scope them by the metadata database.
+ * Object storage is one bucket, so the storage root is not unique per test.
+ */
+export function queueScope(config: {
+  env: string;
+  storage: { root: string };
+  metadata?: { filename?: string; url?: string; schema?: string };
+}): string {
+  if (config.env === 'test') {
+    const database = config.metadata?.filename || config.metadata?.url;
+    if (database) {
+      return config.metadata?.schema
+        ? `${database}#${config.metadata.schema}`
+        : database;
+    }
+  }
+  return config.storage.root;
 }
 
 /** Test processes share one Redis. Isolate their queues by metadata file. */
@@ -61,19 +75,12 @@ export function processingQueueName(env: string, scope?: string): string {
   return `fv-${key}`;
 }
 
-/** Redis URL when one is configured. Throws only when a URL is set but unreachable. */
+/** Redis URL. Throws when the URL is missing or unreachable. */
 export async function redisUrlFor(input: {
   env: string;
   redisUrl?: string;
 }): Promise<string> {
-  const url = await optionalRedisUrl(input);
-  if (url) return url;
-  throw fail('INVALID_CONFIG', {
-    message:
-      input.env === 'test'
-        ? 'Set REDIS_URL to run BullMQ queue tests. Without REDIS_URL the worker uses the filesystem queue under the storage root.'
-        : 'Set REDIS_URL to use BullMQ. Without it, processing jobs use the filesystem queue under the storage root. Asset ids stay in the metadata database.',
-  });
+  return optionalRedisUrl(input);
 }
 
 const probedRedis = new Set<string>();
@@ -171,15 +178,6 @@ export async function enqueueProcessingJob(input: {
     env: input.env,
     redisUrl: input.redisUrl,
   });
-  if (!url) {
-    return enqueueFilesystemJob({
-      root: processingQueueRoot(input.scope),
-      id: input.id,
-      data,
-      maxAttempts: input.maxAttempts,
-      backoffMs: input.backoffMs,
-    });
-  }
   const queue = await processingQueue(
     url,
     processingQueueName(input.env, input.scope),
@@ -214,15 +212,6 @@ export async function readProcessingJob(input: {
   scope?: string;
 }): Promise<ProcessingJobHandle | undefined> {
   const url = await optionalRedisUrl(input);
-  if (!url) {
-    const job = await readFilesystemJob(
-      processingQueueRoot(input.scope),
-      input.id,
-    );
-    return job
-      ? filesystemHandle(job, processingQueueRoot(input.scope))
-      : undefined;
-  }
   const queue = await processingQueue(
     url,
     processingQueueName(input.env, input.scope),
@@ -248,37 +237,6 @@ function bullHandle(job: Job<ProcessingJobData>): ProcessingJobHandle {
   };
 }
 
-function filesystemHandle(
-  job: FilesystemJob,
-  root: string,
-): ProcessingJobHandle {
-  const state =
-    job.state === 'processing'
-      ? 'active'
-      : job.state === 'succeeded'
-        ? 'completed'
-        : job.state === 'failed'
-          ? 'failed'
-          : job.state === 'cancelled'
-            ? 'cancelled'
-            : 'waiting';
-  return {
-    id: job.id,
-    data: job.data,
-    timestamp: Date.parse(job.createdAt) || Date.now(),
-    attemptsMade: Math.max(
-      0,
-      job.attempts - (job.state === 'processing' ? 1 : 0),
-    ),
-    stalledCounter: 0,
-    opts: { attempts: job.maxAttempts },
-    ...(job.error ? { failedReason: job.error } : {}),
-    returnvalue: job.result,
-    getState: async () => state,
-    remove: () => cancelFilesystemJob(root, job.id),
-  };
-}
-
 const LIVE_JOB_STATES = new Set([
   'waiting',
   'active',
@@ -294,21 +252,6 @@ export async function processingJobLive(input: {
   id: string;
   scope?: string;
 }): Promise<boolean> {
-  const url = await optionalRedisUrl(input);
-  if (!url) {
-    const job = await readFilesystemJob(
-      processingQueueRoot(input.scope),
-      input.id,
-    );
-    if (!job) return false;
-    if (job.state === 'queued') return true;
-    if (job.state !== 'processing') return false;
-    if (job.data.type !== 'describe') return true;
-    const updated = Date.parse(job.updatedAt);
-    return (
-      Number.isFinite(updated) && updated >= Date.now() - DESCRIBE_STALE_MS
-    );
-  }
   const job = await readProcessingJob(input);
   if (!job) return false;
   return LIVE_JOB_STATES.has(await job.getState());
@@ -347,10 +290,7 @@ export async function recordRunnerPid(
   pid: number | null,
 ): Promise<void> {
   const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
-  if (!url) {
-    await writeRunnerPidFile(processingQueueRoot(), jobId, pid);
-    return;
-  }
+  if (!url) return;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
     if (pid === null) await client.del(runnerKey(jobId));
@@ -362,7 +302,7 @@ export async function recordRunnerPid(
 
 export async function readRunnerPid(jobId: string): Promise<number | null> {
   const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
-  if (!url) return readRunnerPidFile(processingQueueRoot(), jobId);
+  if (!url) return null;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
     const value = await client.get(runnerKey(jobId));
@@ -395,15 +335,7 @@ export async function recordProcessingProgress(
   const bounded = Math.min(1, Math.max(0, ratio));
   const eta = estimateRemainingMs(startedAtMs, bounded, Date.now());
   const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
-  if (!url) {
-    await writeFileProgress(processingQueueRoot(), fileId, {
-      ratio: bounded,
-      etaMs: eta,
-      received: extra.received ?? null,
-      total: extra.total ?? null,
-    });
-    return;
-  }
+  if (!url) return;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
     await client.hset(progressKey(fileId), {
@@ -425,7 +357,7 @@ export async function readProcessingProgress(fileId: string): Promise<{
 }> {
   const empty = { ratio: null, etaMs: null, received: null, total: null };
   const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
-  if (!url) return readFileProgress(processingQueueRoot(), fileId);
+  if (!url) return empty;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
     const value = await client.hgetall(progressKey(fileId));
@@ -462,6 +394,7 @@ export function startProcessingWorker(input: {
       lockDuration: input.lockDurationMs,
       stalledInterval: 1000,
       maxStalledCount: 5,
+      autorun: false,
     },
   );
   worker.on('error', () => undefined);

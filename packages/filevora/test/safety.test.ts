@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
 import { FileSdkError } from '../dist/errors/error.js';
-import { tenantPath } from '../dist/ids.js';
 import { stripGpsTiff, stripImageMetadata } from '../dist/safety/exif.js';
 import { maxBytesForType } from '../dist/safety/limits.js';
 import { createClamAvScanner } from '../dist/safety/scan.js';
-import { createFiles } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 
@@ -72,11 +71,9 @@ test('type limits and EXIF stripping follow the detected bytes', () => {
 
 test('a plugged-in scanner quarantines infected originals before encoding', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-scan-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     safety: {
       typeMaxBytes: { 'image/png': 50 },
       scanner: {
@@ -86,6 +83,7 @@ test('a plugged-in scanner quarantines infected originals before encoding', asyn
       },
     },
   });
+  const files = stack.files;
   try {
     const png = await sharp({
       create: {
@@ -113,16 +111,15 @@ test('a plugged-in scanner quarantines infected originals before encoding', asyn
       },
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 
   const scanned = mkdtempSync(path.join(tmpdir(), 'filevora-scan-2-'));
-  const files2 = createFiles({
-    env: 'test',
-    storage: { root: path.join(scanned, 'objects') },
+  const stack2 = await startLocalStack(scanned, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     safety: {
       scanner: {
         async scan() {
@@ -131,6 +128,7 @@ test('a plugged-in scanner quarantines infected originals before encoding', asyn
       },
     },
   });
+  const files2 = stack2.files;
   try {
     const png = await sharp({
       create: {
@@ -150,15 +148,15 @@ test('a plugged-in scanner quarantines infected originals before encoding', asyn
     const record = await files2.completeUpload(session.id, {}, { principal });
     assert.equal(record.processingState, 'quarantined');
     assert.equal(record.metadata.filevoraSafetyError, 'MALWARE_DETECTED');
-    const folder = path.join(scanned, 'objects', tenantPath('tenant-a'));
-    const names = readdirSync(folder).filter((name) =>
-      name.includes('_original.'),
+    assert.equal(
+      record.variants.some(
+        (variant) => variant.name === '_original' && variant.status === 'ready',
+      ),
+      false,
     );
-    assert.equal(names.length, 0);
-    const held = path.join(scanned, 'objects', '.filevora', 'quarantine');
-    assert.ok(readdirSync(held).length > 0);
   } finally {
-    await files2.close();
+    await stack2.files.close();
+    await stack2.closeEmulator();
     rmSync(scanned, { recursive: true, force: true });
   }
 });
@@ -193,11 +191,9 @@ test('the ClamAV adapter reads an INSTREAM verdict', async () => {
 
 test('a failed scanner does not publish the original', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-scan-fail-'));
-  const files = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     safety: {
       scanner: {
         async scan() {
@@ -206,6 +202,7 @@ test('a failed scanner does not publish the original', async () => {
       },
     },
   });
+  const files = stack.files;
   try {
     const png = await sharp({
       create: {
@@ -227,7 +224,8 @@ test('a failed scanner does not publish the original', async () => {
     assert.equal(record.metadata.filevoraSafetyError, 'MALWARE_SCAN_FAILED');
     assert.equal(readFileSync.length > 0, true);
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });

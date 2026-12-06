@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -86,9 +87,16 @@ export function workerConfigOptions(config: ResolvedConfig): FilesOptions {
     gemini: {
       ...(config.gemini.apiKey ? { apiKey: config.gemini.apiKey } : {}),
       model: config.gemini.model,
+      embeddingModel: config.gemini.embeddingModel,
+      embeddingDimensions: config.gemini.embeddingDimensions,
+      semanticSearchMinScore: config.gemini.semanticSearchMinScore,
+      semanticSearchMaxResults: config.gemini.semanticSearchMaxResults,
       describeAssets: config.gemini.describeAssets,
       videoHeight: config.gemini.videoHeight,
       retryDelayMs: config.gemini.retryDelayMs,
+      ...(config.gemini.fetchImpl
+        ? { fetchImpl: config.gemini.fetchImpl }
+        : {}),
     },
     ...(Object.keys(config.presets).length > 0
       ? { presets: config.presets }
@@ -128,12 +136,22 @@ function pidAlive(pid: number): boolean {
  * Spawn at most one embedded worker for this database. A live pid keeps its lease,
  * including across a second call from a hot reload.
  */
+function instanceDir(config: ResolvedConfig): string {
+  if (config.metadata.filename) {
+    return path.join(
+      path.dirname(path.resolve(config.metadata.filename)),
+      '.filevora',
+    );
+  }
+  const key = createHash('sha256')
+    .update(config.metadata.url || config.storage.root)
+    .digest('hex')
+    .slice(0, 20);
+  return path.join(path.resolve(config.storage.root), '.filevora', key);
+}
+
 function leasePath(config: ResolvedConfig): string {
-  return path.join(
-    path.resolve(config.storage.root),
-    '.filevora',
-    'worker-lease.json',
-  );
+  return path.join(instanceDir(config), 'worker-lease.json');
 }
 
 export function ensureEmbeddedWorker(config: ResolvedConfig): {

@@ -5,7 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import excel from 'exceljs';
 import { FileSdkError } from '../dist/errors/error.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
+import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 const textPdf = Buffer.from(
@@ -17,12 +18,9 @@ const encryptedPdf = Buffer.from(
 );
 
 async function setup(dir: string) {
-  return createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    processing: { mode: 'inline', spawn: 'never' },
+    processing: { mode: 'sync', spawn: 'never' },
     defaults: {
       allowedMimeTypes: [
         'application/pdf',
@@ -32,14 +30,16 @@ async function setup(dir: string) {
       ],
     },
   });
+  return {
+    files: stack.files,
+    async close() {
+      await stack.files.close();
+      await stack.closeEmulator();
+    },
+  };
 }
 
-async function upload(
-  files: ReturnType<typeof setup> extends Promise<infer T> ? T : never,
-  name: string,
-  mime: string,
-  body: Buffer,
-) {
+async function upload(files: Files, name: string, mime: string, body: Buffer) {
   const session = await files.createUploadSession(
     { filename: name, mimeType: mime, bytes: body.byteLength },
     { principal },
@@ -50,7 +50,8 @@ async function upload(
 
 test('pdf and tabular fixtures return text, row errors, and safe failures', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m8-'));
-  const files = await setup(dir);
+  const env = await setup(dir);
+  const files = env.files;
   try {
     const pdf = await upload(files, 'hello.pdf', 'application/pdf', textPdf);
     const read = await files.normalize(pdf.id, { kind: 'pdf' }, { principal });
@@ -132,7 +133,7 @@ test('pdf and tabular fixtures return text, row errors, and safe failures', asyn
     );
     assert.equal((fromSheet.body as { rowsAccepted: number }).rowsAccepted, 1);
   } finally {
-    await files.close();
+    await env.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

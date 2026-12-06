@@ -135,8 +135,11 @@ test('the MCP server lists its tools', async () => {
         arguments: {
           env: {
             FILES_ENV: 'test',
-            FILES_STORAGE_ROOT: dir,
             FILES_RUNTIME: 'long-running',
+            FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
+            REDIS_URL: 'redis://127.0.0.1:6379',
+            FILES_STORAGE_DRIVER: 's3',
+            FILES_S3_BUCKET: 'filevora-test',
           },
         },
       },

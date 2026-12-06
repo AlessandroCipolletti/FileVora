@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { runCli } from '../dist/cli/main.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
 import { runWorker } from '../dist/worker/index.js';
 import { workerConfigOptions } from '../dist/worker/supervisor.js';
+import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -14,19 +15,16 @@ const PNG = Buffer.from(
 );
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 
-function filesFor(dir: string, spawn: 'on-demand' | 'never') {
-  return createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+async function filesFor(dir: string, spawn: 'on-demand' | 'never') {
+  return startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
     queue: { leaseSeconds: 2, pollIntervalMs: 50, maxAttempts: 5 },
-    processing: { mode: spawn === 'never' ? 'inline' : 'worker', spawn },
+    processing: { mode: 'worker', spawn },
     defaults: { allowedMimeTypes: ['image/png'] },
   });
 }
 
-async function uploaded(files: ReturnType<typeof filesFor>) {
+async function uploaded(files: Files) {
   const session = await files.createUploadSession(
     { filename: 'dot.png', mimeType: 'image/png', bytes: PNG.byteLength },
     { principal },
@@ -54,7 +52,8 @@ test(
   },
   async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m3-'));
-    const files = filesFor(dir, 'on-demand');
+    const stack = await filesFor(dir, 'on-demand');
+    const files = stack.files;
     try {
       const record = await uploaded(files);
       const job = await files.process(
@@ -85,7 +84,8 @@ test(
       const again = await files.getJob(job.id, { principal });
       assert.equal(again.state, 'succeeded');
     } finally {
-      await files.close();
+      await stack.files.close();
+      await stack.closeEmulator();
       rmSync(dir, { recursive: true, force: true });
     }
   },
@@ -93,7 +93,8 @@ test(
 
 test('an image preset publishes variants, and doctor reports json', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m3-doctor-'));
-  const files = filesFor(dir, 'never');
+  const stack = await filesFor(dir, 'never');
+  const files = stack.files;
   try {
     const record = await uploaded(files);
     const job = await files.process(record.id, {}, { principal });
@@ -109,8 +110,13 @@ test('an image preset publishes variants, and doctor reports json', async () => 
       {
         FILES_ENV: 'test',
         FILES_RUNTIME: 'long-running',
-        FILES_STORAGE_ROOT: path.join(dir, 'objects'),
-        FILES_SQLITE_PATH: path.join(dir, 'doctor.sqlite'),
+        FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
+        FILES_S3_BUCKET: 'filevora-test',
+        FILES_S3_ENDPOINT: stack.emulatorUrl,
+        FILES_S3_ACCESS_KEY_ID: 'test',
+        FILES_S3_SECRET_ACCESS_KEY: 'test-secret-value',
+        FILES_S3_FORCE_PATH_STYLE: 'true',
+        REDIS_URL: TEST_REDIS_URL,
       },
       { stdout: (line) => lines.push(line), stderr: () => undefined },
     );
@@ -146,7 +152,8 @@ test('an image preset publishes variants, and doctor reports json', async () => 
       'fail',
     );
   } finally {
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });

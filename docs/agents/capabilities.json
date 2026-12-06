@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "name": "filevora",
   "package": "filevora",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "needsAccount": false,
   "managedProvider": "unsupported",
   "billing": "unsupported",
@@ -30,7 +30,7 @@
     "mcp",
     "migrate",
     "cleanup [--dry-run] [--json]",
-    "init [--framework express|fastify|hono|next|node] [--mode lite|stored] [--dry-run] [--json]",
+    "init [--framework express|fastify|hono|next|node] [--database-url url] [--dry-run] [--json]",
     "init --profile local-s3",
     "worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]",
     "--help",
@@ -54,7 +54,7 @@
     "errorCatalog": "tested",
     "browserServerSplit": "tested",
     "managedProviderRejected": "tested",
-    "filesystemStorage": "tested",
+    "filesystemStorage": "unsupported",
     "sqliteMetadata": "tested",
     "httpUpload": "tested",
     "resumableUpload": "tested",
@@ -106,7 +106,7 @@
     "Local verification recorded in runtimes.node.verifiedOn. GitHub Actions runs typecheck, lint, knip, circular, build, and separate test jobs for Redis, S3, Postgres, and MySQL. Local pnpm run ci and the pre-commit hook are unchanged.",
     "Video posters are image/webp. selectPosterEncoder uses FFmpeg libwebp only when ffmpeg -encoders lists it. FFmpeg 8.1.2 on the machine used for local verification has no libwebp encoder, so posters are encoded by Sharp. doctor check ffmpeg-webp warns in that case and does not fail the report.",
     "S3 tests use an in-process path-style emulator. filevora init --profile local-s3 writes a MinIO Compose file and does not start Docker. A networked S3 test runs when FILEVORA_S3_ENDPOINT, FILEVORA_S3_BUCKET, and the access keys are set. Docker was unavailable on the local machine, so that test was skipped. AWS, R2, and MinIO were not certified in this run.",
-    "Lite metadata is the default and does not create a database file. A FILEVORA_DATABASE_URL selects stored mode. postgres and postgresql use PostgreSQL, mysql and mariadb use MySQL or MariaDB, and sqlite or a file path uses SQLite. Migrate creates filevora_assets, filevora_asset_versions, and, in stored mode, the tag, favorite, and filevora_asset_embeddings tables. The processing queue is BullMQ when REDIS_URL is set, and JSON files under the storage root when it is not. The same Redis may cache delivery URL maps under filevora:delivery:. Asset ids are not stored in Redis.",
+    "Filevora requires FILEVORA_DATABASE_URL, REDIS_URL, and S3 credentials (FILES_S3_BUCKET plus endpoint and keys for MinIO). postgres and postgresql use PostgreSQL, mysql and mariadb use MySQL or MariaDB, and sqlite or a file path uses SQLite. Migrate creates filevora_assets, filevora_asset_versions, filevora_asset_tags, filevora_asset_favorites, and filevora_asset_embeddings. Processing jobs are BullMQ. The same Redis caches delivery URL maps under filevora:delivery:. Asset ids are not stored in Redis. Run filevora worker as a separate process.",
     "PDF text extraction reads literal Tj strings from fixtures. pdf.text stores per-page text and document metadata. POST /pdf/merge and POST /files/:id/split create new PDF assets. Office-to-PDF uses LibreOffice soffice and is optional; doctor warns when it is missing and the job fails with PROCESSOR_UNAVAILABLE. Page thumbnails use Poppler pdftoppm (pdf.pages, presets pdf-pages and pdf-cover). When pdftoppm is on PATH, normalize stores a PNG of page 1. A missing binary leaves text extraction working. A page-image job fails with PROCESSOR_UNAVAILABLE. OCR returns OCR_NOT_CONFIGURED.",
     "AI diagnostics were tested with an in-process explainer. No request was sent to OpenAI, Anthropic, or Gemini.",
     "Upload progress is percent plus bytes on the client task. Resume uses the existing resume store. Host env names are in .env.example. Processing progress for video and audio is SSE read with fetch so host Authorization headers still apply, with JSON polling as fallback. Image jobs emit one terminal event. History is in memory for the page load and refetches short-lived delivery URLs.",
@@ -117,11 +117,11 @@
     "Direct S3 upload: POST /uploads/direct signs a single PUT or multipart part URLs. POST /uploads/direct/:sessionId/complete heads the object, checks size and sniffed type, applies the EXIF policy, runs the malware scanner, and queues the same preset pipeline. Filesystem storage cannot sign. Bucket CORS must expose ETag. See docs/direct-upload.md.",
     "Framework helpers are filevora/next, filevora/express, filevora/fastify, filevora/hono, and optional filevora/react. They do not render UI. useUpload and useAssetProgress return state. filevora/client does not import Node builtins.",
     "Gemini descriptions are stored mode only. FILEVORA_GEMINI_API_KEY, FILEVORA_DESCRIBE_ASSETS (default false), and describe on create. POST /files/:id/describe retriggers. Tag list filters do not need the key. q, descriptionStatus, and hasDescription do. A description replaces Gemini tags and leaves manual tags. Content is sent to Google only when a description runs. Every processing path starts a requested description once. Progress snapshots, SSE, and webhook bodies carry an optional description { status, terminal, errorCode? }, and webhooks description.completed and description.failed are sent when it finishes. See docs/descriptions.md and docs/list.md.",
-    "GET /files filters by type, date, size, mime, filename, duration, dimensions, visibility, preset, and processing status in lite and stored mode. Tag filters need stored mode and do not need a Gemini key. q, descriptionStatus, and hasDescription need stored mode and FILEVORA_GEMINI_API_KEY. document means PDF, text, CSV, and Office. type=text is a text-only asset. There is no separate search endpoint.",
+    "GET /files filters by type, date, size, mime, filename, duration, dimensions, visibility, preset, and processing status. Tag filters do not need a Gemini key. q, descriptionStatus, and hasDescription need FILEVORA_GEMINI_API_KEY. document means PDF, text, CSV, and Office. type=text is a text-only asset. There is no separate search endpoint.",
     "Private assets are served with HMAC delivery URLs or S3 presigned URLs. signProxyUrl always uses HMAC /content. mintDownloadTicket returns a short-lived attachment URL. Optional Redis caches delivery maps under filevora:delivery:. Public assets use /public. FILEVORA_SIGNING_SECRET is a comma-separated key list. A missing asset card is private. See docs/access-control.md.",
     "An agent adding Filevora to another app follows docs/agents/host-integration.md: authenticate to a principal, map workspace to tenantId, pick web-optimized or media-library, and use attrs, tags, favorites, text assets, signProxyUrl, and mintDownloadTicket instead of a second file stack.",
     "Every feature is an in-process method on the Files instance from filevora/server (README section Library methods). Each HTTP route calls that method, so validation and error codes match. POST /files/batch is getMany, the progress SSE stream is watchProgress, GET /health is doctor. ctx.policy carries UploadPolicy limits for createUploadSession. verifyWebhookSignature checks received webhooks.",
-    "The package is ESM. Node 22.13 and newer can require() the same entry points. filevora worker uses BullMQ when REDIS_URL is set and a filesystem queue otherwise. It also reads FILEVORA_CONFIG_PATH and does not start redis-memory-server. --once, --max-jobs, and --max-idle-ms bound a run. cancelJob sends SIGTERM to the recorded FFmpeg pid."
+    "The package is ESM. Node 22.13 and newer can require() the same entry points. filevora worker always uses BullMQ and requires REDIS_URL. It also reads FILEVORA_CONFIG_PATH and does not start redis-memory-server. --once, --max-jobs, and --max-idle-ms bound a run. cancelJob sends SIGTERM to the recorded FFmpeg pid."
   ],
   "catalog": {
     "schema": "filevora.manifest/2",
@@ -297,7 +297,6 @@
         "operation": "session.create",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -325,7 +324,6 @@
         "operation": "session.read",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -344,7 +342,6 @@
         "operation": "session.write",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -365,7 +362,6 @@
         "operation": "session.complete",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -385,7 +381,6 @@
         "operation": "session.abort",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -423,7 +418,6 @@
         "operation": "retention.run",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -440,7 +434,6 @@
         "operation": "file.import",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -463,7 +456,6 @@
         "operation": "file.import",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -480,12 +472,11 @@
         "operation": "file.read",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
           "body": {
-            "assetIds": "string[] (lite: at most 20)"
+            "assetIds": "string[]"
           }
         },
         "response": {
@@ -499,7 +490,6 @@
         "operation": "file.list",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -587,7 +577,6 @@
         "operation": "file.read",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -606,7 +595,6 @@
         "operation": "file.delete",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -625,7 +613,6 @@
         "operation": "delivery.sign",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -644,7 +631,6 @@
         "operation": "session.create",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -661,7 +647,6 @@
         "operation": "session.complete",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -681,7 +666,6 @@
         "operation": "process.request",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -698,7 +682,6 @@
         "operation": "process.request",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -736,7 +719,6 @@
         "operation": "process.request",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -756,7 +738,6 @@
         "operation": "job.read",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -778,7 +759,6 @@
         "operation": "delivery.sign",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -798,7 +778,6 @@
         "operation": "file.visibility",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -818,7 +797,6 @@
         "operation": "file.visibility",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -914,7 +892,6 @@
         "operation": "file.visibility",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -934,7 +911,6 @@
         "operation": "delivery.sign",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -954,7 +930,6 @@
         "operation": "delivery.sign",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -974,7 +949,6 @@
         "operation": "file.visibility",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -994,7 +968,6 @@
         "operation": "delivery.revoke",
         "auth": "principal",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -1013,7 +986,6 @@
         "operation": "delivery.sign",
         "auth": "token",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -1033,7 +1005,6 @@
         "operation": "delivery.sign",
         "auth": "token",
         "modes": [
-          "lite",
           "stored"
         ],
         "request": {
@@ -1108,7 +1079,6 @@
         "key": "storage.driver",
         "type": "string",
         "enum": [
-          "filesystem",
           "s3",
           "managed"
         ],
@@ -1178,7 +1148,6 @@
         "key": "metadata.mode",
         "type": "string",
         "enum": [
-          "lite",
           "stored"
         ],
         "appliesTo": "both"
@@ -1629,13 +1598,13 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_ALLOWED_MIME_TYPES",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_ALLOW_PUBLIC_FILES",
@@ -1647,31 +1616,31 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_CLEANUP_INTERVAL_MINUTES",
         "type": "string",
         "default": 60,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_CLOUD_API_KEY",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_CLOUD_ENDPOINT",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_CLOUD_PROJECT_ID",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_CONFIG_STRICT",
@@ -1683,13 +1652,13 @@
           "0"
         ],
         "default": true,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DEFAULT_PRESET",
         "type": "string",
         "default": "web-optimized",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DEFAULT_VISIBILITY",
@@ -1699,13 +1668,13 @@
           "public"
         ],
         "default": "private",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DELIVERY_URL_TTL_SECONDS",
         "type": "string",
         "default": 900,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DIAGNOSTICS_AI_ENABLED",
@@ -1717,19 +1686,19 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DIAGNOSTICS_AI_MAX_COST_USD",
         "type": "string",
         "default": 0,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DIAGNOSTICS_AI_MODEL",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DIAGNOSTICS_AI_PROVIDER",
@@ -1741,7 +1710,7 @@
           "custom"
         ],
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_DIAGNOSTICS_AI_REDACT",
@@ -1753,7 +1722,7 @@
           "0"
         ],
         "default": true,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_ENV",
@@ -1764,25 +1733,25 @@
           "production"
         ],
         "default": "development",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_FFMPEG_PATH",
         "type": "string",
         "default": "ffmpeg",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_FFPROBE_PATH",
         "type": "string",
         "default": "ffprobe",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_IMAGE_MAX_PIXELS",
         "type": "string",
         "default": 40000000,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_INACTIVITY_EVIDENCE",
@@ -1793,31 +1762,31 @@
           "proxy-access"
         ],
         "default": "application-touch",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_JOB_BACKOFF_BASE_MS",
         "type": "string",
         "default": 1000,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_JOB_LEASE_SECONDS",
         "type": "string",
         "default": 120,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_JOB_MAX_ATTEMPTS",
         "type": "string",
         "default": 5,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_JOB_TIMEOUT_SECONDS",
         "type": "string",
         "default": 3600,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_KEEP_ORIGINAL",
@@ -1829,19 +1798,19 @@
           "0"
         ],
         "default": true,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_MAX_FILES_PER_BATCH",
         "type": "string",
         "default": 10,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_MAX_FILE_BYTES",
         "type": "string",
         "default": 104857600,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_METADATA_DRIVER",
@@ -1877,7 +1846,7 @@
           "sync"
         ],
         "default": "worker",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_PROVIDER",
@@ -1889,13 +1858,13 @@
           "hybrid"
         ],
         "default": "embedded",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_PUBLIC_BASE_URL",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_QUEUE_DRIVER",
@@ -1904,19 +1873,19 @@
           "bullmq"
         ],
         "default": "bullmq",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_QUEUE_POLL_INTERVAL_MS",
         "type": "string",
         "default": 1000,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_REDIS_URL",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_RETENTION_ENABLED",
@@ -1928,19 +1897,19 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_RETENTION_GRACE_DAYS",
         "type": "string",
         "default": 7,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_RETENTION_MAX_AGE_DAYS",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_RUNTIME",
@@ -1951,25 +1920,25 @@
           "edge"
         ],
         "default": "long-running",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_ACCESS_KEY_ID",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_BUCKET",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_ENDPOINT",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_FORCE_PATH_STYLE",
@@ -1981,55 +1950,55 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_MULTIPART_THRESHOLD_BYTES",
         "type": "string",
         "default": 16777216,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_PART_SIZE_BYTES",
         "type": "string",
         "default": 8388608,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_REGION",
         "type": "string",
         "default": "us-east-1",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_SECRET_ACCESS_KEY",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_SESSION_TOKEN",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_SIGNED_URL_TTL_SECONDS",
         "type": "string",
         "default": 900,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_S3_UPLOAD_GRANT_TTL_SECONDS",
         "type": "string",
         "default": 900,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_SIGNING_SECRET",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_SINGLE_HOST_ACK",
@@ -2041,7 +2010,7 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_SQLITE_PATH",
@@ -2053,24 +2022,23 @@
         "key": "FILES_STORAGE_DRIVER",
         "type": "string",
         "enum": [
-          "filesystem",
           "s3",
           "managed"
         ],
-        "default": "filesystem",
-        "appliesTo": "both"
+        "default": "s3",
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_STORAGE_ROOT",
         "type": "string",
         "default": "./.files/objects",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_TENANT_QUOTA_BYTES",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_THUMBNAIL_WIDTH",
@@ -2080,37 +2048,37 @@
           "480"
         ],
         "default": 480,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_UNUSED_RETENTION_DAYS",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_UPLOAD_CHUNK_BYTES",
         "type": "string",
         "default": 8388608,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_UPLOAD_SESSION_TTL_SECONDS",
         "type": "string",
         "default": 86400,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_VIDEO_MAX_DURATION_SECONDS",
         "type": "string",
         "default": 600,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_VIDEO_MAX_OUTPUT_HEIGHT",
         "type": "string",
         "default": 1080,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_WEBHOOKS_ALLOW_LOOPBACK",
@@ -2122,7 +2090,7 @@
           "0"
         ],
         "default": true,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_WORKER_AUTOSPAWN",
@@ -2134,31 +2102,31 @@
           "0"
         ],
         "default": true,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_WORKER_CONCURRENCY",
         "type": "string",
         "default": 2,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_WORKER_SHUTDOWN_GRACE_MS",
         "type": "string",
         "default": 15000,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_WORKER_TEMP_DIR",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILES_WORKER_TEMP_MAX_BYTES",
         "type": "string",
         "default": 2147483648,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_AUTO_MIGRATE",
@@ -2176,13 +2144,13 @@
         "key": "FILEVORA_CLAMAV_HOST",
         "type": "string",
         "default": "127.0.0.1",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_CLAMAV_PORT",
         "type": "string",
         "default": 3310,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_DATABASE_URL",
@@ -2198,7 +2166,7 @@
           "public"
         ],
         "default": "private",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_DESCRIBE_ASSETS",
@@ -2210,25 +2178,25 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_DESCRIBE_VIDEO_HEIGHT",
         "type": "string",
         "default": 720,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_EMBEDDING_DIMENSIONS",
         "type": "string",
         "default": 768,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_EMBEDDING_MODEL",
         "type": "string",
         "default": "gemini-embedding-2",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_EXIF_STRIP",
@@ -2239,19 +2207,19 @@
           "none"
         ],
         "default": "gps",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_GEMINI_API_KEY",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_GEMINI_MODEL",
         "type": "string",
         "default": "gemini-3.5-flash-lite",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_MALWARE_SCAN",
@@ -2261,29 +2229,19 @@
           "clamav"
         ],
         "default": "off",
-        "appliesTo": "both"
-      },
-      {
-        "key": "FILEVORA_METADATA_MODE",
-        "type": "string",
-        "enum": [
-          "lite",
-          "stored"
-        ],
-        "default": "lite",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_PRESETS",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_ALLOWED_PORTS",
         "type": "string",
         "default": "80,443",
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_ALLOW_PRIVATE",
@@ -2295,85 +2253,85 @@
           "0"
         ],
         "default": false,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_CONNECT_TIMEOUT_MS",
         "type": "string",
         "default": 10000,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_HOST_ALLOW",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_HOST_DENY",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_MAX_BYTES",
         "type": "string",
         "default": 104857600,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_MAX_REDIRECTS",
         "type": "string",
         "default": 3,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_REMOTE_TIMEOUT_MS",
         "type": "string",
         "default": 120000,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS",
         "type": "string",
         "default": 100,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_SEMANTIC_SEARCH_MIN_SCORE",
         "type": "string",
         "default": 0.65,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_SIGNING_SECRET",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_TYPE_MAX_BYTES",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_WEBHOOK_SECRET",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "FILEVORA_WEBHOOK_URL",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       },
       {
         "key": "REDIS_URL",
         "type": "string",
         "default": null,
-        "appliesTo": "both"
+        "appliesTo": "stored"
       }
     ],
     "errors": [
@@ -2550,8 +2508,8 @@
         "httpStatus": 400,
         "category": "config",
         "retryable": false,
-        "cause": "Lite mode keeps bytes in object storage and the queue in Redis. Listing, search, and migrate need the host database.",
-        "fix": "Set FILEVORA_METADATA_MODE=stored and FILEVORA_DATABASE_URL to the host database."
+        "cause": "Filevora always uses the host database. Set FILEVORA_DATABASE_URL before calling migrate or library methods.",
+        "fix": "Set FILEVORA_DATABASE_URL to the host database and run filevora migrate."
       },
       {
         "code": "ASSET_NOT_FOUND",
@@ -2582,7 +2540,7 @@
         "httpStatus": 500,
         "category": "config",
         "retryable": false,
-        "cause": "Production must name its storage and metadata drivers. Single-host SQLite or filesystem storage must set FILES_SINGLE_HOST_ACK=true. Storage roots under the OS temp directory are rejected.",
+        "cause": "Production SQLite metadata must set FILES_SINGLE_HOST_ACK=true. Object storage is S3.",
         "fix": "Point storage at a persistent disk or set an explicit single-host acknowledgement."
       },
       {
@@ -2790,7 +2748,7 @@
         "httpStatus": 422,
         "category": "config",
         "retryable": false,
-        "cause": "Queries over tags stay on the host database. Asset cards and object storage never hold the description text.",
+        "cause": "Queries over tags stay on the host database. Object storage never holds the description text.",
         "fix": "Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate."
       },
       {

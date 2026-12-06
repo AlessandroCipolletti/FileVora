@@ -119,7 +119,7 @@ export function descriptionsEnabled(config: {
   metadata: { mode: string };
   gemini: { apiKey: string };
 }): boolean {
-  return config.metadata.mode === 'stored' && config.gemini.apiKey.length > 0;
+  return config.gemini.apiKey.length > 0;
 }
 
 export function parseListQuery(
@@ -148,25 +148,11 @@ export function parseListQuery(
     .trim()
     .split(/\s+/)
     .filter((word) => word.length > 0);
-  const tagFilter =
-    tags.length > 0 || tagsAll.length > 0 || Boolean(input.tagCategory);
   const descriptionFilter =
     words.length > 0 ||
     Boolean(input.descriptionStatus) ||
     input.hasDescription !== undefined;
-  if (tagFilter && config.metadata.mode !== 'stored') {
-    throw fail('DESCRIPTION_REQUIRES_DATABASE', {
-      message:
-        'Tag filters need a database. Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate.',
-    });
-  }
   if (descriptionFilter && !descriptionsEnabled(config)) {
-    if (config.metadata.mode !== 'stored') {
-      throw fail('DESCRIPTION_REQUIRES_DATABASE', {
-        message:
-          'Description filters need a database. Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate.',
-      });
-    }
     throw fail('DESCRIPTION_NOT_CONFIGURED', {
       message:
         'Description filters need a Gemini API key. Set FILEVORA_GEMINI_API_KEY. Descriptions stay off until that variable is set.',

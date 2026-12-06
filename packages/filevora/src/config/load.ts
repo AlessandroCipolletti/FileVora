@@ -1,9 +1,6 @@
 import os from 'node:os';
 import type { ZodError } from 'zod';
-import {
-  DESCRIPTION_DATABASE_MESSAGE,
-  DESCRIPTION_KEY_MESSAGE,
-} from '../descriptions/messages.js';
+import { DESCRIPTION_KEY_MESSAGE } from '../descriptions/messages.js';
 import { DEFAULT_GEMINI_MODEL } from '../descriptions/gemini.js';
 import {
   DEFAULT_EMBEDDING_DIMENSIONS,
@@ -18,7 +15,7 @@ import { type CustomPresetMap, parsePresetJson } from '../presets/schema.js';
 import { parseTypeLimits } from '../safety/limits.js';
 import { createClamAvScanner } from '../safety/scan.js';
 import { redactValue } from '../redact.js';
-import { detectRuntime, isEphemeralPath } from './runtime.js';
+import { detectRuntime } from './runtime.js';
 import {
   DEFAULT_MIME_TYPES,
   envSchema,
@@ -37,7 +34,7 @@ export interface ResolvedConfig {
   /** First entry signs new URLs. Every entry verifies, so a previous key can stay during rotation. */
   signingSecrets: string[];
   storage: {
-    driver: 'filesystem' | 's3';
+    driver: 's3';
     root: string;
     s3: {
       endpoint?: string;
@@ -54,7 +51,7 @@ export interface ResolvedConfig {
     };
   };
   metadata: {
-    mode: 'lite' | 'stored';
+    mode: 'stored';
     driver: 'sqlite' | 'postgres' | 'mysql';
     filename: string;
     url?: string;
@@ -318,7 +315,6 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
       },
     },
     metadata: {
-      ...(e.FILEVORA_METADATA_MODE ? { mode: e.FILEVORA_METADATA_MODE } : {}),
       ...(e.FILEVORA_AUTO_MIGRATE !== undefined
         ? { autoMigrate: e.FILEVORA_AUTO_MIGRATE }
         : {}),
@@ -604,7 +600,7 @@ export function resolveConfig(
   ) {
     throw fail('FEATURE_NOT_AVAILABLE', {
       message:
-        'The managed Filevora provider is not available. Use filesystem or your own S3 storage.',
+        'The managed Filevora provider is not available. Use your own S3 storage.',
       context: {
         provider: input.provider ?? input.storage?.driver,
         reserved: true,
@@ -626,19 +622,24 @@ export function resolveConfig(
   }
 
   const provider = input.provider ?? 'embedded';
-  const storageDriver = input.storage?.driver ?? 'filesystem';
+  if (input.storage?.driver && input.storage.driver !== 's3') {
+    throw fail('INVALID_CONFIG', {
+      message:
+        'Storage must be S3. Set storage.driver to s3 and FILES_S3_BUCKET.',
+    });
+  }
+  const storageDriver = 's3' as const;
   const hostFile = input.metadata?.filename;
   const hostUrl = input.metadata?.url;
   const database = hostUrl || hostFile;
-  if (input.metadata?.mode === 'stored' && !database) {
+  if (!database) {
     throw fail('INVALID_CONFIG', {
-      message: `Stored mode needs FILEVORA_DATABASE_URL. ${supportedDatabases()} Omit the database URL to run in lite mode.`,
+      message: `FILEVORA_DATABASE_URL is required. ${supportedDatabases()}`,
     });
   }
-  const metadataMode = input.metadata?.mode ?? (database ? 'stored' : 'lite');
-  const hostDb =
-    metadataMode === 'stored' && database ? hostDatabase(database) : undefined;
-  const metadataDriver = hostDb?.driver ?? 'sqlite';
+  const metadataMode = 'stored' as const;
+  const hostDb = hostDatabase(database);
+  const metadataDriver = hostDb.driver;
   const mode =
     input.processing?.mode ??
     (provider === 'distributed' ? 'distributed' : 'worker');
@@ -674,29 +675,14 @@ export function resolveConfig(
     });
   }
 
-  const needsSingleHostAck =
-    storageDriver === 'filesystem' ||
-    (metadataMode === 'stored' && metadataDriver === 'sqlite');
   if (
     sdkEnv === 'production' &&
-    needsSingleHostAck &&
+    metadataDriver === 'sqlite' &&
     !singleHostAcknowledged
   ) {
     throw fail('UNSAFE_PRODUCTION_CONFIG', {
-      message:
-        'Production filesystem or SQLite storage requires singleHostAcknowledged.',
+      message: 'Production SQLite metadata requires singleHostAcknowledged.',
       context: { storageDriver, metadataDriver },
-    });
-  }
-  if (
-    sdkEnv === 'production' &&
-    storageDriver === 'filesystem' &&
-    isEphemeralPath(root)
-  ) {
-    throw fail('UNSAFE_PRODUCTION_CONFIG', {
-      message:
-        'Production filesystem storage cannot use an ephemeral temp directory.',
-      context: { root },
     });
   }
   if (
@@ -928,13 +914,13 @@ export function resolveConfig(
     },
   };
 
-  if (resolved.metadata.mode !== 'stored') {
-    if (resolved.gemini.apiKey || resolved.gemini.describeAssets) {
-      throw fail('DESCRIPTION_REQUIRES_DATABASE', {
-        message: DESCRIPTION_DATABASE_MESSAGE,
-      });
-    }
-  } else if (resolved.gemini.describeAssets && !resolved.gemini.apiKey) {
+  if (!resolved.queue.redisUrl) {
+    throw fail('INVALID_CONFIG', {
+      message:
+        'REDIS_URL is required. Filevora runs processing jobs on BullMQ in a separate worker.',
+    });
+  }
+  if (resolved.gemini.describeAssets && !resolved.gemini.apiKey) {
     throw fail('DESCRIPTION_NOT_CONFIGURED', {
       message: DESCRIPTION_KEY_MESSAGE,
     });

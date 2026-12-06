@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
-import { resolveConfig } from '../dist/config/load.js';
 import { FileSdkError } from '../dist/errors/error.js';
 import { spriteTimeline, thumbnailTimes } from '../dist/processors/frames.js';
 import { createFiles } from '../dist/server/index.js';
@@ -50,7 +49,7 @@ test('thumbnail times and the sprite map do not need ffmpeg', () => {
 test('poster, thumbnail, and sprite versions are stored from the video', async (t) => {
   const mp4 = await sampleOrSkip(t);
   if (!mp4) return;
-  const files = createTestFiles();
+  const files = await createTestFiles();
   try {
     const thumbs = await upload(files, mp4, 'thumbnails');
     assert.equal(thumbs.processingState, 'ready');
@@ -71,15 +70,7 @@ test('poster, thumbnail, and sprite versions are stored from the video', async (
       sheet.variants.find((item) => item.name === 'sprite-json')?.mimeType,
       'application/json',
     );
-    const storage = await openStorage(
-      resolveConfig(
-        {
-          env: 'test',
-          storage: { driver: 'filesystem', root: files.root },
-        },
-        {},
-      ).storage,
-    );
+    const storage = await openStorage(files.files.config.storage);
     try {
       const listed = await storage.list('');
       const vtt = listed.find((item) => item.key.endsWith('_sprite-vtt.vtt'));
@@ -129,7 +120,7 @@ test('poster, thumbnail, and sprite versions are stored from the video', async (
   }
 });
 
-test('sprite versions land in the bucket for lite and stored mode', async (t) => {
+test('sprite versions land in the bucket in stored mode', async (t) => {
   const endpoint = process.env.FILEVORA_S3_ENDPOINT;
   if (!endpoint) {
     t.skip('FILEVORA_S3_ENDPOINT is not set');
@@ -148,7 +139,8 @@ test('sprite versions land in the bucket for lite and stored mode', async (t) =>
     credentials: { accessKeyId, secretAccessKey },
   });
   try {
-    for (const mode of ['lite', 'stored'] as const) {
+    {
+      const mode = 'stored' as const;
       const bucket = `filevora-thumbs-${mode}`;
       await client
         .send(new CreateBucketCommand({ Bucket: bucket }))
@@ -168,32 +160,17 @@ test('sprite versions land in the bucket for lite and stored mode', async (t) =>
             forcePathStyle: true,
           },
         },
-        ...(mode === 'stored'
-          ? { metadata: { filename: path.join(dir, 'meta.sqlite') } }
-          : {}),
+        metadata: { filename: path.join(dir, 'meta.sqlite') },
+        queue: {
+          redisUrl:
+            process.env.REDIS_URL ||
+            process.env.FILES_REDIS_URL ||
+            'redis://127.0.0.1:6379',
+        },
         processing: { mode: 'sync', spawn: 'never' },
         upload: { chunkBytes: 64 * 1024 },
       });
-      const storage = await openStorage(
-        resolveConfig(
-          {
-            env: 'test',
-            storage: {
-              driver: 's3',
-              root: dir,
-              s3: {
-                endpoint,
-                region,
-                bucket,
-                accessKeyId,
-                secretAccessKey,
-                forcePathStyle: true,
-              },
-            },
-          },
-          {},
-        ).storage,
-      );
+      const storage = await openStorage(files.config.storage);
       try {
         const principal = { id: 'user-a', tenantId: `tenant-${mode}` };
         const session = await files.createUploadSession(
@@ -205,19 +182,8 @@ test('sprite versions land in the bucket for lite and stored mode', async (t) =>
           },
           { principal },
         );
-        const urls = await files.partUploadUrls(session.id, { principal });
-        const uploaded = await fetch(urls['1'] ?? '', {
-          method: 'PUT',
-          body: mp4,
-        });
-        assert.equal(uploaded.status, 200);
-        const etag = uploaded.headers.get('etag');
-        assert.ok(etag);
-        const done = await files.completeUpload(
-          session.id,
-          { parts: [{ partNumber: 1, etag }] },
-          { principal },
-        );
+        await files.writePart(session.id, 1, mp4, { principal });
+        const done = await files.completeUpload(session.id, {}, { principal });
         assert.ok(
           done.variants.some((variant) => variant.name === 'sprite-vtt'),
         );

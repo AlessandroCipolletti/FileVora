@@ -1,11 +1,7 @@
 # UNSAFE_PRODUCTION_CONFIG
 
-Production configuration is missing an explicit durability acknowledgement or uses ephemeral storage.
+Production SQLite metadata must set `FILES_SINGLE_HOST_ACK=true`. Object bytes are stored in S3, not on a local disk.
 
-Category: `config`. HTTP 500. Retryable: false.
+## Fix
 
-Production must name its storage and metadata drivers. Single-host SQLite or filesystem storage must set FILES_SINGLE_HOST_ACK=true. Storage roots under the OS temp directory are rejected.
-
-- ack_storage: Point storage at a persistent disk or set an explicit single-host acknowledgement.
-
-Verify: `npx filevora config validate --json`
+- ack_storage: Set `FILES_SINGLE_HOST_ACK=true` only when a single host may use that SQLite file. Prefer Postgres for more than one machine.

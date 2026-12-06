@@ -18,7 +18,8 @@ import { FileSdkError } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
 import { hostStatements } from '../dist/metadata/host-schema.js';
 import { handleMcpMessage } from '../dist/mcp/stdio.js';
-import { createFiles } from '../dist/server/index.js';
+import type { Files } from '../dist/server/index.js';
+import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 import {
   decodeSearchCursor,
   encodeSearchCursor,
@@ -52,7 +53,7 @@ import {
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 
 async function uploadText(
-  files: ReturnType<typeof createFiles>,
+  files: Files,
   filename: string,
   content: string,
   extra: { describe?: boolean } = {},
@@ -77,7 +78,7 @@ function withFiles(
     context: {
       dir: string;
       gemini: MockGemini;
-      files: ReturnType<typeof createFiles>;
+      files: Files;
     },
     t: TestContext,
   ) => Promise<void>,
@@ -86,11 +87,11 @@ function withFiles(
   return test(name, async (t) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'filevora-search-'));
     const gemini = createMockGemini();
-    const files = openSearchFiles(dir, gemini, overrides);
+    const opened = await openSearchFiles(dir, gemini, overrides);
     try {
-      await run({ dir, gemini, files }, t);
+      await run({ dir, gemini, files: opened.files }, t);
     } finally {
-      await files.close();
+      await opened.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -526,20 +527,25 @@ test('the schema, config and env defaults expose the search settings', () => {
     hostStatements('postgres').join('\n'),
     /embedding BYTEA NOT NULL/,
   );
-  const defaults = resolveConfig({}, {});
+  const ready = {
+    metadata: { filename: './meta.sqlite' },
+    queue: { redisUrl: TEST_REDIS_URL },
+    storage: {
+      driver: 's3' as const,
+      s3: { bucket: 'filevora-test' },
+    },
+  };
+  const defaults = resolveConfig(ready, {});
   assert.equal(defaults.gemini.embeddingModel, 'gemini-embedding-2');
   assert.equal(defaults.gemini.embeddingDimensions, 768);
   assert.equal(defaults.gemini.semanticSearchMinScore, 0.65);
   assert.equal(defaults.gemini.semanticSearchMaxResults, 100);
-  const tuned = resolveConfig(
-    {},
-    {
-      FILEVORA_EMBEDDING_MODEL: 'gemini-embedding-2',
-      FILEVORA_EMBEDDING_DIMENSIONS: '1536',
-      FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: '0.62',
-      FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '40',
-    },
-  );
+  const tuned = resolveConfig(ready, {
+    FILEVORA_EMBEDDING_MODEL: 'gemini-embedding-2',
+    FILEVORA_EMBEDDING_DIMENSIONS: '1536',
+    FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: '0.62',
+    FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '40',
+  });
   assert.equal(tuned.gemini.embeddingModel, 'gemini-embedding-2');
   assert.equal(tuned.gemini.embeddingDimensions, 1536);
   assert.equal(tuned.gemini.semanticSearchMinScore, 0.62);
@@ -549,7 +555,7 @@ test('the schema, config and env defaults expose the search settings', () => {
     { FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '5000' },
     { FILEVORA_EMBEDDING_DIMENSIONS: '16' },
   ]) {
-    assert.throws(() => resolveConfig({}, env));
+    assert.throws(() => resolveConfig(ready, env));
   }
 });
 
@@ -968,78 +974,90 @@ withFiles(
 test('a model change leaves old rows unreachable until describe runs again', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-search-model-'));
   const gemini = createMockGemini();
-  let files = openSearchFiles(dir, gemini);
+  const first = await openSearchFiles(dir, gemini);
   try {
-    const dog = await uploadText(files, 'dog.txt', 'A dog in the park.');
-    await files.close();
-    files = openSearchFiles(dir, gemini, { embeddingDimensions: 256 });
-    const none = await files.semanticSearch({ query: 'dogs' }, { principal });
-    assert.deepEqual(none.items, []);
-    assert.equal(none.meta.dimensions, 256);
-    await files.describeAsset(dog.id, { principal });
-    const rows = embeddingRows(dir);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0]?.dimensions, 256);
-    const back = await files.semanticSearch({ query: 'dogs' }, { principal });
-    assert.equal(back.items.length, 1);
-    assert.equal(
-      gemini.embedCalls.at(-1)?.dimensions,
-      256,
-      'outputDimensionality follows the config',
-    );
+    const dog = await uploadText(first.files, 'dog.txt', 'A dog in the park.');
+    await first.closeFiles();
+    const reopened = await first.reopen({ embeddingDimensions: 256 });
+    const second = { files: reopened };
+    try {
+      const none = await second.files.semanticSearch(
+        { query: 'dogs' },
+        { principal },
+      );
+      assert.deepEqual(none.items, []);
+      assert.equal(none.meta.dimensions, 256);
+      await second.files.describeAsset(dog.id, { principal });
+      const rows = embeddingRows(dir);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0]?.dimensions, 256);
+      const back = await second.files.semanticSearch(
+        { query: 'dogs' },
+        { principal },
+      );
+      assert.equal(back.items.length, 1);
+      assert.equal(
+        gemini.embedCalls.at(-1)?.dimensions,
+        256,
+        'outputDimensionality follows the config',
+      );
+    } finally {
+      await reopened.close();
+    }
   } finally {
-    await files.close();
+    await first.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('search talking errors: lite mode, missing key, and embedding outage', async () => {
-  const lite = createTestFiles();
+test('search talking errors: missing key and embedding outage', async () => {
+  const noKey = await createTestFiles();
   try {
     const error = await searchError(
-      lite.files.semanticSearch(
+      noKey.files.semanticSearch(
         { query: 'dogs' },
-        { principal: lite.principal },
+        { principal: noKey.principal },
       ),
     );
-    assert.equal(error.code, 'DESCRIPTION_REQUIRES_DATABASE');
+    assert.equal(error.code, 'DESCRIPTION_NOT_CONFIGURED');
     assert.equal(error.httpStatus, 422);
   } finally {
-    await lite.close();
+    await noKey.close();
   }
 
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-search-errors-'));
-  const keyless = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     processing: { mode: 'sync', spawn: 'never' },
   });
   try {
     const error = await searchError(
-      keyless.semanticSearch({ query: 'dogs' }, { principal }),
+      stack.files.semanticSearch({ query: 'dogs' }, { principal }),
     );
     assert.equal(error.code, 'DESCRIPTION_NOT_CONFIGURED');
     assert.equal(error.httpStatus, 422);
     assert.match(error.message, /FILEVORA_GEMINI_API_KEY/);
   } finally {
-    await keyless.close();
+    await stack.files.close();
+    await stack.closeEmulator();
   }
 
   for (const status of [429, 500]) {
     const gemini = createMockGemini();
     gemini.embedFailure = { status };
-    const files = openSearchFiles(path.join(dir, `outage-${status}`), gemini);
+    const opened = await openSearchFiles(
+      path.join(dir, `outage-${status}`),
+      gemini,
+    );
     try {
       const error = await searchError(
-        files.semanticSearch({ query: 'dogs' }, { principal }),
+        opened.files.semanticSearch({ query: 'dogs' }, { principal }),
       );
       assert.equal(error.code, 'EMBEDDING_UNAVAILABLE');
       assert.equal(error.httpStatus, 503);
       assert.equal(error.retryable, true);
       assert.equal(error.message.includes('test-key'), false, 'key redacted');
     } finally {
-      await files.close();
+      await opened.close();
     }
   }
   rmSync(dir, { recursive: true, force: true });
@@ -1149,23 +1167,24 @@ test('the MCP semantic_search_assets tool is listed and runs live', async () => 
   const noTenant = await call({ query: 'dogs' });
   assert.equal(noTenant.isError, true);
   assert.match(noTenant.content[0]?.text ?? '', /tenantId/);
-  const lite = await call({
+  const incomplete = await call({
     tenantId: 'tenant-a',
     query: 'dogs',
     env: { FILEVORA_GEMINI_API_KEY: 'k' },
   });
-  assert.match(lite.content[0]?.text ?? '', /DESCRIPTION_REQUIRES_DATABASE/);
+  assert.match(incomplete.content[0]?.text ?? '', /INVALID_CONFIG/);
 
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-search-mcp-'));
   const gemini = createMockGemini();
-  const files = openSearchFiles(dir, gemini);
+  const opened = await openSearchFiles(dir, gemini);
   const realFetch = globalThis.fetch;
   try {
-    await uploadText(files, 'dog.txt', 'A dog in the park.');
-    await uploadText(files, 'invoice.txt', 'Invoice with VAT.');
+    await uploadText(opened.files, 'dog.txt', 'A dog in the park.');
+    await uploadText(opened.files, 'invoice.txt', 'Invoice with VAT.');
     const env = {
       FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
-      FILES_STORAGE_ROOT: path.join(dir, 'objects'),
+      FILES_S3_BUCKET: 'filevora-test',
+      REDIS_URL: TEST_REDIS_URL,
       FILES_ENV: 'test',
       FILES_PROCESSING_MODE: 'sync',
     };
@@ -1187,7 +1206,7 @@ test('the MCP semantic_search_assets tool is listed and runs live', async () => 
     );
   } finally {
     globalThis.fetch = realFetch;
-    await files.close();
+    await opened.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -1207,53 +1226,62 @@ test('mock embedding vectors have the documented shape', () => {
   assert.ok(other > 0.4 && other < 0.55, String(other));
 });
 
-withFiles('chunked scanning ranks the same as one pass', async ({ files }) => {
-  for (let i = 0; i < 9; i += 1) {
-    await uploadText(files, `d${i}.txt`, `A dog number ${i} in the park.`);
-  }
-  await uploadText(files, 'x.txt', 'Invoice with VAT.');
-  const sql = await (
-    files as unknown as {
-      db(): Promise<Parameters<typeof rankEmbeddings>[0]['sql']>;
+withFiles(
+  'chunked scanning ranks the same as one pass',
+  async ({ dir, files }) => {
+    for (let i = 0; i < 9; i += 1) {
+      await uploadText(files, `d${i}.txt`, `A dog number ${i} in the park.`);
     }
-  ).db();
-  const { embedText } = await import('../dist/search/embed.js');
-  const bytes = await embedText(
-    {
-      apiKey: 'test-key',
-      embeddingModel: 'gemini-embedding-2',
-      embeddingDimensions: 768,
-      retryDelayMs: 0,
-      fetchImpl: createMockGemini().fetchImpl,
-    },
-    { text: 'dogs', task: 'RETRIEVAL_QUERY' },
-  );
-  const base = {
-    sql,
-    tenantId: principal.tenantId,
-    model: 'gemini-embedding-2',
-    dimensions: 768,
-    queryVector: toFloat32(bytes),
-    filters: parseListQuery({}, resolveConfig({}, {})),
-    minScoreMicros: 0,
-    pageSize: 4,
-  };
-  const whole = await rankEmbeddings(base);
-  const chunked = await rankEmbeddings({ ...base, chunkRows: 2 });
-  assert.deepEqual(chunked, whole);
-  assert.equal(whole.candidatesScored, 10);
-  assert.equal(whole.hits.length, 4);
-  assert.equal(whole.hasMore, true);
-});
+    await uploadText(files, 'x.txt', 'Invoice with VAT.');
+    const sql = await (
+      files as unknown as {
+        db(): Promise<Parameters<typeof rankEmbeddings>[0]['sql']>;
+      }
+    ).db();
+    const { embedText } = await import('../dist/search/embed.js');
+    const bytes = await embedText(
+      {
+        apiKey: 'test-key',
+        embeddingModel: 'gemini-embedding-2',
+        embeddingDimensions: 768,
+        retryDelayMs: 0,
+        fetchImpl: createMockGemini().fetchImpl,
+      },
+      { text: 'dogs', task: 'RETRIEVAL_QUERY' },
+    );
+    const base = {
+      sql,
+      tenantId: principal.tenantId,
+      model: 'gemini-embedding-2',
+      dimensions: 768,
+      queryVector: toFloat32(bytes),
+      filters: parseListQuery(
+        {},
+        resolveConfig(
+          {
+            metadata: { filename: path.join(dir, 'meta.sqlite') },
+            storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
+            queue: { redisUrl: TEST_REDIS_URL },
+          },
+          { FILES_ENV: 'test' },
+        ),
+      ),
+      minScoreMicros: 0,
+      pageSize: 4,
+    };
+    const whole = await rankEmbeddings(base);
+    const chunked = await rankEmbeddings({ ...base, chunkRows: 2 });
+    assert.deepEqual(chunked, whole);
+    assert.equal(whole.candidatesScored, 10);
+    assert.equal(whole.hits.length, 4);
+    assert.equal(whole.hasMore, true);
+  },
+);
 
 test('retention that removes bytes also removes the embedding', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-search-retain-'));
   const gemini = createMockGemini();
-  const files = openSearchFiles(dir, gemini);
-  const retained = createFiles({
-    env: 'test',
-    storage: { root: path.join(dir, 'objects') },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+  const stack = await startLocalStack(dir, {
     processing: { mode: 'sync', spawn: 'never' },
     retention: {
       enabled: true,
@@ -1265,11 +1293,16 @@ test('retention that removes bytes also removes the embedding', async () => {
       apiKey: 'test-key',
       fetchImpl: gemini.fetchImpl,
       retryDelayMs: 0,
+      describeAssets: true,
     },
   });
   try {
-    const old = await uploadText(files, 'old.txt', 'A dog in the park.');
-    const fresh = await uploadText(files, 'fresh.txt', 'A cat on a sofa.');
+    const old = await uploadText(stack.files, 'old.txt', 'A dog in the park.');
+    const fresh = await uploadText(
+      stack.files,
+      'fresh.txt',
+      'A cat on a sofa.',
+    );
     const db = new DatabaseSync(path.join(dir, 'meta.sqlite'));
     const past = new Date(Date.now() - 3 * 86_400_000).toISOString();
     db.prepare(
@@ -1277,7 +1310,7 @@ test('retention that removes bytes also removes the embedding', async () => {
     ).run(past, past, old.id);
     db.close();
     assert.equal(embeddingRows(dir).length, 2);
-    const report = await retained.retentionSweep(
+    const report = await stack.files.retentionSweep(
       { dryRun: false },
       { principal },
     );
@@ -1287,14 +1320,14 @@ test('retention that removes bytes also removes the embedding', async () => {
       [fresh.id],
     );
   } finally {
-    await retained.close();
-    await files.close();
+    await stack.files.close();
+    await stack.closeEmulator();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 async function uploadBinary(
-  files: ReturnType<typeof createFiles>,
+  files: Files,
   filename: string,
   mimeType: string,
   body: Uint8Array,

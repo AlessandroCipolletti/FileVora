@@ -41,7 +41,7 @@ export async function webhookProgress(
   }>(
     `SELECT upload_state, processing_state, detected_mime, declared_mime, bytes, checksum,
             metadata_json, original_name, original_object_key, visibility, url_salt,
-            ${config.metadata.mode === 'stored' ? 'description_status' : 'NULL AS description_status'}
+            description_status
      FROM files WHERE id = ?`,
     [fileId],
   );
