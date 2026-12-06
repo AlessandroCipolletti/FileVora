@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.2 - 2026-12-06
+
 ### Fixed
 
 - Remote downloads work again on current Node: the pinned DNS lookup now returns an address list when Happy Eyeballs asks for every address.
