@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.3 - 2026-12-06
+
 ### Fixed
 
 - `createFiles` JSDoc and the `FileService` class note now match the stored contract: database URL, Redis, and S3 are required. The old SQLite-and-local-object-directory example is gone.
