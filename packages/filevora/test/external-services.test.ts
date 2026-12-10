@@ -66,9 +66,7 @@ test('GitHub Actions runs each check as its own job', () => {
 test('networked S3 put and read', async (t) => {
   const env = process.env;
   if (!externalTargets(env).s3) {
-    t.skip(
-      'FILEVORA_S3_ENDPOINT is not set; MinIO was not started on this machine',
-    );
+    t.skip('FILEVORA_S3_ENDPOINT is not set');
     return;
   }
   const client = new S3Client({
@@ -111,9 +109,7 @@ test('networked S3 put and read', async (t) => {
 test('networked Postgres accepts the metadata schema', async (t) => {
   const url = process.env.FILEVORA_POSTGRES_URL;
   if (!url) {
-    t.skip(
-      'FILEVORA_POSTGRES_URL is not set; networked Postgres was not started on this machine',
-    );
+    t.skip('FILEVORA_POSTGRES_URL is not set');
     return;
   }
   const pg = await import('pg');

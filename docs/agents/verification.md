@@ -10,7 +10,7 @@ That runs `pnpm run ci` (typecheck, ESLint, Prettier, knip, and a madge circular
 
 M0 checks:
 
-- `packages/filevora/test/m0.test.ts` covers config precedence, redaction, managed-provider rejection, serverless rejection, ephemeral production storage, the browser bundle, the capability allowlist, the CLI, and the fixture import.
-- A feature in `docs/agents/capabilities.json` may be `tested` only if that test allowlists it.
+- `packages/filevora/test/foundations.test.ts` covers config precedence, redaction, managed-provider rejection, serverless rejection, the browser bundle, the capability allowlist, the CLI, and the fixture import.
+- A feature in `docs/agents/capabilities.json` may be `tested` only if that test allowlists it. Edit `docs/agents/capabilities.hand.json`, then run `pnpm manifest`.
 
 Record command output in `docs/verification.md` after a real run. Do not paste expected output before the command has run.

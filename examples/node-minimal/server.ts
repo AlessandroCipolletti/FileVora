@@ -2,7 +2,8 @@ import http from 'node:http';
 import { createFilesHandler, handleNodeRequest } from 'filevora/http';
 import { createFiles } from 'filevora/server';
 
-const filename = process.env.FILES_SQLITE_PATH ?? './.files/metadata.sqlite';
+const databaseUrl =
+  process.env.FILEVORA_DATABASE_URL ?? 'sqlite://./.files/host.sqlite';
 const files = createFiles({
   env: 'development',
   storage: {
@@ -16,7 +17,7 @@ const files = createFiles({
       forcePathStyle: true,
     },
   },
-  metadata: { filename },
+  metadata: { url: databaseUrl },
   queue: { redisUrl: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379' },
   upload: { chunkBytes: 64 * 1024 },
   ...(process.env.FILES_SIGNING_SECRET

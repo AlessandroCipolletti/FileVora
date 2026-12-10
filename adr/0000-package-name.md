@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. The name in this decision is the published npm package `filevora`. Publishing is a maintainer action (`pnpm release`). See `docs/releasing.md`.
 
 ## Problem
 
@@ -31,12 +31,12 @@ The package must not imply a hosted account. The name does not change the rule t
 
 ## Migration
 
-None. This is the first publishable name. It has not been published.
+None. The name in this decision is the name that was published.
 
 ## Tests
 
-`packages/filevora/package.json` name and the fixture import are asserted in `packages/filevora/test/m0.test.ts`.
+`packages/filevora/package.json` name and the fixture import are asserted in `packages/filevora/test/foundations.test.ts`.
 
 ## Follow-up for Alessandro
 
-A trademark search was not performed. Publish only after you confirm the name is acceptable to ship.
+A trademark search was not performed. The package is already published under this name.

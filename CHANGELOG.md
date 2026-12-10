@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Agent docs, `AGENTS.md`, and the capability notes match the published package and the stored contract: a host database, Redis, and S3. Milestone tests are named for what they cover. Networked S3, Postgres, MySQL, and Gemini tests skip with a reason when their service is not configured. The Node example sets SQLite with `metadata.url`.
+
 ## 0.5.4 - 2026-12-11
 
 ### Fixed

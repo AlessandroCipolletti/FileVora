@@ -62,8 +62,7 @@ function action(
 }
 
 /**
- * Stable error catalog. Codes in the product spec are included even when the
- * feature that raises them arrives in a later milestone. Do not rename codes.
+ * Stable error catalog. Do not rename codes.
  */
 export const ERROR_CATALOG = {
   UNAUTHORIZED: {
@@ -253,7 +252,7 @@ export const ERROR_CATALOG = {
       [
         action(
           'check_storage',
-          'Check the filesystem permissions or S3 credentials and endpoint.',
+          'Check the S3 credentials, bucket, and endpoint.',
         ),
       ],
       doctor,
@@ -492,14 +491,14 @@ export const ERROR_CATALOG = {
     category: 'config',
     retryable: false,
     message:
-      'Production configuration is missing an explicit durability acknowledgement or uses ephemeral storage.',
+      'Production SQLite metadata requires an explicit single-host acknowledgement.',
     resolution: resolution(
       'docs/errors/UNSAFE_PRODUCTION_CONFIG.md',
       'Production SQLite metadata must set FILES_SINGLE_HOST_ACK=true. Object storage is S3.',
       [
         action(
           'ack_storage',
-          'Point storage at a persistent disk or set an explicit single-host acknowledgement.',
+          'Set FILES_SINGLE_HOST_ACK=true only when one host uses that SQLite file. Object bytes stay in S3.',
         ),
       ],
       'npx filevora config validate --json',

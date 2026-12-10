@@ -315,7 +315,7 @@ test('createFiles validates config and does not create storage or spawn a worker
   }
 });
 
-test('handler and worker fail closed until their milestones', async () => {
+test('handler requires policy, the worker accepts an explicit Redis URL, and the client rejects an empty endpoint', async () => {
   const files = createFiles({
     env: 'test',
     metadata: { filename: path.join(tmpdir(), 'filevora-m0-handler.sqlite') },

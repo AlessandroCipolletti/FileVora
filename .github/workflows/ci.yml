@@ -89,7 +89,7 @@ jobs:
       - name: Install FFmpeg and Poppler
         run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils
       - run: pnpm build
-      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec test/bullmq.test.ts test/m3.test.ts test/m5.test.ts
+      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec test/bullmq.test.ts test/worker-queue.test.ts test/video-audio.test.ts
 
   test-s3:
     name: test-s3
@@ -165,7 +165,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: pnpm build
-      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec --test-timeout=120000 --test-force-exit test/stored-sql.test.ts test/m7.test.ts
+      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec --test-timeout=120000 --test-force-exit test/stored-sql.test.ts test/postgres-metadata.test.ts
 
   test-mysql:
     name: test-mysql

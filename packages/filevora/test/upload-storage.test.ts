@@ -318,7 +318,12 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
   }
 });
 
-test('node example uploads an image and reloads the same database', async () => {
+test('node example uploads an image and reloads the same database', async (t) => {
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl) {
+    t.skip('REDIS_URL is not set');
+    return;
+  }
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m1-example-'));
   const emulator = await startS3Emulator({
     bucket: 'filevora-test',
@@ -336,9 +341,8 @@ test('node example uploads an image and reloads the same database', async () => 
             env: {
               PATH: process.env.PATH ?? '',
               HOME: process.env.HOME ?? '',
-              FILES_STORAGE_ROOT: path.join(dir, 'objects'),
-              FILES_SQLITE_PATH: path.join(dir, 'meta.sqlite'),
-              REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+              FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
+              REDIS_URL: redisUrl,
               FILES_S3_ENDPOINT: emulator.url,
               FILES_S3_BUCKET: 'filevora-test',
               FILES_S3_REGION: 'us-east-1',

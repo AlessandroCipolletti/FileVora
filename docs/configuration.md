@@ -14,7 +14,7 @@ Production rules that are already enforced:
 
 `FILES_CLOUD_API_KEY`, `FILES_CLOUD_ENDPOINT`, and `FILES_CLOUD_PROJECT_ID` are reserved. They do not enable a service.
 
-`.env.example` lists the embedded defaults, the commented S3, Postgres, and cloud blocks, and `FILES_SINGLE_HOST_ACK`. Upload size and session lifetime are `FILES_UPLOAD_CHUNK_BYTES` (default 8388608) and `FILES_UPLOAD_SESSION_TTL_SECONDS` (default 86400).
+`.env.example` lists the required S3, database, and Redis variables, `FILES_SINGLE_HOST_ACK`, and the optional Gemini block. `FILES_PROVIDER=embedded` means this process may spawn the worker. It is not a queue without Redis. Upload size and session lifetime are `FILES_UPLOAD_CHUNK_BYTES` (default 8388608) and `FILES_UPLOAD_SESSION_TTL_SECONDS` (default 86400).
 
 `FILEVORA_RESUME_STRATEGY`, `FILEVORA_RESUME_PERSIST_BLOB`, `FILEVORA_RESUME_MAX_PERSISTED_BYTES`, `FILEVORA_PROGRESS_CHANNEL`, and `FILEVORA_PROGRESS_POLL_MS` are for the host process. Pass them through `uploadClientOptionsFromEnv`. The browser bundle does not read `process.env`.
 

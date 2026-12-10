@@ -455,7 +455,7 @@ export class FileService {
   /**
    * Queue a job and, in embedded worker mode, start the child if one is not
    * already alive. `delayMs` is a test-only hold so crash recovery can be
-   * observed. Image and video processors are not registered yet.
+   * observed. Image, video, audio, and PDF processors run in that worker.
    */
   async process(
     fileId: string,

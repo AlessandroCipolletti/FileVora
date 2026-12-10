@@ -178,7 +178,7 @@ export async function runDoctor(
           code: 'DOCTOR_DATABASE_UNREACHABLE',
           explanation:
             'Stored SQLite did not accept a connection or migration.',
-          fix: 'Check FILES_SQLITE_PATH and run npx filevora migrate.',
+          fix: 'Check FILEVORA_DATABASE_URL and run npx filevora migrate.',
         }),
       );
     }

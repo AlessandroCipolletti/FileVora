@@ -47,8 +47,8 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 
 ## Layout
 
-- `packages/filevora` is the only published package. Public imports are `filevora/server`, `filevora/client`, `filevora/http`, `filevora/worker`, `filevora/types`, `filevora/testing`, and `filevora/manifest`.
-- `src/client` must not import Node built-ins, `sharp`, or cloud SDKs. `packages/filevora/test/m0.test.ts` bundles the source and the Vite output with esbuild to enforce that.
+- `packages/filevora` is the only published package. Public imports are `filevora/server`, `filevora/client`, `filevora/http`, `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/react`, `filevora/worker`, `filevora/types`, `filevora/testing`, and `filevora/manifest`.
+- `src/client` must not import Node built-ins, `sharp`, or cloud SDKs. `packages/filevora/test/foundations.test.ts` bundles the source and the Vite output with esbuild to enforce that.
 - Do not point `new URL('./file.js', import.meta.url)` at a local module. Vite rewrites that into an inlined asset. The worker child path is `path.join(dirname, 'child.js')` so `dist/worker/child.js` stays a real file.
 - Processing progress is SSE consumed with `fetch`, so the host `Authorization` header is preserved. Polling is the fallback. Do not store signed URLs in the resume store. `history()` refetches them. See `adr/0017-processing-progress-channel.md` and `adr/0018-upload-history-storage.md`.
 - Encoding jobs go to BullMQ on `REDIS_URL`. Do not put the asset registry in Redis. The same Redis may cache delivery URL maps under `filevora:delivery:`. Metadata always uses the host database. `FILEVORA_DATABASE_URL` is required. The URL scheme picks PostgreSQL, MySQL/MariaDB, or SQLite. `filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Object keys are `{tenantHash}/{assetId}_{version}.{ext}`. Object bytes are S3 or MinIO.
@@ -58,17 +58,19 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 
 ## Rules that tests enforce
 
-- Do not mark a feature `tested` in `docs/agents/capabilities.json` unless `packages/filevora/test/m0.test.ts` (or a later test file) allowlists it. Keep `packages/filevora/capabilities.json` identical; the build copies the docs file... currently both files are checked for equality. Update both.
+- Do not mark a feature `tested` in `docs/agents/capabilities.json` unless `packages/filevora/test/foundations.test.ts` allowlists it. Edit `docs/agents/capabilities.hand.json`, then run `pnpm manifest`. That writes `docs/agents/capabilities.json` and `packages/filevora/capabilities.json`. `pnpm manifest:check` fails when either copy differs from the generator. Do not edit the generated files by hand.
 - Do not claim upload, FFmpeg, S3, or Postgres behavior in the README until a test demonstrates it.
 - Never log signing secrets, S3 secrets, database URLs, or cloud keys. Use `redactConfig` / `redactValue`.
 - Do not trust `ownerId` or `tenantId` from a browser body. The HTTP adapter must take them from the host `authenticate` callback.
 - Do not accept arbitrary shell or FFmpeg argument strings from requests.
 - Do not download FFmpeg or other binaries on install.
 
-## Milestones
+## Current state
 
-Implement in order: M0 foundations, M1 local storage, M2 resumable client, M3 queue and worker, M4 images, M5 video and audio, M6 S3, M7 Postgres, M8 PDF and tabular, M9 retention, M10 diagnostics, M11 hardening. Each milestone gets one commit after its checks pass.
+Filevora requires a host database (`FILEVORA_DATABASE_URL`), BullMQ on `REDIS_URL`, and S3 or MinIO. `filesystemStorage` is unsupported. See `adr/0023-stored-s3-redis.md`.
 
-## Current milestone
+The package is published on npm as `filevora`. Publishing is a maintainer action, `pnpm release` (see `docs/releasing.md`). That command needs Docker for the full tests. Agents must never run it, and never read or write `.env.release.local`.
 
-M0–M11 are in the tree. Follow-up work added GitHub Actions, gated networked S3 and Postgres tests, PDF page previews, and a conditional FFmpeg WebP poster. The package has not been published. Alessandro still needs to confirm the npm name `filevora` before any publish. Publishing is one maintainer command, `pnpm release` (see `docs/releasing.md`), which needs Docker running for the full tests. Agents must never run it, and never read or write `.env.release.local`.
+## Milestone history
+
+M0 through M11 are in the tree. M1 local storage is superseded by `adr/0023-stored-s3-redis.md`. The other milestones were foundations, resumable client, queue and worker, images, video and audio, S3, Postgres, PDF and tabular, retention, diagnostics, and hardening. Later work added GitHub Actions, gated networked S3, Postgres, and MySQL tests, PDF page previews, and a conditional FFmpeg WebP poster. The record of those releases is `CHANGELOG.md`.

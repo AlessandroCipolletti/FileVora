@@ -204,12 +204,12 @@ test('verifyPackFiles requires the shipped files and rejects tests and sources',
   const bad = verifyPackFiles([
     ...good,
     'src/server/index.ts',
-    'test/m0.test.ts',
+    'test/foundations.test.ts',
     'dist/server/x.test.js',
     'dist/server/y.ts',
   ]);
   assert.ok(bad.some((p) => p.includes('src/server/index.ts')));
-  assert.ok(bad.some((p) => p.includes('test/m0.test.ts')));
+  assert.ok(bad.some((p) => p.includes('test/foundations.test.ts')));
   assert.ok(bad.some((p) => p.includes('dist/server/x.test.js')));
   assert.ok(bad.some((p) => p.includes('dist/server/y.ts')));
 });
