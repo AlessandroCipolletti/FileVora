@@ -13,7 +13,7 @@ import {
   signTestDeliveryUrl,
 } from 'filevora/testing';
 
-const harness = createTestFiles();
+const harness = await createTestFiles();
 try {
   const image = await uploadBytes(harness, samplePng(), 'dot.png', 'image/png');
   await assertProgress(harness, image.id, {
@@ -26,7 +26,7 @@ try {
 }
 ```
 
-`createTestFiles()` is async. It opens a temporary SQLite file, an in-process S3 emulator, and Redis (`REDIS_URL`, or `redis://127.0.0.1:6379`). `processing.mode` is `sync` because `env` is `test`: the image, video, or transform job finishes inside `completeUpload` or `transform` before that call returns. The job id is `inline_${assetId}`. Call `close()` when the test ends.
+`createTestFiles()` is async. It opens a temporary SQLite file and an in-process S3 emulator, and sets `processing.mode` to `sync` (`env: "test"`). Upload and transform jobs finish in-process before `completeUpload` or `transform` returns, so no Docker, MinIO, or running Redis server is required for local evaluation or unit tests. The job id is `inline_${assetId}`. Call `close()` when the test ends. **For local evaluation and tests only — never for production.**
 
 `processing.mode: "inline"` is a different setting. It still queues on BullMQ and only stops the SDK from spawning a worker. Use `sync` when a test must not start Redis. `sync` is rejected unless `env` is `test`.
 
@@ -42,6 +42,8 @@ try {
 
 `uploadBytes` performs one chunked upload as `harness.principal` (`user-test` / `tenant-test`).
 
-Pass `createTestFiles({ storage: { root } })` to keep the directory. The helper deletes the directory it created.
+Pass `createTestFiles({ metadata: { filename: './local.sqlite' } })` to keep the SQLite file after `close()`. Otherwise the helper deletes the temporary directory it created.
+
+For a copy-pasteable 60-second evaluation snippet, see [Quickstart](../quickstart.md#try-it-in-60-seconds-no-docker).
 
 Do not start `redis-memory-server` or a worker in these tests. A test that must exercise BullMQ should keep using `runWorker` and `REDIS_URL`, not this export.

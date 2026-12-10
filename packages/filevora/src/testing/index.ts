@@ -25,8 +25,9 @@ export interface TestFiles {
 
 /**
  * SQLite metadata, an in-process S3 emulator, and synchronous processing.
- * Requires REDIS_URL because configuration refuses to start without Redis.
- * `processing.mode` is `sync`: upload and transform finish the job before they return.
+ * Works with no Docker, MinIO, or running Redis server (`processing.mode` is `sync`
+ * under `env: "test"`, so upload and transform finish in-process before returning).
+ * For local evaluation and automated tests only — never for production.
  */
 export async function createTestFiles(
   overrides: FilesOptions = {},

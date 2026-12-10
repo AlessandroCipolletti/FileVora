@@ -72,6 +72,37 @@ Full compatibility matrix: [docs/compatibility.md](docs/compatibility.md). Confi
 
 ## Quick start
 
+### Try it in 60 seconds (no Docker)
+
+For local evaluation and automated tests, `filevora/testing` runs with a temporary SQLite database, an in-process S3 emulator, and synchronous processing — no Docker, Redis, or external S3 bucket required:
+
+```ts
+import { createTestFiles, samplePng, uploadBytes } from 'filevora/testing';
+
+const harness = await createTestFiles();
+try {
+  const image = await uploadBytes(harness, samplePng(), 'dot.png', 'image/png');
+  const delivery = await harness.files.getDeliveryUrls(
+    image.id,
+    { baseUrl: 'http://localhost:3000/api/files' },
+    { principal: harness.principal },
+  );
+  console.log({
+    id: image.id,
+    state: image.processingState,
+    urls: Object.fromEntries(
+      Object.entries(delivery.versions).map(([name, v]) => [name, v.url]),
+    ),
+  });
+} finally {
+  await harness.close();
+}
+```
+
+**Local evaluation and tests only — never use `filevora/testing` or `processing.mode: "sync"` in production.** Production requires a host database, Redis (`REDIS_URL`), S3 or MinIO, and a separate `filevora worker` process (`doctor` reports `ok: false` without Redis). See [docs/agents/testing.md](docs/agents/testing.md).
+
+### Production setup
+
 **1. Create the server.** Database, Redis, and S3 are required. MinIO is the local S3.
 
 ```ts

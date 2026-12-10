@@ -2,6 +2,35 @@
 
 This guide wires Filevora into a Node application with PostgreSQL (or MySQL/SQLite), Redis, and S3 or MinIO. For existing applications with authentication and tenants, read [docs/agents/host-integration.md](agents/host-integration.md) and [skills/filevora/SKILL.md](../skills/filevora/SKILL.md).
 
+## Try it in 60 seconds (no Docker)
+
+To evaluate uploads, image presets, and signed delivery URLs without starting Docker, Redis, or MinIO, use `filevora/testing` (temporary SQLite, in-process S3 emulator, synchronous `env: "test"` processing):
+
+```ts
+import { createTestFiles, samplePng, uploadBytes } from 'filevora/testing';
+
+const harness = await createTestFiles();
+try {
+  const image = await uploadBytes(harness, samplePng(), 'dot.png', 'image/png');
+  const delivery = await harness.files.getDeliveryUrls(
+    image.id,
+    { baseUrl: 'http://localhost:3000/api/files' },
+    { principal: harness.principal },
+  );
+  console.log({
+    id: image.id,
+    state: image.processingState,
+    urls: Object.fromEntries(
+      Object.entries(delivery.versions).map(([name, v]) => [name, v.url]),
+    ),
+  });
+} finally {
+  await harness.close();
+}
+```
+
+**This path is for local evaluation and automated tests only, never for production.** `processing.mode: "sync"` is rejected unless `env` is `"test"`, and `filevora doctor --json` reports `ok: false` without a reachable Redis server.
+
 ## 1. Install
 
 ```bash
