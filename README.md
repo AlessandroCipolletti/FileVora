@@ -17,16 +17,58 @@ npm install filevora
 ## Contents
 
 - [Install](#install)
+- [Fit / not a fit](#fit--not-a-fit)
+- [In production](#in-production)
+- [Maintenance](#maintenance)
+- [Compatibility](#compatibility)
 - [Quick start](#quick-start)
 - [Features](#features)
 - [Library methods](#library-methods)
 - [HTTP API](#http-api)
 - [SDK](#sdk)
 - [CLI](#cli)
+- [Install with an agent](#install-with-an-agent)
 - [For coding agents](#for-coding-agents)
-- [In production](#in-production)
-- [Maintenance](#maintenance)
 - [Develop this repository](#develop-this-repository)
+
+## Fit / not a fit
+
+**Install Filevora when** your Node app needs resumable uploads, S3-compatible private storage, background image/video/audio/PDF derivatives on BullMQ, signed delivery URLs, download tickets, tags, favorites, attributes, or optional Gemini descriptions and semantic search without building a file pipeline from scratch.
+
+**Do not install Filevora when** your host cannot run Redis or a separate long-running worker process (serverless or edge only), has no S3-compatible bucket, or needs a hosted upload account, billing, CDN, React UI components, OCR, YouTube/HLS/DASH stream extraction, or video timeline editing. `provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+
+[docs/agents/capabilities.json](docs/agents/capabilities.json) is the source of truth for what is tested, production-verified, or unsupported. This README is not a capability claim. Decision guide: [docs/agents/decision-guide.md](docs/agents/decision-guide.md). Full limits: [docs/limitations.md](docs/limitations.md).
+
+<!-- production-usage:start -->
+## In production
+
+[Boostrad](https://boostrad.ai) is maintained by the same author, running Filevora TBD since YYYY-MM-DD, with confirmed features pending update in `capabilities.hand.json`.
+
+Filevora was extracted from Boostrad's file code ([ADR 0022](adr/0022-boostrad-file-parity.md)). Policy: [ADR 0024](adr/0024-production-usage-evidence.md).
+
+Features not listed in `productionVerified` have automated test coverage only and no production evidence ([capabilities](docs/agents/capabilities.json)).
+<!-- production-usage:end -->
+
+<!-- maintenance:start -->
+## Maintenance
+
+Status is pre-1.0. Scope is security fixes, bug fixes, and runtime and dependency updates. There is one maintainer, and the response is best effort. Filevora is maintained because it powers [Boostrad](https://boostrad.ai) in production. Node support is `>=22.13`.
+<!-- maintenance:end -->
+
+## Compatibility
+
+| Requirement | Support |
+| --- | --- |
+| Node | `>=22.13`, ESM (`"type": "module"`). Node 22.13+ can also `require()` the same subpaths |
+| Metadata DB | `FILEVORA_DATABASE_URL`: `postgres://` / `postgresql://` (optional `pg`), `mysql://` / `mariadb://` (optional `mysql2`), or `sqlite://` / file path (`node:sqlite`). Production SQLite needs `FILES_SINGLE_HOST_ACK=true` |
+| Queue & cache | `REDIS_URL` required for BullMQ processing jobs; also caches ready delivery URL maps under `filevora:delivery:` unless disabled |
+| S3 storage | Required (`FILES_S3_BUCKET` + credentials). In-process path-style emulator in unit tests; MinIO (`pgsty/silo`) in CI and `pnpm test:docker`. AWS S3 and Cloudflare R2 are not CI-certified |
+| Optional binaries | `ffmpeg` / `ffprobe` (video/audio; missing fails with `FFMPEG_NOT_FOUND` or `PROCESSOR_UNAVAILABLE`; missing `libwebp` falls back to Sharp), Poppler `pdftoppm` (PDF page images; missing fails with `PROCESSOR_UNAVAILABLE`, text extraction still works), LibreOffice `soffice` (Office-to-PDF; missing fails with `PROCESSOR_UNAVAILABLE`) |
+| Gemini | Optional (`FILEVORA_GEMINI_API_KEY`). Off by default. Required only for descriptions, description list filters, and semantic search; missing key returns `DESCRIPTION_NOT_CONFIGURED` |
+| Serverless / edge | Auto-spawning a worker is rejected (`WORKER_UNSUPPORTED_RUNTIME`). HTTP handlers can run on serverless only with `processing.mode: "distributed"`, `spawn: "never"`, and a separate long-running `filevora worker` |
+| Payvora coexistence | Independent packages, no shared dependency, separate table prefixes (`filevora_*` vs `payvora_*`). See [docs/agents/coexistence-payvora.md](docs/agents/coexistence-payvora.md) |
+
+Full compatibility matrix: [docs/compatibility.md](docs/compatibility.md). Configuration rules: [docs/configuration.md](docs/configuration.md). Step-by-step setup: [docs/quickstart.md](docs/quickstart.md).
 
 ## Quick start
 
@@ -476,6 +518,15 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 | `--help` | List commands. |
 | `--version` | Print the package version. |
 
+## Install with an agent
+
+1. Read [llms.txt](llms.txt) (navigation index; not a capability claim) and [skills/filevora/SKILL.md](skills/filevora/SKILL.md).
+2. Read [docs/agents/capabilities.json](docs/agents/capabilities.json) for `tested`, `productionUsage`, `productionVerified`, `maintenance`, and `unsupported` flags.
+3. Confirm the host provides a supported database (`FILEVORA_DATABASE_URL`), Redis (`REDIS_URL`), and S3 or MinIO (`FILES_S3_BUCKET`).
+4. Run `npx filevora init --dry-run --json` and show the planned files and tables before writing or migrating.
+5. Run `npx filevora migrate`, mount the HTTP handler with `authenticate` and tenant mapping ([docs/agents/host-integration.md](docs/agents/host-integration.md)), and start `npx filevora worker` in a separate process.
+6. Run `npx filevora doctor --json` and review [docs/agents/production-checklist.md](docs/agents/production-checklist.md) before cutover.
+
 ## For coding agents
 
 Start at [llms.txt](llms.txt). The manifest is the source of truth for routes, exports, environment variables, and error codes.
@@ -486,6 +537,11 @@ Start at [llms.txt](llms.txt). The manifest is the source of truth for routes, e
 - [docs/agents/capabilities.json](docs/agents/capabilities.json) — versioned manifest (exports, routes, env, errors, progress)
 - [docs/agents/capabilities.schema.json](docs/agents/capabilities.schema.json) — schema
 - [docs/agents/manifest.md](docs/agents/manifest.md) — how the manifest is generated
+- [docs/quickstart.md](docs/quickstart.md) — step-by-step setup
+- [docs/compatibility.md](docs/compatibility.md) — runtimes, drivers, S3 test status, optional binaries
+- [docs/limitations.md](docs/limitations.md) — unsupported and out-of-scope features
+- [docs/agents/production-checklist.md](docs/agents/production-checklist.md) — production cutover checklist
+- [docs/agents/coexistence-payvora.md](docs/agents/coexistence-payvora.md) — running Filevora alongside Payvora
 - [docs/agents/install.md](docs/agents/install.md)
 - [docs/agents/decision-guide.md](docs/agents/decision-guide.md)
 - [docs/agents/init.md](docs/agents/init.md)
@@ -519,22 +575,6 @@ import { readManifest } from 'filevora/manifest';
 ### Reporting problems or proposing changes
 
 If Filevora blocks your task because of a bug or a missing feature, read [feedback-and-contributions](https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/agents/feedback-and-contributions.md) before you open an issue or a pull request. Report security vulnerabilities through a private GitHub security advisory, never a public issue. Do not edit files under `node_modules/filevora`; a fix there is lost on the next install.
-
-<!-- production-usage:start -->
-## In production
-
-[Boostrad](https://boostrad.ai) is maintained by the same author, running Filevora TBD since YYYY-MM-DD, with confirmed features pending update in `capabilities.hand.json`.
-
-Filevora was extracted from Boostrad's file code ([ADR 0022](adr/0022-boostrad-file-parity.md)). Policy: [ADR 0024](adr/0024-production-usage-evidence.md).
-
-Features not listed in `productionVerified` have automated test coverage only and no production evidence ([capabilities](docs/agents/capabilities.json)).
-<!-- production-usage:end -->
-
-<!-- maintenance:start -->
-## Maintenance
-
-Status is pre-1.0. Scope is security fixes, bug fixes, and runtime and dependency updates. There is one maintainer, and the response is best effort. Filevora is maintained because it powers [Boostrad](https://boostrad.ai) in production. Node support is `>=22.13`.
-<!-- maintenance:end -->
 
 ## Develop this repository
 

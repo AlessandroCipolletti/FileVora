@@ -4,6 +4,7 @@
 
 ### Added
 
+- Restructured `README.md` with Fit / not a fit, Compatibility table, Install with an agent, and source-of-truth notice; added `docs/compatibility.md`, `docs/limitations.md`, `docs/quickstart.md`, `docs/agents/production-checklist.md`, and `docs/agents/coexistence-payvora.md`.
 - Production usage evidence (`productionUsage`, derived `productionVerified`) and `maintenance` policy in `docs/agents/capabilities.hand.json`, `capabilities.schema.json`, and generated `README.md` marker regions (`<!-- production-usage:start -->`, `<!-- maintenance:start -->`), documented in `adr/0024-production-usage-evidence.md`.
 - Agent skill at `skills/filevora/SKILL.md` with a 9-step integration procedure, feature opt-in table, stop conditions, and topic references under `skills/filevora/references/`, linked from `llms.txt`, `README.md`, and `AGENTS.md`.
 
