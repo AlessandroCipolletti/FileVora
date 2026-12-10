@@ -9,6 +9,28 @@ import { HTTP_ROUTES } from '../http/route-table.js';
 import { PROGRESS_EVENT_FIELDS } from '../progress/event.js';
 import { FILEVORA_VERSION } from '../version.js';
 
+export interface ProductionUsageEntry {
+  project: string;
+  url: string;
+  relationship: 'maintainer' | 'third_party';
+  since: string;
+  filevoraVersion: string;
+  features: string[];
+  verification: {
+    method: 'manual' | 'endpoint';
+    url?: string;
+    lastVerified: string | null;
+  };
+}
+
+export interface MaintenancePolicy {
+  status: 'pre-1.0' | 'active' | 'maintenance';
+  scope: string[];
+  maintainers: number;
+  response: string;
+  supportedNode: string;
+}
+
 export interface ManifestHand {
   name: string;
   package: string;
@@ -19,6 +41,8 @@ export interface ManifestHand {
   hostedControlPlane: string;
   runtimes: Record<string, unknown>;
   features: Record<string, string>;
+  productionUsage: ProductionUsageEntry[];
+  maintenance: MaintenancePolicy;
   notes: string[];
 }
 
@@ -231,6 +255,40 @@ function modeFor(_key: string): 'stored' {
   return 'stored';
 }
 
+function deriveProductionVerified(
+  usage: ProductionUsageEntry[],
+  features: Record<string, string>,
+): Record<string, { since: string; projects: string[] }> {
+  const verified: Record<string, { since: string; projects: string[] }> = {};
+  for (const entry of usage) {
+    const projectId = entry.project
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    for (const feature of entry.features) {
+      if (!(feature in features)) {
+        throw new Error(
+          `productionUsage entry ${entry.project} references unknown feature ${feature}.`,
+        );
+      }
+      const existing = verified[feature];
+      if (!existing) {
+        verified[feature] = { since: entry.since, projects: [projectId] };
+      } else {
+        if (entry.since < existing.since) existing.since = entry.since;
+        if (!existing.projects.includes(projectId)) {
+          existing.projects.push(projectId);
+          existing.projects.sort();
+        }
+      }
+    }
+  }
+  return Object.fromEntries(
+    Object.entries(verified).sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+
 export function buildManifest(hand: ManifestHand): Record<string, unknown> {
   const envShape = envSchema.shape as Record<string, ZodTypeAny>;
   const envKeys = Object.keys(envShape).sort();
@@ -275,6 +333,12 @@ export function buildManifest(hand: ManifestHand): Record<string, unknown> {
     cli: [...CLI_COMMANDS],
     runtimes: hand.runtimes,
     features: hand.features,
+    productionUsage: hand.productionUsage,
+    productionVerified: deriveProductionVerified(
+      hand.productionUsage,
+      hand.features,
+    ),
+    maintenance: hand.maintenance,
     notes: hand.notes,
     catalog: {
       schema: 'filevora.manifest/2',

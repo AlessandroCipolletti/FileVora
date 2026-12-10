@@ -68,6 +68,27 @@
     "downloadTickets": "tested",
     "ocr": "unsupported"
   },
+  "productionUsage": [
+    {
+      "project": "Boostrad",
+      "url": "https://boostrad.ai",
+      "relationship": "maintainer",
+      "since": "YYYY-MM-DD",
+      "filevoraVersion": "TBD",
+      "features": [],
+      "verification": {
+        "method": "manual",
+        "lastVerified": null
+      }
+    }
+  ],
+  "maintenance": {
+    "status": "pre-1.0",
+    "scope": ["security fixes", "bug fixes", "runtime and dependency updates"],
+    "maintainers": 1,
+    "response": "best effort",
+    "supportedNode": ">=22.13"
+  },
   "notes": [
     "A Filevora account is not required and this package cannot create one.",
     "Status tested is used only for behavior covered by an automated test in this repository.",

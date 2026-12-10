@@ -24,6 +24,8 @@ npm install filevora
 - [SDK](#sdk)
 - [CLI](#cli)
 - [For coding agents](#for-coding-agents)
+- [In production](#in-production)
+- [Maintenance](#maintenance)
 - [Develop this repository](#develop-this-repository)
 
 ## Quick start
@@ -517,6 +519,22 @@ import { readManifest } from 'filevora/manifest';
 ### Reporting problems or proposing changes
 
 If Filevora blocks your task because of a bug or a missing feature, read [feedback-and-contributions](https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/agents/feedback-and-contributions.md) before you open an issue or a pull request. Report security vulnerabilities through a private GitHub security advisory, never a public issue. Do not edit files under `node_modules/filevora`; a fix there is lost on the next install.
+
+<!-- production-usage:start -->
+## In production
+
+[Boostrad](https://boostrad.ai) is maintained by the same author, running Filevora TBD since YYYY-MM-DD, with confirmed features pending update in `capabilities.hand.json`.
+
+Filevora was extracted from Boostrad's file code ([ADR 0022](adr/0022-boostrad-file-parity.md)). Policy: [ADR 0024](adr/0024-production-usage-evidence.md).
+
+Features not listed in `productionVerified` have automated test coverage only and no production evidence ([capabilities](docs/agents/capabilities.json)).
+<!-- production-usage:end -->
+
+<!-- maintenance:start -->
+## Maintenance
+
+Status is pre-1.0. Scope is security fixes, bug fixes, and runtime and dependency updates. There is one maintainer, and the response is best effort. Filevora is maintained because it powers [Boostrad](https://boostrad.ai) in production. Node support is `>=22.13`.
+<!-- maintenance:end -->
 
 ## Develop this repository
 

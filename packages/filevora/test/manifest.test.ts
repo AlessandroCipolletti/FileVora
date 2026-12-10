@@ -62,6 +62,70 @@ test('the committed manifest matches the generator', () => {
     'stored',
   );
   assert.equal(catalog.progress.fileId, 'string');
+  assert.ok(Array.isArray(manifest.productionUsage));
+  assert.equal(typeof manifest.productionVerified, 'object');
+  assert.equal((manifest.maintenance as { status: string }).status, 'pre-1.0');
+});
+
+test('buildManifest derives productionVerified and rejects unknown feature keys', () => {
+  const hand = JSON.parse(
+    readFileSync(
+      path.join(repoRoot, 'docs/agents/capabilities.hand.json'),
+      'utf8',
+    ),
+  );
+  const derived = buildManifest({
+    ...hand,
+    productionUsage: [
+      {
+        project: 'Beta App',
+        url: 'https://beta.example',
+        relationship: 'third_party',
+        since: '2026-12-05',
+        filevoraVersion: '0.5.4',
+        features: ['s3Storage'],
+        verification: { method: 'manual', lastVerified: null },
+      },
+      {
+        project: 'Alpha App',
+        url: 'https://alpha.example',
+        relationship: 'maintainer',
+        since: '2026-12-01',
+        filevoraVersion: '0.5.4',
+        features: ['s3Storage', 'resumableUpload'],
+        verification: { method: 'manual', lastVerified: null },
+      },
+    ],
+  }).productionVerified as Record<
+    string,
+    { since: string; projects: string[] }
+  >;
+  assert.deepEqual(derived.s3Storage, {
+    since: '2026-12-01',
+    projects: ['alpha-app', 'beta-app'],
+  });
+  assert.deepEqual(derived.resumableUpload, {
+    since: '2026-12-01',
+    projects: ['alpha-app'],
+  });
+  assert.throws(
+    () =>
+      buildManifest({
+        ...hand,
+        productionUsage: [
+          {
+            project: 'Bad App',
+            url: 'https://bad.example',
+            relationship: 'third_party',
+            since: '2026-12-01',
+            filevoraVersion: '0.5.4',
+            features: ['nonExistentFeature'],
+            verification: { method: 'manual', lastVerified: null },
+          },
+        ],
+      }),
+    /unknown feature nonExistentFeature/,
+  );
 });
 
 test('filevora manifest --json prints the catalog', async () => {
