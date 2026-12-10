@@ -1,6 +1,6 @@
 {
   "name": "filevora",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Headless TypeScript SDK for resumable uploads, storage, processing, and delivery. Runs locally or on your infrastructure with no Filevora account.",
   "type": "module",
   "license": "MIT",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.4 - 2026-12-11
+
 ### Fixed
 
 - The Node example test starts an in-process S3 emulator instead of reading `FILEVORA_S3_ENDPOINT`, so it passes when that variable is unset.
