@@ -26,51 +26,34 @@ if (version.status !== 0 || !/\d+\.\d+\.\d+/.test(version.stdout)) {
 if (version.stderr.includes('ExperimentalWarning')) {
   fail(version.stderr);
 }
-const workerEnv = { ...process.env };
-delete workerEnv.REDIS_URL;
-delete workerEnv.FILES_REDIS_URL;
-delete workerEnv.FILEVORA_CONFIG_PATH;
-const worker = spawnSync(bin, ['worker'], { encoding: 'utf8', env: workerEnv });
-if (
-  worker.status === 0 ||
-  !`${worker.stdout}${worker.stderr}`.includes('REDIS_URL')
-) {
-  fail(
-    `filevora worker should fail without Redis\n${worker.stdout}${worker.stderr}`,
-  );
-}
 
 const root = mkdtempSync(path.join(tmpdir(), 'filevora-pack-'));
 try {
-  const lite = createFiles({
-    env: 'test',
-    storage: { root: path.join(root, 'lite') },
-    processing: { mode: 'sync', spawn: 'never' },
-    signingSecrets: [secret],
-    upload: { chunkBytes: 64 * 1024 },
+  const workerEnv = {
+    ...process.env,
+    FILEVORA_DATABASE_URL: `sqlite://${path.join(root, 'worker.sqlite')}`,
+    FILES_S3_ENDPOINT:
+      process.env.FILEVORA_S3_ENDPOINT || 'http://127.0.0.1:9000',
+    FILES_S3_BUCKET: process.env.FILEVORA_S3_BUCKET || 'filevora-pack',
+    FILES_S3_REGION: process.env.FILEVORA_S3_REGION || 'us-east-1',
+    FILES_S3_ACCESS_KEY_ID: process.env.FILEVORA_S3_ACCESS_KEY_ID || 'local',
+    FILES_S3_SECRET_ACCESS_KEY:
+      process.env.FILEVORA_S3_SECRET_ACCESS_KEY || 'localpassword',
+  };
+  delete workerEnv.REDIS_URL;
+  delete workerEnv.FILES_REDIS_URL;
+  delete workerEnv.FILEVORA_CONFIG_PATH;
+  const worker = spawnSync(bin, ['worker'], {
+    encoding: 'utf8',
+    env: workerEnv,
   });
-  try {
-    const uploaded = await upload(lite);
-    if (uploaded.uploadState !== 'verified')
-      fail('lite filesystem upload did not verify');
-  } finally {
-    await lite.close();
-  }
-
-  const stored = createFiles({
-    env: 'test',
-    storage: { root: path.join(root, 'stored') },
-    metadata: { filename: path.join(root, 'meta.sqlite') },
-    processing: { mode: 'sync', spawn: 'never' },
-    signingSecrets: [secret],
-    upload: { chunkBytes: 64 * 1024 },
-  });
-  try {
-    const uploaded = await upload(stored);
-    if (uploaded.uploadState !== 'verified')
-      fail('stored sqlite upload did not verify');
-  } finally {
-    await stored.close();
+  if (
+    worker.status === 0 ||
+    !`${worker.stdout}${worker.stderr}`.includes('REDIS_URL')
+  ) {
+    fail(
+      `filevora worker should fail without Redis\n${worker.stdout}${worker.stderr}`,
+    );
   }
 
   if (process.env.FILEVORA_S3_ENDPOINT) {
@@ -106,11 +89,17 @@ try {
           forcePathStyle: true,
         },
       },
+      metadata: { filename: path.join(root, 's3-meta.sqlite') },
+      queue: { redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379' },
       processing: { mode: 'sync', spawn: 'never' },
       signingSecrets: [secret],
       upload: { chunkBytes: 64 * 1024 },
     });
     try {
+      const uploadedDirect = await upload(remote);
+      if (uploadedDirect.uploadState !== 'verified')
+        fail('S3 buffered upload did not verify');
+
       const session = await remote.createUploadSession(
         { filename: 'dot.png', mimeType: 'image/png', bytes: png.length },
         { principal },
@@ -128,7 +117,7 @@ try {
         { principal },
       );
       if (uploaded.uploadState !== 'verified')
-        fail('lite S3 upload did not verify');
+        fail('S3 presigned upload did not verify');
     } finally {
       await remote.close();
     }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- The Node example test starts an in-process S3 emulator instead of reading `FILEVORA_S3_ENDPOINT`, so it passes when that variable is unset.
+- The packed-tarball smoke test checks `filevora worker` against the current stored config (`FILEVORA_DATABASE_URL` plus `REDIS_URL`) and no longer uses the removed filesystem-only mode.
+
 ## 0.5.3 - 2026-12-06
 
 ### Fixed

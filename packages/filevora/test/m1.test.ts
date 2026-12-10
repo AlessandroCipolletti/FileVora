@@ -320,6 +320,10 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
 
 test('node example uploads an image and reloads the same database', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m1-example-'));
+  const emulator = await startS3Emulator({
+    bucket: 'filevora-test',
+    secret: 'test-secret-value',
+  });
   const procs: Array<ReturnType<typeof spawn>> = [];
   const start = (extraEnv: Record<string, string> = {}) =>
     new Promise<{ proc: ReturnType<typeof spawn>; port: number }>(
@@ -335,13 +339,11 @@ test('node example uploads an image and reloads the same database', async () => 
               FILES_STORAGE_ROOT: path.join(dir, 'objects'),
               FILES_SQLITE_PATH: path.join(dir, 'meta.sqlite'),
               REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
-              FILES_S3_ENDPOINT: process.env.FILEVORA_S3_ENDPOINT ?? '',
-              FILES_S3_BUCKET: process.env.FILEVORA_S3_BUCKET ?? 'filevora-ci',
-              FILES_S3_REGION: process.env.FILEVORA_S3_REGION ?? 'us-east-1',
-              FILES_S3_ACCESS_KEY_ID:
-                process.env.FILEVORA_S3_ACCESS_KEY_ID ?? 'local',
-              FILES_S3_SECRET_ACCESS_KEY:
-                process.env.FILEVORA_S3_SECRET_ACCESS_KEY ?? 'localpassword',
+              FILES_S3_ENDPOINT: emulator.url,
+              FILES_S3_BUCKET: 'filevora-test',
+              FILES_S3_REGION: 'us-east-1',
+              FILES_S3_ACCESS_KEY_ID: 'test-key',
+              FILES_S3_SECRET_ACCESS_KEY: 'test-secret-value',
               ...extraEnv,
             },
           },
@@ -423,6 +425,7 @@ test('node example uploads an image and reloads the same database', async () => 
           }),
       ),
     );
+    await emulator.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
