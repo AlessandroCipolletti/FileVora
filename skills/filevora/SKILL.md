@@ -1,0 +1,64 @@
+---
+name: filevora
+description: Integrate filevora for resumable uploads, S3 storage, background processing (image, video, audio, PDF), signed delivery, AI descriptions, and semantic search. Use when a host app needs a self-hosted file lifecycle without writing an upload or encoding stack.
+---
+
+# Filevora integration
+
+1. Read `llms.txt`, then `docs/agents/capabilities.json`. Check `tested`, `productionUsage`, `productionVerified`, `maintenance`, and `unsupported` flags. Never claim a feature is tested or production-verified unless that file says so.
+2. Verify the host can provide all three required services: a supported database (`FILEVORA_DATABASE_URL`: PostgreSQL, MySQL/MariaDB, or SQLite), Redis (`REDIS_URL` for BullMQ), and S3-compatible object storage (`FILES_S3_BUCKET` plus endpoint, region, and keys; MinIO locally).
+3. Run `npx filevora init --dry-run --json` to inspect the detected framework and proposed scaffold without writing files.
+4. Show the planned files and database tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) to the user before writing files or running a migration.
+5. Run `npx filevora migrate` after confirming the plan.
+6. Mount the HTTP handler (`createFilesHandler` or a framework adapter from `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/next`) with `authenticate`, `authorize`, and `policy`. Map the host workspace or organization to `tenantId` and the signed-in user to `id`. Never trust `ownerId` or `tenantId` from the browser body.
+7. Start the background worker as a separate process: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`. Do not encode inside the HTTP process.
+8. Run `npx filevora doctor --json` and confirm every required check passes (`ok: true`).
+9. List the remaining human steps: S3 bucket creation and CORS (`ExposeHeaders: ["ETag"]` for direct uploads), Redis provisioning, `FILEVORA_SIGNING_SECRET`, and optional `FILEVORA_GEMINI_API_KEY`.
+
+## Which feature for which need
+
+| Need | Feature | Opt-in |
+| --- | --- | --- |
+| Avatar or thumbnail | Presets `avatar`, `thumbnail` | Pass `preset: 'avatar'` or `preset: 'thumbnail'` on upload |
+| Media library (HD/STD/SD ladder) | Preset `media-library` | Set `FILES_DEFAULT_PRESET=media-library` or `defaults.preset` |
+| Video poster, thumbnails, sprites | `video.poster`, `video.thumbnails`, `video.sprite` (presets `poster`, `thumbnails`, `sprites`) | Pass preset or transform operation; requires FFmpeg |
+| PDF pages, merge, split | `pdf.pages` (`pdf-pages`, `pdf-cover`), `POST /pdf/merge`, `POST /files/:fileId/split` | Page images require Poppler `pdftoppm`; missing binary fails with `PROCESSOR_UNAVAILABLE` |
+| URL import | `POST /assets/from-url` / `createFromUrl` | Progressive `http(s)` file URLs only; SSRF-checked |
+| Direct S3 upload | `POST /uploads/direct`, `POST /uploads/direct/:sessionId/complete`, `uploadDirect` | Requires S3 bucket CORS exposing `ETag` |
+| AI descriptions | Gemini descriptions (`POST /files/:fileId/describe`) | Set `FILEVORA_GEMINI_API_KEY` plus `FILEVORA_DESCRIBE_ASSETS=true` or per-asset `describe: true` |
+| Semantic search | `POST /files/semantic-search` | Requires `FILEVORA_GEMINI_API_KEY`; vectors are written when a description finishes |
+| Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |
+| Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILES_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
+| Retention | `FILES_RETENTION_ENABLED`, `FILES_RETENTION_MAX_AGE_DAYS`, `FILES_RETENTION_GRACE_DAYS`, `FILES_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets |
+| Completion webhooks | Signed webhooks (`processing.*`, `description.*`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILES_WEBHOOKS_ALLOW_LOOPBACK=true` |
+| Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
+| EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
+
+## Stop conditions
+
+Stop and tell the user when the request needs any of these:
+
+- The host cannot run Redis or a separate worker process (serverless or edge only)
+- No S3-compatible object storage is available (`filesystemStorage` is `unsupported`)
+- UI or React components, a Filevora-hosted account, billing, or a CDN (`managed` and `hybrid` throw `FEATURE_NOT_AVAILABLE`)
+- YouTube, HLS, or DASH URL import (the host must resolve a progressive file URL first)
+- Video editing jobs (concat, timeline render)
+- OCR (`ocr` is `unsupported` and returns `OCR_NOT_CONFIGURED`)
+- Sending user content to Google (Gemini) without explicit user consent
+- Trusting `ownerId` or `tenantId` from a browser request body
+- Accepting arbitrary shell or raw FFmpeg argument strings from requests
+- Running `npx filevora migrate` on a database that already has data before showing the planned tables
+- Publishing the `filevora` npm package (maintainer action only via `pnpm release`)
+- Patching files under `node_modules/filevora`
+
+The same list with error codes is in [Stop conditions](references/stop-conditions.md).
+
+## References
+
+- [Tenant mapping and authentication](references/tenant-auth.md)
+- [Presets](references/presets.md)
+- [Private vs public delivery](references/delivery.md)
+- [Direct S3 upload and CORS](references/direct-upload-cors.md)
+- [Descriptions and privacy](references/descriptions-privacy.md)
+- [Framework wiring](references/frameworks.md)
+- [Stop conditions](references/stop-conditions.md)

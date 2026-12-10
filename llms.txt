@@ -3,6 +3,7 @@
 Navigation index for coding agents. This is not a capability claim. Trust `docs/agents/capabilities.json` and the tests.
 
 - [README](README.md)
+- [Agent skill](skills/filevora/SKILL.md) — step-by-step integration procedure, feature opt-in table, stop conditions, and focused reference notes under `skills/filevora/references/`.
 - [Library methods](README.md#library-methods) — every feature as a typed in-process method on `createFiles()` from `filevora/server`, with the same validation and error codes as the HTTP route that calls it. `getMany` (batch get), `watchProgress` (the SSE stream as an async iterator), `doctor`, `migrate`, `listPresets`, and `verifyWebhookSignature` for received webhooks. `ctx.policy` narrows upload limits.
 - [Install](docs/agents/install.md)
 - [Host integration](docs/agents/host-integration.md) — start here when adding Filevora to another app. Tenant is your workspace. Preset `media-library` is the HD/STD/SD ladder. Attributes, tags, favorites, text assets, proxy URLs, and download tickets are in that file.

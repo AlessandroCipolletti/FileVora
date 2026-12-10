@@ -480,6 +480,7 @@ Start at [llms.txt](llms.txt). The manifest is the source of truth for routes, e
 
 - [AGENTS.md](AGENTS.md) — repository rules, commands, and layout
 - [llms.txt](llms.txt) — index of agent docs
+- [Agent skill](skills/filevora/SKILL.md) — step-by-step integration procedure, feature table, and stop conditions
 - [docs/agents/capabilities.json](docs/agents/capabilities.json) — versioned manifest (exports, routes, env, errors, progress)
 - [docs/agents/capabilities.schema.json](docs/agents/capabilities.schema.json) — schema
 - [docs/agents/manifest.md](docs/agents/manifest.md) — how the manifest is generated

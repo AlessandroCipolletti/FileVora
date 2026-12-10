@@ -1,0 +1,21 @@
+# Private vs public delivery
+
+Assets default to `visibility: "private"` (`FILEVORA_DEFAULT_VISIBILITY`). A missing asset row is always treated as private.
+
+## Private assets
+
+- Signed with `FILEVORA_SIGNING_SECRET` (comma-separated list for key rotation: first key signs, every key verifies).
+- `getDeliveryUrls` / `GET /files/:fileId/versions`: S3 may presign the private original; derivatives use HMAC `/content/:token` URLs.
+- `signProxyUrl` / `POST /files/:fileId/proxy`: always returns an HMAC `/content/:token` URL (`Content-Disposition: inline`) streamed through Filevora. Use when the client cannot reach S3 directly.
+- `mintDownloadTicket` / `POST /files/:fileId/download-ticket`: short-lived HMAC URL (`Content-Disposition: attachment`, TTL 30–600s, default 120s). Open with browser navigation, not `fetch`.
+- `POST /files/:fileId/revoke-urls` rotates the asset's `url_salt`, immediately invalidating older tokens (`DELIVERY_REVOKED`).
+- Never persist signed URLs in browser storage or the resume store. Call `signUrl` or `history()` to refetch them.
+
+## Public assets
+
+- Requires `FILES_ALLOW_PUBLIC_FILES=true` (`defaults.allowPublicFiles: true`).
+- Served at `/public/:assetId/:version` with no principal and no expiry. Private assets on `/public` return HTTP 403 (`DELIVERY_PRIVATE`).
+
+## Delivery URL cache
+
+Ready delivery URL maps are cached in Redis under `filevora:delivery:` (`FILEVORA_DELIVERY_URL_CACHE_ENABLED`, default `true`; `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS`, default `300`) and invalidated when the asset changes.

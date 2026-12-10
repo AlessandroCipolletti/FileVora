@@ -2,7 +2,7 @@
 
 Filevora is the public npm SDK. Do not add billing, accounts, API-key issuance, a customer dashboard, UI components, or a hosted control plane. A separate private project will provide paid hosting later. In this repo, `managed` and `hybrid` providers throw `FEATURE_NOT_AVAILABLE`.
 
-An agent integrating Filevora into another application starts at [llms.txt](llms.txt) and [docs/agents/host-integration.md](docs/agents/host-integration.md). This file is for changing the SDK itself.
+An agent integrating Filevora into another application starts at [llms.txt](llms.txt), [skills/filevora/SKILL.md](skills/filevora/SKILL.md), and [docs/agents/host-integration.md](docs/agents/host-integration.md). This file is for changing the SDK itself.
 
 ## Commands
 
