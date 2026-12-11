@@ -284,7 +284,7 @@ function verifyPack(): void {
     );
   }
   log(
-    `Tarball has ${files.length} files. LICENSE, README, bin, dist present; no tests or sources.`,
+    `Tarball has ${files.length} files. LICENSE, README, bin, dist, schemas, and integration manifest present; no tests or sources.`,
   );
 }
 

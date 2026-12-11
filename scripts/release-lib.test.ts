@@ -211,12 +211,16 @@ test('verifyPackFiles requires the shipped files and rejects tests and sources',
     'README.md',
     'package.json',
     'capabilities.json',
+    'filevora.integration.json',
     'bin/filevora.js',
     'bin/sqlite-quiet.js',
     'dist/server/index.js',
     'dist/server/index.d.ts',
     'dist/server/index.js.map',
     'dist/cli/main.js',
+    'schemas/openapi.json',
+    'schemas/integration.schema.json',
+    'schemas/config.schema.json',
   ];
   assert.deepEqual(verifyPackFiles(good), []);
   assert.deepEqual(verifyPackFiles(good.filter((f) => f !== 'LICENSE')), [

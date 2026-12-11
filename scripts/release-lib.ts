@@ -378,10 +378,13 @@ export const REQUIRED_PACK_FILES = [
   'README.md',
   'package.json',
   'capabilities.json',
+  'filevora.integration.json',
   'bin/filevora.js',
   'dist/server/index.js',
   'dist/server/index.d.ts',
   'dist/cli/main.js',
+  'schemas/openapi.json',
+  'schemas/integration.schema.json',
 ] as const;
 
 const ALLOWED_TOP_LEVEL = new Set([
@@ -389,7 +392,10 @@ const ALLOWED_TOP_LEVEL = new Set([
   'README.md',
   'package.json',
   'capabilities.json',
+  'filevora.integration.json',
 ]);
+
+const ALLOWED_DIRS = new Set(['bin', 'dist', 'schemas']);
 
 export function verifyPackFiles(files: readonly string[]): string[] {
   const problems: string[] = [];
@@ -399,8 +405,7 @@ export function verifyPackFiles(files: readonly string[]): string[] {
   }
   for (const file of files) {
     const top = file.split('/')[0] ?? file;
-    const inAllowedDir =
-      file.includes('/') && (top === 'bin' || top === 'dist');
+    const inAllowedDir = file.includes('/') && ALLOWED_DIRS.has(top);
     if (!ALLOWED_TOP_LEVEL.has(file) && !inAllowedDir) {
       problems.push(`unexpected file ${file}`);
       continue;
