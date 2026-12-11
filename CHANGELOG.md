@@ -19,6 +19,10 @@
 
 - Agent docs, `AGENTS.md`, and the capability notes match the published package and the stored contract: a host database, Redis, and S3. Milestone tests are named for what they cover. Networked S3, Postgres, MySQL, and Gemini tests skip with a reason when their service is not configured. The Node example sets SQLite with `metadata.url`.
 
+### Fixed
+
+- The CI note in `capabilities.hand.json` described only Node 22. It now lists each job, its Node version, and its services, plus the monthly Node 22/24 run. `scripts/docker-services.test.ts` reads the Node versions from the CI matrices and fails when the note or `runtimes.node.verifiedOn` omits one.
+
 ## 0.5.4 - 2026-12-11
 
 ### Fixed

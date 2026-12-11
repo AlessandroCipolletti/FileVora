@@ -185,3 +185,43 @@ test('CI workflow includes Node 22/24 matrix, recipes job, monthly schedule, and
   assert.match(dependabot, /package-ecosystem:\s*npm/);
   assert.match(dependabot, /package-ecosystem:\s*github-actions/);
 });
+
+test('manifest CI note and verifiedOn name every Node version in the CI matrices', () => {
+  const monthly = readFileSync(
+    path.join(repoRoot, '.github/workflows/monthly.yml'),
+    'utf8',
+  );
+  const matrixVersions = new Set<string>();
+  for (const source of [workflow, monthly]) {
+    for (const match of source.matchAll(/node-version:\s*\[([^\]]+)\]/g)) {
+      for (const version of (match[1] ?? '').split(',')) {
+        matrixVersions.add(version.trim());
+      }
+    }
+  }
+  assert.ok(matrixVersions.size > 0, 'CI matrices declare node-version');
+  assert.ok(
+    matrixVersions.has('22'),
+    'the setup default and most jobs use Node 22',
+  );
+
+  const manifest = JSON.parse(
+    readFileSync(path.join(repoRoot, 'docs/agents/capabilities.json'), 'utf8'),
+  ) as { notes: string[]; runtimes: { node: { verifiedOn: string[] } } };
+  const ciNote = manifest.notes.find((note) => note.includes('ci.yml'));
+  assert.ok(ciNote, 'capabilities.json has a note that names ci.yml');
+  for (const version of matrixVersions) {
+    assert.ok(
+      ciNote.includes(`Node ${version}`),
+      `CI note does not mention Node ${version}`,
+    );
+    assert.ok(
+      manifest.runtimes.node.verifiedOn.includes(
+        `GitHub Actions, Node ${version}`,
+      ),
+      `runtimes.node.verifiedOn does not list Node ${version}`,
+    );
+  }
+  assert.ok(ciNote.includes('monthly.yml'), 'CI note names the monthly run');
+  assert.ok(ciNote.includes('recipes'), 'CI note names the recipes job');
+});
