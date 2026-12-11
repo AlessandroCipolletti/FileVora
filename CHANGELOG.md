@@ -4,6 +4,7 @@
 
 ### Added
 
+- Documentation-honesty tests (`packages/filevora/test/docs.test.ts` and `packages/filevora/test/feature-docs.test.ts`) enforcing relative markdown link resolution, export/CLI/route/error doc parity, README production/maintenance parity, zero placeholder strings, recipe entrypoints, and schema/manifest sync.
 - Machine-readable agent artifacts: `llms-full.txt`, generated JSON Schemas and OpenAPI 3.1 spec under `schemas/` and `packages/filevora/schemas/` (`capabilities.schema.json`, `config.schema.json`, `cli-output.schema.json`, `diagnostics.schema.json`, `integration.schema.json`, `openapi.json`) checked by `pnpm manifest:check`, six reference pages under `docs/reference/` (`sdk-api.md`, `rest-api.md`, `cli.md`, `events.md`, `errors.md`, `adapter-contracts.md`), and `adr/0026-generated-schemas-openapi.md`.
 - Documented 60-second zero-infrastructure evaluation path (`Try it in 60 seconds (no Docker)`) using `filevora/testing` in `README.md`, `docs/quickstart.md`, `docs/agents/testing.md`, and `llms.txt`, with an automated test proving upload, image preset, and delivery URLs run without Redis or Docker.
 - Restructured `README.md` with Fit / not a fit, Compatibility table, Install with an agent, and source-of-truth notice; added `docs/compatibility.md`, `docs/limitations.md`, `docs/quickstart.md`, `docs/agents/production-checklist.md`, and `docs/agents/coexistence-payvora.md`.

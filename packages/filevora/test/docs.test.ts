@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ERROR_CATALOG } from '../dist/errors/catalog.js';
+import { HTTP_ROUTES } from '../dist/http/route-table.js';
+
+const root = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../..',
+);
+
+function walkMarkdown(dir: string): string[] {
+  const out: string[] = [];
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) out.push(...walkMarkdown(full));
+    else if (entry.endsWith('.md')) out.push(full);
+  }
+  return out;
+}
+
+function stripFencedCode(markdown: string): string {
+  return markdown.replace(/```[\s\S]*?```/g, '');
+}
+
+test('all relative markdown links in README, llms, AGENTS, skills, and docs resolve', () => {
+  const files = [
+    path.join(root, 'README.md'),
+    path.join(root, 'llms.txt'),
+    path.join(root, 'llms-full.txt'),
+    path.join(root, 'AGENTS.md'),
+    ...walkMarkdown(path.join(root, 'skills/filevora')),
+    ...walkMarkdown(path.join(root, 'docs')),
+  ];
+
+  const broken: string[] = [];
+  const linkRe = /!?\[[^\]]*\]\(([^)]+)\)/g;
+
+  for (const file of files) {
+    const content = stripFencedCode(readFileSync(file, 'utf8'));
+    for (const match of content.matchAll(linkRe)) {
+      const rawTarget = (match[1] ?? '').trim().split(/\s+/)[0] ?? '';
+      if (
+        !rawTarget ||
+        rawTarget.startsWith('#') ||
+        rawTarget.startsWith('http://') ||
+        rawTarget.startsWith('https://') ||
+        rawTarget.startsWith('mailto:')
+      ) {
+        continue;
+      }
+      const targetPath = rawTarget.split('#')[0] ?? '';
+      if (!targetPath) continue;
+      const resolved = path.resolve(path.dirname(file), targetPath);
+      if (!existsSync(resolved)) {
+        broken.push(`${path.relative(root, file)} -> ${rawTarget}`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    broken,
+    [],
+    `Broken relative markdown links:\n${broken.join('\n')}`,
+  );
+});
+
+test('public exports, CLI commands, HTTP routes, and error codes match reference docs and OpenAPI', () => {
+  const pkg = JSON.parse(
+    readFileSync(path.join(root, 'packages/filevora/package.json'), 'utf8'),
+  ) as { exports: Record<string, unknown> };
+  const manifest = JSON.parse(
+    readFileSync(path.join(root, 'docs/agents/capabilities.json'), 'utf8'),
+  ) as {
+    cli: string[];
+  };
+  const sdkApiDoc = readFileSync(
+    path.join(root, 'docs/reference/sdk-api.md'),
+    'utf8',
+  );
+  const cliDoc = readFileSync(path.join(root, 'docs/reference/cli.md'), 'utf8');
+  const restApiDoc = readFileSync(
+    path.join(root, 'docs/reference/rest-api.md'),
+    'utf8',
+  );
+  const errorsDoc = readFileSync(
+    path.join(root, 'docs/reference/errors.md'),
+    'utf8',
+  );
+  const openapi = JSON.parse(
+    readFileSync(path.join(root, 'schemas/openapi.json'), 'utf8'),
+  ) as { paths: Record<string, Record<string, unknown>> };
+
+  for (const key of Object.keys(pkg.exports)) {
+    if (key === '.' || key === './package.json') continue;
+    const importPath = `filevora/${key.replace(/^\.\//, '')}`;
+    assert.ok(
+      sdkApiDoc.includes(importPath),
+      `docs/reference/sdk-api.md is missing export ${importPath}`,
+    );
+  }
+
+  for (const cmd of manifest.cli) {
+    const name = cmd.split(/\s+/)[0] ?? '';
+    assert.ok(
+      cliDoc.includes(`filevora ${name}`),
+      `docs/reference/cli.md is missing CLI command filevora ${name}`,
+    );
+  }
+
+  for (const route of HTTP_ROUTES) {
+    const openApiPath = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+    assert.ok(
+      openapi.paths[openApiPath]?.[route.method.toLowerCase()],
+      `schemas/openapi.json is missing ${route.method} ${openApiPath}`,
+    );
+    assert.ok(
+      restApiDoc.includes(`\`${route.path}\``),
+      `docs/reference/rest-api.md is missing route ${route.path}`,
+    );
+  }
+
+  for (const code of Object.keys(ERROR_CATALOG)) {
+    const errorPage = path.join(root, 'docs/errors', `${code}.md`);
+    assert.ok(existsSync(errorPage), `Missing error doc ${errorPage}`);
+    assert.ok(
+      errorsDoc.includes(`[\`${code}\`]`),
+      `docs/reference/errors.md is missing link for ${code}`,
+    );
+  }
+});
+
+test('README In production and Maintenance sections match capabilities.json', () => {
+  const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+  const manifest = JSON.parse(
+    readFileSync(path.join(root, 'docs/agents/capabilities.json'), 'utf8'),
+  ) as {
+    productionUsage: Array<{
+      project: string;
+      filevoraVersion: string;
+      since: string;
+    }>;
+    maintenance: {
+      status: string;
+      supportedNode: string;
+    };
+  };
+
+  for (const entry of manifest.productionUsage) {
+    assert.ok(
+      readme.includes(entry.project),
+      `README.md missing production project ${entry.project}`,
+    );
+    assert.ok(
+      readme.includes(entry.filevoraVersion),
+      `README.md missing Filevora version ${entry.filevoraVersion}`,
+    );
+    assert.ok(
+      readme.includes(entry.since),
+      `README.md missing production since date ${entry.since}`,
+    );
+  }
+
+  assert.ok(
+    readme.includes(manifest.maintenance.status),
+    `README.md missing maintenance status ${manifest.maintenance.status}`,
+  );
+  assert.ok(
+    readme.includes(manifest.maintenance.supportedNode),
+    `README.md missing supportedNode ${manifest.maintenance.supportedNode}`,
+  );
+});
+
+test('no doc or example contains placeholder strings', () => {
+  const files = [
+    path.join(root, 'README.md'),
+    path.join(root, 'llms.txt'),
+    path.join(root, 'llms-full.txt'),
+    path.join(root, 'AGENTS.md'),
+    ...walkMarkdown(path.join(root, 'docs')),
+    ...walkMarkdown(path.join(root, 'examples')),
+  ];
+
+  const forbidden = [/not executable yet/i, /placeholder example/i];
+  const hits: string[] = [];
+
+  for (const file of files) {
+    const content = readFileSync(file, 'utf8');
+    for (const pattern of forbidden) {
+      if (pattern.test(content)) {
+        hits.push(`${path.relative(root, file)} matched ${pattern}`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    hits,
+    [],
+    `Forbidden placeholder strings found:\n${hits.join('\n')}`,
+  );
+});
+
+test('AGENTS.md publishing claims match README.md', () => {
+  const agents = readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+
+  assert.match(agents, /published on npm as `filevora`/i);
+  assert.doesNotMatch(agents, /not published yet/i);
+  assert.match(readme, /npm/i);
+});
