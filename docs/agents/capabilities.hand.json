@@ -10,7 +10,7 @@
     "node": {
       "status": "tested",
       "engines": ">=22.13",
-      "verifiedOn": ["GitHub Actions, Node 22"]
+      "verifiedOn": ["GitHub Actions, Node 22", "GitHub Actions, Node 24"]
     },
     "browser": {
       "status": "tested",

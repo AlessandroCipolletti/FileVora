@@ -235,7 +235,7 @@ test('env vars mentioned in top-level agent docs exist in capabilities.json or s
     path.join(root, 'README.md'),
     path.join(root, 'llms.txt'),
     path.join(root, 'llms-full.txt'),
-    path.join(root, 'skills/filevora/SKILL.md'),
+    ...walkMarkdown(path.join(root, 'skills/filevora')),
   ];
   const envRe = /\b((?:FILEVORA|FILES)_[A-Z0-9_]+|REDIS_URL)\b/g;
   const unknown: string[] = [];

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createFiles } from 'filevora/server';
@@ -25,6 +25,22 @@ if (version.status !== 0 || !/\d+\.\d+\.\d+/.test(version.stdout)) {
 }
 if (version.stderr.includes('ExperimentalWarning')) {
   fail(version.stderr);
+}
+
+const pkgRoot = path.join(process.cwd(), 'node_modules', 'filevora');
+for (const rel of [
+  'capabilities.json',
+  'filevora.integration.json',
+  'schemas/capabilities.schema.json',
+  'schemas/config.schema.json',
+  'schemas/cli-output.schema.json',
+  'schemas/diagnostics.schema.json',
+  'schemas/integration.schema.json',
+  'schemas/openapi.json',
+]) {
+  if (!existsSync(path.join(pkgRoot, rel))) {
+    fail(`Packed filevora tarball is missing ${rel}`);
+  }
 }
 
 const root = mkdtempSync(path.join(tmpdir(), 'filevora-pack-'));
