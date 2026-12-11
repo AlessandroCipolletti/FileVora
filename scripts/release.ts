@@ -391,6 +391,8 @@ async function main(): Promise<void> {
       'packages/filevora/src/version.ts',
       'packages/filevora/capabilities.json',
       'docs/agents/capabilities.json',
+      'schemas/openapi.json',
+      'packages/filevora/schemas/openapi.json',
       'CHANGELOG.md',
     ]);
     git(['commit', '--no-verify', '--allow-empty', '-m', `release: ${gitTag}`]);
