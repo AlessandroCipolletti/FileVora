@@ -271,7 +271,7 @@ if (current.status !== 'verified') await files.abortUpload(session.id, ctx);
 ```ts
 const grant = await files.createDirectUpload({ filename: 'clip.mp4', mimeType: 'video/mp4', bytes: size }, ctx);
 await fetch(grant.url!, { method: 'PUT', headers: grant.headers, body });
-const file = await files.completeDirectUpload(grant.sessionId, {}, ctx);
+const file = await files.completeDirectUpload(grant.uploadId, {}, ctx);
 ```
 
 **`createFromUrl({ url, preset?, visibility?, webhook?, describe?, attrs?, metadata? }, ctx): Promise<FileRecord>`** returns the asset before the download finishes, then downloads, sniffs, and queues the preset. Pass one progressive http(s) file. A YouTube page, HLS playlist, or DASH manifest is not a media file. Resolve those in the host first. Errors: `INVALID_CONFIG` (no `url`), `REMOTE_URL_SCHEME`, `REMOTE_URL_CREDENTIALS`, `REMOTE_URL_PORT`, `REMOTE_URL_HOST`, `REMOTE_URL_BLOCKED`.
@@ -328,7 +328,7 @@ const merged = await files.mergePdfs([pdfA.id, pdfB.id], ctx);
 const split = await files.splitPdf(merged.fileId, [[1, 2], [3]], ctx);
 ```
 
-**`describeFile(fileId, ctx): Promise<FileRecord>`** queues or refreshes a Gemini description, which also writes the search vector. Stored mode only. Errors: `DESCRIPTION_REQUIRES_DATABASE`, `DESCRIPTION_NOT_CONFIGURED`. See [docs/descriptions.md](docs/descriptions.md).
+**`describeFile(fileId, ctx): Promise<FileRecord>`** queues or refreshes a Gemini description, which also writes the search vector. Error: `DESCRIPTION_NOT_CONFIGURED`. See [docs/descriptions.md](docs/descriptions.md).
 
 ```ts
 const pending = await files.describeFile(file.id, ctx);
@@ -455,11 +455,10 @@ Routes come from `HTTP_ROUTES`. The host principal is required on every route ex
 | `PUT` | `/uploads/:uploadId/parts/:partNumber` | Write one raw part. | `writePart` |
 | `POST` | `/uploads/:uploadId/complete` | Assemble the original and queue processing. Returns the file record. | `completeUpload` |
 | `POST` | `/uploads/:uploadId/abort` | Abort the session. | `abortUpload` |
-| `GET` | `/assets` | List asset ids. Stored mode only. | `listAssetIds` |
-| `POST` | `/retention/cleanup` | Run retention. Body `{ dryRun?: boolean }`. | `retentionSweep` |
+| `POST` | `/retention/cleanup` | Run retention (disabled by default; opt in with `allowRetentionCleanup: true`). Body `{ dryRun?: boolean }`. | `retentionSweep` |
 | `POST` | `/files/from-url` | Import a progressive http(s) file URL. Optional `preset` and `attrs`. Returns the file record before the download finishes. | `createFromUrl` |
 | `POST` | `/files/text` | Store a text asset. No encode job. Body `{ text, name?, visibility?, attrs? }`. | `createTextFile` |
-| `POST` | `/files/batch` | Read many files by id. Body `{ fileIds }`. Returns `{ assets }`. | `getMany` |
+| `POST` | `/files/batch` | Read many files by id. Body `{ fileIds }`. Returns `{ files }`. | `getMany` |
 | `GET` | `/files` | List files for the tenant. Filters include `type=text`, tags, `favorited`, and `includeHidden`. See [docs/list.md](docs/list.md). | `list` |
 | `POST` | `/files/semantic-search` | Semantic search (experimental). Requires `FILEVORA_GEMINI_API_KEY`. See [docs/search.md](docs/search.md). | `semanticSearch` |
 | `GET` | `/files/:fileId` | Read one file. | `get` |
@@ -570,6 +569,7 @@ Start at [llms.txt](llms.txt). The manifest is the source of truth for routes, e
 - [docs/agents/capabilities.schema.json](docs/agents/capabilities.schema.json) — schema
 - [docs/agents/manifest.md](docs/agents/manifest.md) — how the manifest is generated
 - [docs/quickstart.md](docs/quickstart.md) — step-by-step setup
+- [docs/migrating-to-1.0.md](docs/migrating-to-1.0.md) — mechanical upgrade guide from `0.5.x` to `1.0`
 - [docs/compatibility.md](docs/compatibility.md) — runtimes, drivers, S3 test status, optional binaries
 - [docs/limitations.md](docs/limitations.md) — unsupported and out-of-scope features
 - [docs/agents/production-checklist.md](docs/agents/production-checklist.md) — production cutover checklist

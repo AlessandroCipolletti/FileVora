@@ -205,7 +205,7 @@ test('every FilesOptions leaf and env var is documented in docs/configuration.md
   }
 });
 
-test('zero legacy FILES_* env var names remain outside CHANGELOG.md and adr/', () => {
+test('zero legacy FILES_* env var names remain outside CHANGELOG.md, docs/migrating-to-1.0.md, and adr/', () => {
   const skippedDirs = new Set([
     '.git',
     'node_modules',
@@ -228,7 +228,8 @@ test('zero legacy FILES_* env var names remain outside CHANGELOG.md and adr/', (
         walk(full);
         continue;
       }
-      if (rel === 'CHANGELOG.md') continue;
+      if (rel === 'CHANGELOG.md' || rel === 'docs/migrating-to-1.0.md')
+        continue;
       if (
         /\.(png|jpg|jpeg|webp|gif|pdf|mp4|mp3|m4a|wav|sqlite|zip|gz|tgz|woff2?)$/i.test(
           entry,

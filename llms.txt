@@ -13,6 +13,7 @@ Navigation index for coding agents. This is not a capability claim. Trust `docs/
 - [Quick start](docs/quickstart.md) — step-by-step setup for database, Redis, S3/MinIO, HTTP handler, worker, and `doctor`.
 - [Compatibility](docs/compatibility.md) — Node, ESM/CJS, database drivers, Redis/BullMQ, S3 test status, optional binaries, Gemini, and serverless limits.
 - [Stability policy](docs/stability.md) — public API boundary, semver rules, 1.x deprecation policy, forward-only database migrations, Node `>=22.13` floor, and audited safe defaults.
+- [Migrating to 1.0](docs/migrating-to-1.0.md) — complete mechanical upgrade guide from `0.5.x` to `1.0` (env vars, config options, HTTP routes, payloads/SDK/types/hooks/MCP, error codes, changed defaults, removals, experimental labels, and upgrade checklist).
 - [Limitations](docs/limitations.md) — everything unsupported or out of scope in one place.
 - [Production checklist](docs/agents/production-checklist.md) — secret rotation, bucket CORS, worker scaling, retention, ClamAV, EXIF, webhooks, Redis persistence, and backups.
 - [Coexistence with Payvora](docs/agents/coexistence-payvora.md) — running Filevora and Payvora side by side in one host app.

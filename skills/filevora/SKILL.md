@@ -65,3 +65,4 @@ The same list with error codes is in [Stop conditions](references/stop-condition
 - [Framework wiring](references/frameworks.md)
 - [Stop conditions](references/stop-conditions.md)
 - [Stability policy](../../docs/stability.md)
+- [Migrating to 1.0](../../docs/migrating-to-1.0.md)

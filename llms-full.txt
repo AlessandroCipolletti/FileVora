@@ -76,6 +76,7 @@ Stop and ask the user before:
 - docs/quickstart.md
 - docs/compatibility.md
 - docs/stability.md
+- docs/migrating-to-1.0.md
 - docs/limitations.md
 - docs/architecture.md
 - docs/security.md

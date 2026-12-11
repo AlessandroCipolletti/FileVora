@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Upgrading from `0.5.x`? Follow the step-by-step [Migrating to 1.0](docs/migrating-to-1.0.md) guide.
+
 ### Breaking
 
 - **Unified environment variables to `FILEVORA_*` (with `REDIS_URL` as the sole exception).** All legacy `FILES_*` environment variables have been renamed to `FILEVORA_*` (`FILES_POSTGRES_SCHEMA` is now `FILEVORA_DATABASE_SCHEMA`, `FILES_S3_*` is now `FILEVORA_S3_*`, etc.). Duplicate env vars (`FILES_SIGNING_SECRET`, `FILES_DEFAULT_VISIBILITY`, `FILES_REDIS_URL`, `FILES_POSTGRES_URL`, `FILES_SQLITE_PATH`) have been removed.
