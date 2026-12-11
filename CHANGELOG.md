@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.5 - 2026-12-11
+
 ### Added
 
 - `pnpm release rc` publishes a release candidate (`0.2.1-rc.0`, then `rc.1`) on the `next` dist-tag. `pnpm release prerelease` still publishes `beta` on that same tag.
