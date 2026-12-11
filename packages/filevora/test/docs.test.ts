@@ -257,3 +257,26 @@ test('env vars mentioned in top-level agent docs exist in capabilities.json or s
     `Unknown env vars referenced in agent docs:\n${unknown.join('\n')}`,
   );
 });
+
+test('ADR file numbers are unique and contiguous from 0000', () => {
+  const numbers = readdirSync(path.join(root, 'adr'))
+    .filter((file) => file.endsWith('.md'))
+    .map((file) => {
+      const match = /^(\d{4})-[a-z0-9-]+\.md$/.exec(file);
+      assert.ok(match, `ADR file name must be NNNN-slug.md: ${file}`);
+      return Number(match[1]);
+    })
+    .sort((a, b) => a - b);
+  assert.equal(
+    new Set(numbers).size,
+    numbers.length,
+    'ADR numbers must be unique',
+  );
+  numbers.forEach((number, index) => {
+    assert.equal(
+      number,
+      index,
+      `ADR numbering has a gap or does not start at 0000 (expected ${String(index).padStart(4, '0')})`,
+    );
+  });
+});

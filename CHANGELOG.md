@@ -14,6 +14,7 @@
 - `pnpm run recipes` (`scripts/recipes.ts`) runs every recipe in its own process, checks the JSON success line, validates `filevora.integration.json` against its recipe list, and fails when an example README still says it is a placeholder. `RECIPES_REQUIRE_SERVICES=1` turns a skipped Postgres recipe into a failure. A new CI `recipes` job runs it against Redis, Postgres 16, and MinIO.
 - `filevora.integration.json` at the repo root, shipped in the npm package, and `schemas/integration.schema.json` describe the capabilities, required services, optional binaries, recipes, and manual steps.
 - Agent skill at `skills/filevora/SKILL.md` with a 9-step integration procedure, feature opt-in table, stop conditions, and topic references under `skills/filevora/references/`, linked from `llms.txt`, `README.md`, and `AGENTS.md`.
+- ADR 0025 records the zero-infrastructure evaluation path (`createTestFiles()` from `filevora/testing`, sync processing only when `env` is `test`). A docs test checks that ADR numbers are unique and contiguous from 0000.
 
 ### Changed
 
