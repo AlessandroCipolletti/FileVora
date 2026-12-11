@@ -1,0 +1,282 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlessandroCipolletti/Filevora/schemas/config.schema.json",
+  "title": "Filevora FilesOptions configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "provider": {
+      "type": "string",
+      "enum": [
+        "embedded",
+        "distributed"
+      ],
+      "default": "embedded"
+    },
+    "env": {
+      "type": "string",
+      "enum": [
+        "development",
+        "test",
+        "production"
+      ]
+    },
+    "runtime": {
+      "type": "string",
+      "enum": [
+        "node",
+        "serverless",
+        "edge"
+      ]
+    },
+    "singleHostAcknowledged": {
+      "type": "boolean"
+    },
+    "signingSecret": {
+      "type": "string",
+      "minLength": 16
+    },
+    "signingSecrets": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 16
+      },
+      "minItems": 1
+    },
+    "storage": {
+      "type": "object",
+      "required": [
+        "driver",
+        "s3"
+      ],
+      "properties": {
+        "driver": {
+          "const": "s3"
+        },
+        "s3": {
+          "type": "object",
+          "required": [
+            "bucket"
+          ],
+          "properties": {
+            "endpoint": {
+              "type": "string"
+            },
+            "region": {
+              "type": "string"
+            },
+            "bucket": {
+              "type": "string",
+              "minLength": 1
+            },
+            "accessKeyId": {
+              "type": "string"
+            },
+            "secretAccessKey": {
+              "type": "string"
+            },
+            "sessionToken": {
+              "type": "string"
+            },
+            "forcePathStyle": {
+              "type": "boolean"
+            },
+            "multipartThresholdBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "partSizeBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "signedUrlTtlSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "uploadGrantTtlSeconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "stored"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "autoMigrate": {
+          "type": "boolean"
+        }
+      }
+    },
+    "queue": {
+      "type": "object",
+      "properties": {
+        "driver": {
+          "const": "bullmq"
+        },
+        "redisUrl": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pollIntervalMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "leaseSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        },
+        "backoffBaseMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        }
+      }
+    },
+    "processing": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "worker",
+            "inline",
+            "distributed",
+            "sync"
+          ]
+        },
+        "spawn": {
+          "type": "string",
+          "enum": [
+            "on-demand",
+            "never"
+          ]
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "tempDir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tempMaxBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shutdownGraceMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120000
+        },
+        "ffmpegPath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ffprobePath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "videoMaxDurationSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "videoMaxOutputHeight": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4320
+        }
+      }
+    },
+    "upload": {
+      "type": "object",
+      "properties": {
+        "chunkBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxFileBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sessionTtlSeconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "type": "string"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "private",
+            "public"
+          ]
+        },
+        "allowPublicFiles": {
+          "type": "boolean"
+        },
+        "allowedMimeTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "retention": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "maxAgeDays": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unusedAfterDays": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cleanupIntervalMinutes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

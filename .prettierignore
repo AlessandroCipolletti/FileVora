@@ -6,3 +6,5 @@ packages/filevora/README.md
 *.md
 docs/agents/capabilities.json
 packages/filevora/capabilities.json
+schemas/
+packages/filevora/schemas/

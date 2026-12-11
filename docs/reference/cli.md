@@ -1,0 +1,19 @@
+# CLI Reference
+
+Invoke via `npx filevora <command>` (binary: `packages/filevora/bin/filevora.js`). Structured JSON outputs conform to [`schemas/cli-output.schema.json`](../../schemas/cli-output.schema.json).
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `filevora init [--dry-run] [--apply] [--json]` | Inspect the host project and scaffold Filevora wiring (`--dry-run` previews without writing). |
+| `filevora migrate [--json]` | Apply the host database schema (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) to `FILEVORA_DATABASE_URL`. |
+| `filevora doctor [--json]` | Check Node version, config, S3 round trip, database tables, Redis/BullMQ, FFmpeg/Poppler/LibreOffice binaries, signing secret, and optional features. Exits non-zero when `ok: false`. Schema: [`schemas/diagnostics.schema.json`](../../schemas/diagnostics.schema.json). |
+| `filevora worker` | Start the BullMQ processing worker against `REDIS_URL`, `FILEVORA_DATABASE_URL`, and `FILES_S3_*`. |
+| `filevora manifest [--json]` | Print the embedded capability manifest (`capabilities.json`). |
+| `filevora mcp` | Start the stdio MCP server for coding agents. |
+
+## Exit codes
+
+- `0`: Command succeeded (and for `doctor`, `ok: true`).
+- `1`: Configuration, environment, or runtime check failed (with `--json`, outputs `{ ok: false, error: { code, message, ... } }` or a doctor report with `ok: false`).

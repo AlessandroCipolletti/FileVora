@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlessandroCipolletti/Filevora/schemas/integration.schema.json",
+  "title": "Filevora integration manifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "package",
+    "package_version",
+    "needs_account",
+    "capabilities",
+    "required_services",
+    "optional_binaries",
+    "recipes",
+    "manual_steps",
+    "validation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "package": { "const": "filevora" },
+    "package_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+" },
+    "needs_account": { "const": false },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z_]+$" },
+      "uniqueItems": true
+    },
+    "required_services": {
+      "type": "array",
+      "items": { "enum": ["database", "redis", "s3"] },
+      "uniqueItems": true
+    },
+    "optional_binaries": {
+      "type": "array",
+      "items": { "enum": ["ffmpeg", "pdftoppm", "soffice"] },
+      "uniqueItems": true
+    },
+    "recipes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "path": { "type": "string", "pattern": "^examples/" },
+          "status": { "enum": ["supported", "planned"] }
+        }
+      }
+    },
+    "manual_steps": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "validation": {
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": { "command": { "const": "pnpm run recipes" } }
+    }
+  }
+}

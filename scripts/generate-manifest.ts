@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -7,6 +7,12 @@ import {
   type ManifestHand,
   type ProductionUsageEntry,
 } from '../packages/filevora/dist/manifest/build.js';
+import {
+  buildCliOutputSchema,
+  buildConfigSchema,
+  buildDiagnosticsSchema,
+  buildOpenApi,
+} from './build-schemas.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hand = JSON.parse(
@@ -97,17 +103,65 @@ const nextReadme = replaceMarked(
   renderMaintenance(hand.maintenance, hand.productionUsage),
 );
 
+const schemaFiles: Array<{ name: string; content: string }> = [
+  {
+    name: 'capabilities.schema.json',
+    content: readFileSync(
+      path.join(root, 'docs/agents/capabilities.schema.json'),
+      'utf8',
+    ),
+  },
+  {
+    name: 'config.schema.json',
+    content: `${JSON.stringify(buildConfigSchema(), null, 2)}\n`,
+  },
+  {
+    name: 'cli-output.schema.json',
+    content: `${JSON.stringify(buildCliOutputSchema(), null, 2)}\n`,
+  },
+  {
+    name: 'diagnostics.schema.json',
+    content: `${JSON.stringify(buildDiagnosticsSchema(), null, 2)}\n`,
+  },
+  {
+    name: 'integration.schema.json',
+    content: readFileSync(
+      path.join(root, 'schemas/integration.schema.json'),
+      'utf8',
+    ),
+  },
+  {
+    name: 'openapi.json',
+    content: `${JSON.stringify(buildOpenApi(manifest), null, 2)}\n`,
+  },
+];
+
+const generatedFiles: Array<{ file: string; content: string }> = [
+  ...targets.map((file) => ({ file, content: text })),
+  ...schemaFiles.flatMap(({ name, content }) => [
+    { file: path.join(root, 'schemas', name), content },
+    { file: path.join(root, 'packages/filevora/schemas', name), content },
+  ]),
+];
+
 const check = process.argv.includes('--check');
 if (check) {
-  const stale = targets.filter((file) => readFileSync(file, 'utf8') !== text);
-  if (currentReadme !== nextReadme) stale.push(readmePath);
+  const stale = generatedFiles
+    .filter(
+      ({ file, content }) =>
+        !existsSync(file) || readFileSync(file, 'utf8') !== content,
+    )
+    .map(({ file }) => path.relative(root, file));
+  if (currentReadme !== nextReadme) stale.push('README.md');
   if (stale.length > 0) {
     process.stderr.write(
-      `Capability manifest or README regions are out of date: ${stale.join(', ')}. Run pnpm manifest.\n`,
+      `Generated manifest, schemas, or README regions are out of date: ${stale.join(', ')}. Run pnpm manifest.\n`,
     );
     process.exit(1);
   }
 } else {
-  for (const file of targets) writeFileSync(file, text);
+  mkdirSync(path.join(root, 'schemas'), { recursive: true });
+  mkdirSync(path.join(root, 'packages/filevora/schemas'), { recursive: true });
+  for (const { file, content } of generatedFiles) writeFileSync(file, content);
   if (currentReadme !== nextReadme) writeFileSync(readmePath, nextReadme);
 }

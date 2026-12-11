@@ -3,7 +3,11 @@
 Navigation index for coding agents. This is not a capability claim. Trust `docs/agents/capabilities.json` and the tests.
 
 - [README](README.md)
+- [Full single-file index](llms-full.txt) — compact decision summary, integration steps, APIs, env vars, error codes, and stop conditions in one file.
 - [Agent skill](skills/filevora/SKILL.md) — step-by-step integration procedure, feature opt-in table, stop conditions, and focused reference notes under `skills/filevora/references/`.
+- [Integration manifest](filevora.integration.json) — machine-readable package capabilities, required services, recipes, and validation command.
+- [Schemas and OpenAPI](schemas/openapi.json) — generated OpenAPI 3.1 spec plus JSON Schemas: [capabilities](schemas/capabilities.schema.json), [config](schemas/config.schema.json), [cli-output](schemas/cli-output.schema.json), [diagnostics](schemas/diagnostics.schema.json), and [integration](schemas/integration.schema.json).
+- [Reference docs](docs/reference/sdk-api.md) — [SDK API](docs/reference/sdk-api.md), [REST API](docs/reference/rest-api.md), [CLI](docs/reference/cli.md), [Events](docs/reference/events.md), [Errors](docs/reference/errors.md), and [Adapter contracts](docs/reference/adapter-contracts.md).
 - [Library methods](README.md#library-methods) — every feature as a typed in-process method on `createFiles()` from `filevora/server`, with the same validation and error codes as the HTTP route that calls it. `getMany` (batch get), `watchProgress` (the SSE stream as an async iterator), `doctor`, `migrate`, `listPresets`, and `verifyWebhookSignature` for received webhooks. `ctx.policy` narrows upload limits.
 - [Install](docs/agents/install.md)
 - [Quick start](docs/quickstart.md) — step-by-step setup for database, Redis, S3/MinIO, HTTP handler, worker, and `doctor`.

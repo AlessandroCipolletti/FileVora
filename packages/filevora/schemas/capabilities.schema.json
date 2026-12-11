@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlessandroCipolletti/Filevora/docs/agents/capabilities.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "name",
+    "package",
+    "version",
+    "needsAccount",
+    "managedProvider",
+    "billing",
+    "accounts",
+    "hostedControlPlane",
+    "imports",
+    "cli",
+    "runtimes",
+    "features",
+    "productionUsage",
+    "productionVerified",
+    "maintenance",
+    "catalog"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "catalog": { "type": "object" },
+    "name": { "const": "filevora" },
+    "package": { "const": "filevora" },
+    "version": { "type": "string" },
+    "needsAccount": { "const": false },
+    "managedProvider": { "enum": ["unsupported", "reserved", "tested"] },
+    "billing": { "enum": ["unsupported"] },
+    "accounts": { "enum": ["unsupported"] },
+    "hostedControlPlane": { "enum": ["unsupported"] },
+    "imports": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "cli": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "runtimes": { "type": "object" },
+    "features": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": ["tested", "not-implemented", "unsupported", "reserved"]
+      }
+    },
+    "productionUsage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "url",
+          "relationship",
+          "since",
+          "filevoraVersion",
+          "features",
+          "verification"
+        ],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "minLength": 1 },
+          "relationship": { "enum": ["maintainer", "third_party"] },
+          "since": { "type": "string", "minLength": 1 },
+          "filevoraVersion": { "type": "string", "minLength": 1 },
+          "features": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "verification": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method", "lastVerified"],
+            "properties": {
+              "method": { "enum": ["manual", "endpoint"] },
+              "url": { "type": "string", "minLength": 1 },
+              "lastVerified": {
+                "anyOf": [
+                  { "type": "null" },
+                  { "type": "string", "minLength": 1 }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "productionVerified": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["since", "projects"],
+        "properties": {
+          "since": { "type": "string", "minLength": 1 },
+          "projects": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "maintenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "scope",
+        "maintainers",
+        "response",
+        "supportedNode"
+      ],
+      "properties": {
+        "status": { "enum": ["pre-1.0", "active", "maintenance"] },
+        "scope": { "type": "array", "items": { "type": "string" } },
+        "maintainers": { "type": "integer", "minimum": 0 },
+        "response": { "type": "string", "minLength": 1 },
+        "supportedNode": { "type": "string", "minLength": 1 }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  }
+}

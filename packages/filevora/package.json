@@ -36,6 +36,7 @@
     "bin",
     "capabilities.json",
     "filevora.integration.json",
+    "schemas",
     "README.md",
     "LICENSE"
   ],
