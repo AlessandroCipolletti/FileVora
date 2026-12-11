@@ -24,7 +24,7 @@ pnpm services:down
 
 `pnpm build` is `vite build`. Vite writes the JavaScript and, through `vite-plugin-dts`, the `.d.ts` files. `tsc` still typechecks (`pnpm typecheck` runs `tsc --noEmit` on `src`, `vite.config.ts`, the tests, and the fixture). `tsc` does not emit the JavaScript.
 
-`pnpm run ci` typechecks, runs ESLint and Prettier, runs knip, and runs madge for circular imports. The pre-commit hook runs that script and blocks the commit when it fails. pnpm treats bare `pnpm ci` as its own command, so use `pnpm run ci`.
+`pnpm run ci` typechecks, runs ESLint and Prettier, runs knip, runs madge for circular imports, checks generated manifests/schemas (`pnpm manifest:check`), and checks database schema drift (`pnpm schema:check`). The pre-commit hook runs that script and blocks the commit when it fails. pnpm treats bare `pnpm ci` as its own command, so use `pnpm run ci`.
 
 `pnpm run verify` runs `pnpm run ci`, a Redis pre-flight, and then the package tests. Do not call bare `pnpm ci`. pnpm reserves that word and does not run the script.
 
@@ -59,6 +59,8 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 - Examples under `examples/` are host-app wiring. The SDK does not ship a UI.
 - Architecture choices live in `adr/`. Change a decision with a new ADR, not a silent edit.
 - Public API boundary, semver rules, deprecation policy, migration guarantees, and audited safe defaults live in [docs/stability.md](docs/stability.md) ([ADR 0032](adr/0032-stability-policy.md)).
+- Public environment variables are unified under `FILEVORA_*` (with `REDIS_URL` as the sole exception); HTTP routes use `/uploads/*` and `/files/*` ([ADR 0027](adr/0027-configuration-surface-1.0.md), [ADR 0028](adr/0028-public-naming-and-routes-1.0.md)).
+- Experimental features (`semanticSearch`, `aiDiagnostics`) are shipped and tested, marked `"experimental": true` in `docs/agents/capabilities.json`, and excluded from the 1.0 semver stability promise ([ADR 0030](adr/0030-experimental-features.md)).
 
 ## Rules that tests enforce
 
@@ -75,6 +77,6 @@ Filevora requires a host database (`FILEVORA_DATABASE_URL`), BullMQ on `REDIS_UR
 
 The package is published on npm as `filevora`. Publishing is a maintainer action, `pnpm release` (see `docs/releasing.md`), including `pnpm release rc` for a release candidate. That command needs Docker for the full tests. Agents working on this repository may run `pnpm release`, `pnpm release rc`, or `pnpm release:dry` only when the user explicitly asks for a release in the current request. Never run them on your own initiative, as part of another task, or because a change looks ready to ship. This rule applies to the coding agents the maintainer uses to change this SDK. It does not apply to applications or agents that install `filevora` from npm. Agents must never read or write `.env.release.local`.
 
-## Milestone history
+## Release history
 
-M0 through M11 are in the tree. M1 local storage is superseded by `adr/0023-stored-s3-redis.md`. The other milestones were foundations, resumable client, queue and worker, images, video and audio, S3, Postgres, PDF and tabular, retention, diagnostics, and hardening. Later work added GitHub Actions, gated networked S3, Postgres, and MySQL tests, PDF page previews, and a conditional FFmpeg WebP poster. The record of those releases is `CHANGELOG.md`.
+The record of releases and breaking changes is in `CHANGELOG.md`. Verification procedures (CI jobs, Docker full suite, recipes, schema upgrade tests, and doc tests) are documented in `docs/verification.md`.

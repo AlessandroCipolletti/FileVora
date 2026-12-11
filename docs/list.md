@@ -42,7 +42,7 @@ A tag may name its category: `kind:speech`, `language:italian`, `emotion:joyful`
 
 A missing key returns `DESCRIPTION_NOT_CONFIGURED`. The filter is not ignored.
 
-Every other filter is a SQL query on the host database. `GET /assets` lists ids for the same tenant.
+Every other filter is a SQL query on the host database.
 
 ## Examples
 

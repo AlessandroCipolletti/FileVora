@@ -4,7 +4,7 @@ Read this when you are adding Filevora to a project you are building. Do not inv
 
 Filevora is a library. The host authenticates. Filevora stores library items (binary objects and text assets), encodes versions, and signs download URLs. It does not create accounts, bill, or render UI.
 
-`createFiles` refuses to start unless `FILEVORA_DATABASE_URL` (or `metadata.url`), `REDIS_URL`, and S3 bucket settings are set. A SQLite database is `sqlite://` plus a file path, or the file path alone. Object bytes are only stored in S3 (MinIO locally). Processing jobs run on BullMQ. Run `npx filevora migrate` once, then `npx filevora worker` as a separate process. Do not encode inside the HTTP process. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set.
+`createFiles` refuses to start unless `FILEVORA_DATABASE_URL` (or `database.url`), `REDIS_URL`, and S3 bucket settings are set. A SQLite database is `sqlite://` plus a file path, or the file path alone. Object bytes are only stored in S3 (MinIO locally). Processing jobs run on BullMQ. Run `npx filevora migrate` once, then `npx filevora worker` as a separate process. Do not encode inside the HTTP process. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set.
 
 Your domain tables should store Filevora asset ids. Do not copy encode paths or a second asset table for the same bytes.
 

@@ -1,6 +1,6 @@
 # Install
 
-The package name is `filevora`. Install it from npm (`filevora@^0.5.0` after this release). It is ESM, and Node 22.13+ can `require()` the same entry points. Node 22 may print its own ExperimentalWarning for that `require()` of an ES module. The SQLite ExperimentalWarning is filtered. `bin/filevora.js` calls `runCli`. From a checkout:
+The package name is `filevora`. Install it from npm (`pnpm add filevora` or `npm install filevora`). It is ESM, and Node 22.13+ can `require()` the same entry points. Node 22 may print its own ExperimentalWarning for that `require()` of an ES module. The SQLite ExperimentalWarning is filtered. `bin/filevora.js` calls `runCli`. From a checkout:
 
 ```bash
 pnpm install
@@ -29,7 +29,7 @@ Store `fileId` from `POST /uploads`, `POST /files/from-url`, `POST /files/text`,
 
 `createFiles` throws `INVALID_CONFIG` without a database URL, `REDIS_URL`, and an S3 bucket. There is no filesystem object store and no filesystem queue.
 
-The scheme is the driver: `postgres://` or `postgresql://`, `mysql://` or `mariadb://`, `sqlite://` or a file path. The database is one the host already runs. `npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. `GET /files` filters the signed-in tenant. `GET /assets` lists ids. See `docs/agents/list.md`. Verify with `npx filevora doctor --json`.
+The scheme is the driver: `postgres://` or `postgresql://`, `mysql://` or `mariadb://`, `sqlite://` or a file path. The database is one the host already runs. `npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. `GET /files` lists and filters files for the signed-in tenant. See `docs/agents/list.md`. Verify with `npx filevora doctor --json`.
 
 `FILEVORA_MALWARE_SCAN` is optional. Leave it unset to skip scanning. `clamav` scans the stored original before encoding. `FILEVORA_EXIF_STRIP` defaults to `gps`. `FILEVORA_TYPE_MAX_BYTES` is a comma-separated list of `mime=bytes` limits checked against the sniffed type.
 

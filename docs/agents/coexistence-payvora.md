@@ -5,7 +5,7 @@ Filevora and Payvora are independent packages. Filevora does not depend on Payvo
 A host application can install both in one project:
 
 - Packages and binaries stay separate: `filevora` and `payvora`.
-- Environment prefixes stay separate: `FILEVORA_*` / `FILES_*` and `PAYVORA_*`.
+- Environment prefixes stay separate: `FILEVORA_*` (plus `REDIS_URL`) and `PAYVORA_*`.
 - The same database URL is allowed. Filevora migrates `filevora_*` tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`). Payvora migrates `payvora_*` tables. Each SDK manages its own pool.
 - Mount each HTTP adapter on its own route prefix (for example `/api/files` for Filevora and `/api/billing` for Payvora).
 - Run each worker process separately (`npx filevora worker` and `npx payvora worker run --register ...`).
