@@ -22,13 +22,13 @@ const KEY_B = 'signing-key-previous-b';
 
 test('verifyDeliveryToken reports expiry, tampering, and key rotation', () => {
   const claims = {
-    assetId: 'file_1',
+    fileId: 'file_1',
     version: 'original',
     exp: Math.floor(Date.now() / 1000) + 60,
     salt: 'salt-a',
   };
   const current = signDeliveryToken(KEY_A, claims);
-  assert.equal(verifyDeliveryToken(current, [KEY_A, KEY_B]).assetId, 'file_1');
+  assert.equal(verifyDeliveryToken(current, [KEY_A, KEY_B]).fileId, 'file_1');
   const previous = signDeliveryToken(KEY_B, claims);
   assert.equal(verifyDeliveryToken(previous, [KEY_A, KEY_B]).salt, 'salt-a');
   assert.throws(
@@ -126,7 +126,7 @@ test('stored mode signs private URLs and serves public URLs without a signature'
       Buffer.from(token.split('.')[0] ?? '', 'base64url').toString('utf8'),
     ) as { f: string; n: string; s: string };
     const expired = signDeliveryToken(KEY_A, {
-      assetId: payload.f,
+      fileId: payload.f,
       version: payload.n,
       exp: 1,
       salt: payload.s,
@@ -140,7 +140,7 @@ test('stored mode signs private URLs and serves public URLs without a signature'
     );
 
     const previous = signDeliveryToken(KEY_B, {
-      assetId: payload.f,
+      fileId: payload.f,
       version: payload.n,
       exp: Math.floor(Date.now() / 1000) + 60,
       salt: payload.s,

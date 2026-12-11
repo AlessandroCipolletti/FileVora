@@ -44,9 +44,9 @@ async function roundTrip(url: string, label: string): Promise<void> {
     await files.process(created.id, {}, { principal });
     await runWorker({ once: true, options: workerConfigOptions(files.config) });
     const loaded = await files.get(created.id, { principal });
-    assert.equal(loaded.asset?.fileId, created.id);
+    assert.equal(loaded.info?.fileId, created.id);
     assert.equal(loaded.uploadState, 'verified');
-    assert.equal(loaded.asset?.versions._original?.status, 'ready');
+    assert.equal(loaded.info?.versions._original?.status, 'ready');
     assert.ok(loaded.variants.some((variant) => variant.name === 'thumbnail'));
     const page = await files.list({}, { principal });
     assert.ok(page.items.some((item) => item.id === created.id));

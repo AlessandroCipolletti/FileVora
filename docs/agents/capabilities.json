@@ -148,7 +148,7 @@
     "Audio tools use ffmpeg. audio.transcode writes mp3, aac, ogg, or wav. audio.loudnorm uses loudnorm at EBU R128 (-23 LUFS). audio.waveform writes a PNG and JSON peaks. audio.describe writes probe metadata. Presets audio-mp3, audio-aac, audio-loudnorm, audio-waveform, and audio-describe.",
     "Direct S3 upload: POST /uploads/direct signs a single PUT or multipart part URLs. POST /uploads/direct/:uploadId/complete heads the object, checks size and sniffed type, applies the EXIF policy, runs the malware scanner, and queues the same preset pipeline. Only S3 can sign. filesystemStorage is unsupported. Bucket CORS must expose ETag. See docs/direct-upload.md.",
     "Framework helpers are filevora/next, filevora/express, filevora/fastify, filevora/hono, and optional filevora/react. They do not render UI. useUpload and useFileProgress return state. filevora/client does not import Node builtins.",
-    "Gemini descriptions are stored mode only. FILEVORA_GEMINI_API_KEY, FILEVORA_DESCRIBE_ASSETS (default false), and describe on create. POST /files/:id/describe retriggers. Tag list filters do not need the key. q, descriptionStatus, and hasDescription do. A description replaces Gemini tags and leaves manual tags. Content is sent to Google only when a description runs. Every processing path starts a requested description once. Progress snapshots, SSE, and webhook bodies carry an optional description { status, terminal, errorCode? }, and webhooks description.completed and description.failed are sent when it finishes. See docs/descriptions.md and docs/list.md.",
+    "Gemini descriptions are stored mode only. FILEVORA_GEMINI_API_KEY, FILEVORA_DESCRIBE_FILES (default false), and describe on create. POST /files/:id/describe retriggers. Tag list filters do not need the key. q, descriptionStatus, and hasDescription do. A description replaces Gemini tags and leaves manual tags. Content is sent to Google only when a description runs. Every processing path starts a requested description once. Progress snapshots, SSE, and webhook bodies carry an optional description { status, terminal, errorCode? }, and webhooks description.completed and description.failed are sent when it finishes. See docs/descriptions.md and docs/list.md.",
     "GET /files filters by type, date, size, mime, filename, duration, dimensions, visibility, preset, and processing status. Tag filters do not need a Gemini key. q, descriptionStatus, and hasDescription need FILEVORA_GEMINI_API_KEY. document means PDF, text, CSV, and Office. type=text is a text-only asset. There is no separate search endpoint.",
     "Private assets are served with HMAC delivery URLs or S3 presigned URLs. signProxyUrl always uses HMAC /content. mintDownloadTicket returns a short-lived attachment URL. Optional Redis caches delivery maps under filevora:delivery:. Public assets use /public. FILEVORA_SIGNING_SECRET is a comma-separated key list. A missing asset card is private. See docs/access-control.md.",
     "An agent adding Filevora to another app follows docs/agents/host-integration.md: authenticate to a principal, map workspace to tenantId, pick web-optimized or media-library, and use attrs, tags, favorites, text assets, signProxyUrl, and mintDownloadTicket instead of a second file stack.",
@@ -203,16 +203,16 @@
       {
         "module": "filevora/server",
         "symbols": [
-          "AssetTransform",
-          "AssetTransformInput",
-          "AssetTransformOperation",
           "CleanupReport",
-          "CreateSessionInput",
+          "CreateUploadInput",
           "DeliveryClaims",
           "DirectUploadGrant",
           "DoctorReport",
           "Explainer",
           "FileSdkError",
+          "FileTransform",
+          "FileTransformInput",
+          "FileTransformOperation",
           "Files",
           "FilesOptions",
           "ListQueryInput",
@@ -229,9 +229,9 @@
           "WebhookBody",
           "WebhookEventName",
           "WebhookRequest",
-          "assetTransformSchema",
           "createFiles",
           "explainError",
+          "fileTransformSchema",
           "isFileSdkError",
           "listPresets",
           "redactConfig",
@@ -257,25 +257,25 @@
         "module": "filevora/types",
         "symbols": [
           "AbortMultipartInput",
-          "AssetInfo",
-          "AssetKind",
-          "AssetProcessingStatus",
-          "AssetTransform",
-          "AssetTransformInput",
-          "AssetTransformOperation",
-          "AssetVersionInfo",
           "CompleteMultipartInput",
           "DeliveryResult",
           "DeliveryTarget",
+          "FileInfo",
+          "FileKind",
           "FileOperation",
+          "FileProcessingStatus",
           "FileRecord",
           "FileSdkErrorShape",
+          "FileTransform",
+          "FileTransformInput",
+          "FileTransformOperation",
           "FileVariant",
+          "FileVersionInfo",
           "InactivityEvidence",
           "JobState",
           "MetadataExport",
           "MultipartInit",
-          "MultipartSession",
+          "MultipartUpload",
           "NormalizeColumn",
           "NormalizeRequest",
           "NormalizeResult",
@@ -680,7 +680,7 @@
           "params": {
             "fileId": "string"
           },
-          "body": "{ preset?: string, replace?: boolean, operations?: AssetTransformOperation[], webhook?: { url, secret? } }"
+          "body": "{ preset?: string, replace?: boolean, operations?: FileTransformOperation[], webhook?: { url, secret? } }"
         },
         "response": {
           "status": 202,
@@ -1113,7 +1113,7 @@
         "type": "number"
       },
       {
-        "key": "upload.sessionTtlSeconds",
+        "key": "upload.ttlSeconds",
         "type": "number"
       },
       {
@@ -1479,7 +1479,7 @@
         "default": 900
       },
       {
-        "key": "FILEVORA_DESCRIBE_ASSETS",
+        "key": "FILEVORA_DESCRIBE_FILES",
         "option": "descriptions.enabled",
         "type": "string",
         "enum": [
@@ -1935,8 +1935,8 @@
         "default": 8388608
       },
       {
-        "key": "FILEVORA_UPLOAD_SESSION_TTL_SECONDS",
-        "option": "upload.sessionTtlSeconds",
+        "key": "FILEVORA_UPLOAD_TTL_SECONDS",
+        "option": "upload.ttlSeconds",
         "type": "string",
         "default": 86400
       },

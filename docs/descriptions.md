@@ -4,11 +4,11 @@ Filevora can describe an image, video, audio file, or PDF with Google Gemini and
 
 ## When a description runs
 
-`describe` on an upload, URL import, or direct S3 registration overrides `FILEVORA_DESCRIBE_ASSETS` for that asset.
+`describe` on an upload, URL import, or direct S3 registration overrides `FILEVORA_DESCRIBE_FILES` for that asset.
 
 - `describe: true` runs a description when a Gemini key and a database are configured.
 - `describe: false` does not, even if the default is on.
-- Omit `describe` and the default `FILEVORA_DESCRIBE_ASSETS` applies. The default is `false`.
+- Omit `describe` and the default `FILEVORA_DESCRIBE_FILES` applies. The default is `false`.
 
 The work is a BullMQ job. Creating the asset does not wait for Gemini and a failed description does not fail the asset. `description_status` is `pending`, `done`, or `failed`. `description_error` explains a failure. `described_at` and `description_model` record the success.
 

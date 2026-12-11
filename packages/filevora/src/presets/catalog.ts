@@ -1,6 +1,6 @@
 import {
   isFrameOperation,
-  type AssetTransformOperation,
+  type FileTransformOperation,
 } from '../transform/schema.js';
 import {
   type CustomPreset,
@@ -13,7 +13,7 @@ export type PresetDelivery = 'legacy' | 'versions' | 'transform';
 
 export interface PresetOutput {
   version: string;
-  operations: AssetTransformOperation[];
+  operations: FileTransformOperation[];
 }
 
 export interface NamedPreset {

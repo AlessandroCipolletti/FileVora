@@ -295,7 +295,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
-      body: '{ preset?: string, replace?: boolean, operations?: AssetTransformOperation[], webhook?: { url, secret? } }',
+      body: '{ preset?: string, replace?: boolean, operations?: FileTransformOperation[], webhook?: { url, secret? } }',
     },
     response: {
       status: 202,

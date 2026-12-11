@@ -59,7 +59,7 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` | `processing.videoMaxOutputHeight` | `1080` | `stable` |
 | `FILEVORA_IMAGE_MAX_PIXELS` | `processing.imageMaxPixels` | `40000000` | `stable` |
 | `FILEVORA_UPLOAD_CHUNK_BYTES` | `upload.chunkBytes` | `8388608` | `stable` |
-| `FILEVORA_UPLOAD_SESSION_TTL_SECONDS` | `upload.sessionTtlSeconds` | `86400` | `stable` |
+| `FILEVORA_UPLOAD_TTL_SECONDS` | `upload.ttlSeconds` | `86400` | `stable` |
 | `FILEVORA_DELIVERY_URL_TTL_SECONDS` | `delivery.urlTtlSeconds` | `900` | `stable` |
 | `FILEVORA_ACCESS_LOGGING_ENABLED` | `delivery.accessLoggingEnabled` | `false` | `stable` |
 | `FILEVORA_DELIVERY_URL_CACHE_ENABLED` | `delivery.cacheEnabled` | `true` | `stable` |
@@ -70,7 +70,7 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_INACTIVITY_EVIDENCE` | `retention.inactivityEvidence` | `application-touch` | `stable` |
 | `FILEVORA_RETENTION_GRACE_DAYS` | `retention.gracePeriodDays` | `7` | `stable` |
 | `FILEVORA_CLEANUP_INTERVAL_MINUTES` | `retention.cleanupIntervalMinutes` | `60` | `stable` |
-| `FILEVORA_DESCRIBE_ASSETS` | `descriptions.enabled` | `false` | `stable` |
+| `FILEVORA_DESCRIBE_FILES` | `descriptions.enabled` | `false` | `stable` |
 | `FILEVORA_GEMINI_API_KEY` | `descriptions.apiKey` | — | `stable` |
 | `FILEVORA_GEMINI_MODEL` | `descriptions.model` | `gemini-3.5-flash-lite` | `stable` |
 | `FILEVORA_DESCRIBE_VIDEO_HEIGHT` | `descriptions.videoHeight` | `720` | `stable` |
@@ -134,7 +134,7 @@ These options are passed in TypeScript (`FilesOptions`) and do not have environm
 - **Storage**: S3-compatible object storage (`FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, `FILEVORA_S3_SECRET_ACCESS_KEY`). Object keys use `{tenantHash}/{fileId}_{version}.{ext}`. Processing copies an object to `processing.tempDir` (`FILEVORA_WORKER_TEMP_DIR`) for Sharp or FFmpeg and writes the result back to S3.
 - **Queue & worker**: `REDIS_URL` is required for the BullMQ processing queue. Asset ids are not stored in Redis. Workers: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
 - **Presets & thumbnails**: Built-in names, custom presets, and `FILEVORA_PRESETS` are in `docs/presets.md`. `FILEVORA_THUMBNAIL_WIDTH` (or `defaults.thumbnailWidth`) is `320` or `480` (default `480`). Any other value fails with `INVALID_CONFIG`.
-- **Descriptions & semantic search (experimental)**: `FILEVORA_GEMINI_API_KEY` enables asset descriptions and semantic search. `FILEVORA_DESCRIBE_ASSETS` defaults to `false`. `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `FILEVORA_DESCRIBE_VIDEO_HEIGHT` defaults to `720`. Semantic search is **experimental** (excluded from the 1.0 semver stability promise) and uses `FILEVORA_EMBEDDING_MODEL` (`gemini-embedding-2`), `FILEVORA_EMBEDDING_DIMENSIONS` (`768`), `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` (`0.65`), and `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` (`100`). See `docs/descriptions.md` and `docs/search.md`.
+- **Descriptions & semantic search (experimental)**: `FILEVORA_GEMINI_API_KEY` enables asset descriptions and semantic search. `FILEVORA_DESCRIBE_FILES` defaults to `false`. `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `FILEVORA_DESCRIBE_VIDEO_HEIGHT` defaults to `720`. Semantic search is **experimental** (excluded from the 1.0 semver stability promise) and uses `FILEVORA_EMBEDDING_MODEL` (`gemini-embedding-2`), `FILEVORA_EMBEDDING_DIMENSIONS` (`768`), `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` (`0.65`), and `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` (`100`). See `docs/descriptions.md` and `docs/search.md`.
 - **AI diagnostics (experimental)**: `FILEVORA_DIAGNOSTICS_AI_*` (`diagnostics.aiEnabled`, `diagnostics.aiProvider`, `diagnostics.aiModel`, `diagnostics.aiMaxCostUsd`, `diagnostics.aiRedact`) and `explainError(error, explainer?)` are **experimental** (in-process `Explainer` hook only; no built-in LLM provider client). See `adr/0030-experimental-features.md`.
 - **Delivery & cache**: Private downloads use `FILEVORA_SIGNING_SECRET` (comma-separated for key rotation). `FILEVORA_DEFAULT_VISIBILITY` defaults to `private`. `FILEVORA_DELIVERY_URL_CACHE_ENABLED` defaults to `true`, with TTL `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` (`300`), stored in Redis under `filevora:delivery:`. See `docs/access-control.md`.
 - **Remote URL import**: `POST /files/from-url` imports an http or https file URL. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or `FILEVORA_MAX_FILE_BYTES`, whichever is smaller). Private addresses are blocked unless `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (redirects can never target private addresses).

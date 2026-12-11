@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fail } from '../errors/error.js';
 import {
-  assetTransformOperationSchema,
+  fileTransformOperationSchema,
   assertFrameOptions,
   isFrameOperation,
   isAudioToolOperation,
@@ -10,7 +10,7 @@ import {
   mediaFamily,
   parseAssetTransform,
   validOperations,
-  type AssetTransformOperation,
+  type FileTransformOperation,
 } from '../transform/schema.js';
 import type { CustomPresetMap } from './schema.js';
 import {
@@ -24,14 +24,14 @@ const requestSchema = z
   .object({
     preset: z.string().min(1).optional(),
     replace: z.boolean().optional(),
-    operations: z.array(assetTransformOperationSchema).max(8).optional(),
+    operations: z.array(fileTransformOperationSchema).max(8).optional(),
   })
   .strict();
 
 export type ExpandedTransform =
   | {
       mode: 'operations';
-      operations: AssetTransformOperation[];
+      operations: FileTransformOperation[];
       replace: boolean;
     }
   | {
@@ -204,7 +204,7 @@ export function framePresetFromPayload(
       z
         .object({
           version: z.string().min(1),
-          operations: z.array(assetTransformOperationSchema).min(1).max(4),
+          operations: z.array(fileTransformOperationSchema).min(1).max(4),
         })
         .strict(),
     )
@@ -243,7 +243,7 @@ export function pdfStillPresetFromPayload(
       z
         .object({
           version: z.string().min(1),
-          operations: z.array(assetTransformOperationSchema).min(1).max(1),
+          operations: z.array(fileTransformOperationSchema).min(1).max(1),
         })
         .strict(),
     )
@@ -279,7 +279,7 @@ export function audioToolPresetFromPayload(
       z
         .object({
           version: z.string().min(1),
-          operations: z.array(assetTransformOperationSchema).min(1).max(1),
+          operations: z.array(fileTransformOperationSchema).min(1).max(1),
         })
         .strict(),
     )
@@ -305,7 +305,7 @@ export function audioToolPresetFromPayload(
 }
 
 function audioToolPreset(
-  operations: AssetTransformOperation[],
+  operations: FileTransformOperation[],
 ): NamedPreset | undefined {
   if (
     operations.length === 0 ||
@@ -334,7 +334,7 @@ function audioToolPreset(
 }
 
 function pdfStillPreset(
-  operations: AssetTransformOperation[],
+  operations: FileTransformOperation[],
 ): NamedPreset | undefined {
   if (
     operations.length !== 1 ||
@@ -352,7 +352,7 @@ function pdfStillPreset(
 }
 
 function framePreset(
-  operations: AssetTransformOperation[],
+  operations: FileTransformOperation[],
 ): NamedPreset | undefined {
   if (
     operations.length === 0 ||

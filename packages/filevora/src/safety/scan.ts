@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { fail } from '../errors/error.js';
 
 export interface MalwareScanInput {
-  assetId: string;
+  fileId: string;
   mime: string;
   /** Filesystem path of the stored original, when the bytes are on disk. */
   path?: string;

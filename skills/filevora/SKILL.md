@@ -25,7 +25,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | PDF pages, merge, split | `pdf.pages` (`pdf-pages`, `pdf-cover`), `POST /files/merge-pdf`, `POST /files/:fileId/split` | Page images require Poppler `pdftoppm`; missing binary fails with `PROCESSOR_UNAVAILABLE` |
 | URL import | `POST /files/from-url` / `createFromUrl` | Progressive `http(s)` file URLs only; SSRF-checked |
 | Direct S3 upload | `POST /uploads/direct`, `POST /uploads/direct/:uploadId/complete`, `uploadDirect` | Requires S3 bucket CORS exposing `ETag` |
-| AI descriptions | Gemini descriptions (`POST /files/:fileId/describe`) | Set `FILEVORA_GEMINI_API_KEY` plus `FILEVORA_DESCRIBE_ASSETS=true` or per-asset `describe: true` |
+| AI descriptions | Gemini descriptions (`POST /files/:fileId/describe`) | Set `FILEVORA_GEMINI_API_KEY` plus `FILEVORA_DESCRIBE_FILES=true` or per-asset `describe: true` |
 | Semantic search (experimental) | `POST /files/semantic-search`, `files.semanticSearch`, MCP `semantic_search_files` | **Experimental** (excluded from 1.0 semver stability). Requires `FILEVORA_GEMINI_API_KEY`; vectors are written when a description finishes |
 | AI diagnostics (experimental) | `explainError(error, explainer?)`, `FILEVORA_DIAGNOSTICS_AI_*` | **Experimental** (excluded from 1.0 semver stability). In-process `Explainer` hook only; no built-in LLM provider |
 | Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |

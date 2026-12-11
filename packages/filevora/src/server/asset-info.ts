@@ -1,13 +1,13 @@
 import type {
-  AssetInfo,
-  AssetKind,
-  AssetProcessingStatus,
-  AssetVersionInfo,
+  FileInfo,
+  FileKind,
+  FileProcessingStatus,
   FileRecord,
+  FileVersionInfo,
   ProcessingState,
 } from '../types/index.js';
 
-const KIND_BY_MIME: Array<[RegExp, AssetKind]> = [
+const KIND_BY_MIME: Array<[RegExp, FileKind]> = [
   [/^image\//, 'image'],
   [/^video\//, 'video'],
   [/^audio\//, 'audio'],
@@ -16,14 +16,14 @@ const KIND_BY_MIME: Array<[RegExp, AssetKind]> = [
   [/spreadsheetml/, 'tabular'],
 ];
 
-export function kindFromMime(mime: string | null | undefined): AssetKind {
+export function kindFromMime(mime: string | null | undefined): FileKind {
   if (!mime) return 'other';
   return KIND_BY_MIME.find(([pattern]) => pattern.test(mime))?.[1] ?? 'other';
 }
 
 export function processingStatusFor(
   state: ProcessingState,
-): AssetProcessingStatus {
+): FileProcessingStatus {
   if (state === 'queued') return 'queued';
   if (state === 'processing' || state === 'retrying') return 'processing';
   if (state === 'ready') return 'completed';
@@ -36,9 +36,9 @@ export function processingStatusFor(
 export function toAssetInfo(
   record: FileRecord,
   opts: { detailed: boolean; originalUrl?: string } = { detailed: true },
-): AssetInfo {
+): FileInfo {
   const mime = record.detectedMime ?? record.declaredMime;
-  const versions: Record<string, AssetVersionInfo> = {};
+  const versions: Record<string, FileVersionInfo> = {};
   if (record.uploadState === 'verified') {
     versions._original = {
       version: '_original',

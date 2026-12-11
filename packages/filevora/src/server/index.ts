@@ -42,7 +42,7 @@ export function createFiles(
 }
 
 export type {
-  CreateSessionInput,
+  CreateUploadInput,
   DirectUploadGrant,
   OpenedContent,
   RequestContext,
@@ -52,10 +52,10 @@ export type {
 } from './service.js';
 export type { ListQueryInput } from './list-query.js';
 export {
-  assetTransformSchema,
-  type AssetTransform,
-  type AssetTransformInput,
-  type AssetTransformOperation,
+  fileTransformSchema,
+  type FileTransform,
+  type FileTransformInput,
+  type FileTransformOperation,
 } from '../transform/schema.js';
 export type { FilesOptions, ResolvedConfig };
 export { redactConfig } from '../config/load.js';

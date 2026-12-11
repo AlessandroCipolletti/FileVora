@@ -224,7 +224,7 @@
           "minimum": 1,
           "maximum": 10
         },
-        "sessionTtlSeconds": {
+        "ttlSeconds": {
           "type": "integer",
           "minimum": 60,
           "maximum": 604800

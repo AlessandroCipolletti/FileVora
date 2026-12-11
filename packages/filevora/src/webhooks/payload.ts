@@ -117,7 +117,7 @@ export async function webhookProgress(
   const salt = row.url_salt ?? '';
   const signed = (version: string) =>
     `${base}/content/${signDeliveryToken(secret, {
-      assetId: fileId,
+      fileId,
       version: versionTokenName(version),
       exp,
       salt,

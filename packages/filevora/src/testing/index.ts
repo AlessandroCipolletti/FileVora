@@ -166,7 +166,7 @@ export async function uploadBytes(
  */
 export async function assertProgress(
   harness: TestFiles,
-  assetId: string,
+  fileId: string,
   expected: {
     state?: string;
     terminal?: boolean;
@@ -175,7 +175,7 @@ export async function assertProgress(
   },
 ): Promise<ProgressEvent> {
   const event = await harness.files.processingSnapshot(
-    assetId,
+    fileId,
     { principal: harness.principal },
     { baseUrl: 'http://files.test' },
   );
@@ -194,7 +194,7 @@ export async function assertProgress(
 
 /** Sign a `/content` URL with the test signing secret. */
 export function signTestDeliveryUrl(
-  assetId: string,
+  fileId: string,
   options: {
     version?: string;
     expiresIn?: number;
@@ -209,7 +209,7 @@ export function signTestDeliveryUrl(
   const token = signDeliveryToken(
     options.secret ?? 'filevora-test-signing-secret',
     {
-      assetId,
+      fileId,
       version:
         options.version === '_original' || !options.version
           ? 'original'

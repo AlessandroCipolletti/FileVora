@@ -70,7 +70,7 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT: '720',
   FILEVORA_IMAGE_MAX_PIXELS: '10000000',
   FILEVORA_UPLOAD_CHUNK_BYTES: '1048576',
-  FILEVORA_UPLOAD_SESSION_TTL_SECONDS: '7200',
+  FILEVORA_UPLOAD_TTL_SECONDS: '7200',
   FILEVORA_DELIVERY_URL_TTL_SECONDS: '600',
   FILEVORA_ACCESS_LOGGING_ENABLED: 'true',
   FILEVORA_DELIVERY_URL_CACHE_ENABLED: 'false',
@@ -113,7 +113,7 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_THUMBNAIL_WIDTH: '320',
   FILEVORA_PRESETS:
     '{"square-100":{"family":"image","operations":[{"op":"image.resize","width":100,"height":100}]}}',
-  FILEVORA_DESCRIBE_ASSETS: 'true',
+  FILEVORA_DESCRIBE_FILES: 'true',
   FILEVORA_GEMINI_API_KEY: 'sample-gemini-api-key',
   FILEVORA_GEMINI_MODEL: 'gemini-2.5-flash',
   FILEVORA_DESCRIBE_VIDEO_HEIGHT: '360',
@@ -164,7 +164,7 @@ test('every manifest env var is in ENV_OPTION_MAP and read by resolveConfig', ()
     if (key === 'FILEVORA_DEFAULT_VISIBILITY') {
       env.FILEVORA_ALLOW_PUBLIC_FILES = 'true';
     }
-    if (key === 'FILEVORA_DESCRIBE_ASSETS') {
+    if (key === 'FILEVORA_DESCRIBE_FILES') {
       env.FILEVORA_GEMINI_API_KEY = SAMPLE_ENV_VALUES.FILEVORA_GEMINI_API_KEY;
     }
     if (key === 'FILEVORA_DIAGNOSTICS_AI_ENABLED') {
@@ -251,6 +251,7 @@ test('zero legacy FILES_* env var names remain outside CHANGELOG.md, docs/migrat
 
 test('doctor warns on legacy FILES_* and unknown FILEVORA_* env vars with suggestions', async () => {
   const legacyKey = `${LEGACY_PREFIX}S3_BUCKET`;
+  const legacyTtlKey = `${LEGACY_PREFIX}UPLOAD_SESSION_TTL_SECONDS`;
   const report = await runDoctor(
     {
       env: 'test',
@@ -262,7 +263,10 @@ test('doctor warns on legacy FILES_* and unknown FILEVORA_* env vars with sugges
     },
     {
       [legacyKey]: 'old-bucket',
+      [legacyTtlKey]: '3600',
       FILEVORA_S3_BUKCET: 'typo-bucket',
+      FILEVORA_UPLOAD_SESSION_TTL_SECONDS: '3600',
+      FILEVORA_DESCRIBE_ASSETS: 'true',
     },
   );
   const envCheck = report.checks.find((check) => check.id === 'env');
@@ -272,4 +276,6 @@ test('doctor warns on legacy FILES_* and unknown FILEVORA_* env vars with sugges
   const combined = `${envCheck.message} ${envCheck.fix ?? ''}`;
   assert.match(combined, /FILEVORA_S3_BUCKET/);
   assert.match(combined, /FILEVORA_S3_BUKCET/);
+  assert.match(combined, /FILEVORA_UPLOAD_TTL_SECONDS/);
+  assert.match(combined, /FILEVORA_DESCRIBE_FILES/);
 });

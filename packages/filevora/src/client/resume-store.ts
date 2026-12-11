@@ -1,7 +1,7 @@
 export interface ResumeRecord {
   fingerprint: string;
   endpoint: string;
-  sessionId: string;
+  uploadId: string;
   fileId: string;
   idempotencyKey: string;
   partSize: number;

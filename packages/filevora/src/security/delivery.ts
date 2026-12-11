@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { fail } from '../errors/error.js';
 
 export interface DeliveryClaims {
-  assetId: string;
+  fileId: string;
   /** `original` or a version name such as `thumbnail`. */
   version: string;
   exp: number;
@@ -24,7 +24,7 @@ export function signDeliveryToken(
   claims: DeliveryClaims,
 ): string {
   const payload: Record<string, string | number> = {
-    f: claims.assetId,
+    f: claims.fileId,
     n: claims.version,
     exp: claims.exp,
     s: claims.salt,
@@ -101,7 +101,7 @@ export function verifyDeliveryToken(
       ? record.disp
       : undefined;
   return {
-    assetId: record.f,
+    fileId: record.f,
     version: record.n,
     exp: record.exp,
     salt,

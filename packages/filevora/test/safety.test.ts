@@ -178,7 +178,7 @@ test('the ClamAV adapter reads an INSTREAM verdict', async () => {
     });
     assert.equal(
       await scanner.scan({
-        assetId: 'file_a',
+        fileId: 'file_a',
         mime: 'image/png',
         bytes: Buffer.from('eicar'),
       }),

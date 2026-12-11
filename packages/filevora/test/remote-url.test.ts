@@ -190,7 +190,7 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
       { url: `${base}/dot.png` },
       { principal },
     );
-    assert.equal(created.asset?.fileId, created.id);
+    assert.equal(created.info?.fileId, created.id);
     assert.equal(created.uploadState, 'uploading');
     const done = await waitFor(files, created.id);
     assert.equal(done.uploadState, 'verified');

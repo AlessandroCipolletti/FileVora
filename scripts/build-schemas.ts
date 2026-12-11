@@ -279,7 +279,7 @@ export function buildConfigSchema(): Record<string, unknown> {
           partConcurrency: { type: 'integer', minimum: 1, maximum: 16 },
           fileConcurrency: { type: 'integer', minimum: 1, maximum: 16 },
           retryMaxAttempts: { type: 'integer', minimum: 1, maximum: 10 },
-          sessionTtlSeconds: { type: 'integer', minimum: 60, maximum: 604800 },
+          ttlSeconds: { type: 'integer', minimum: 60, maximum: 604800 },
         },
       },
       delivery: {

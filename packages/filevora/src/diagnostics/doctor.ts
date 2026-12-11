@@ -360,12 +360,17 @@ export async function runDoctor(
   };
 }
 
+const RENAMED_ENV_KEYS: Record<string, string> = {
+  FILEVORA_UPLOAD_SESSION_TTL_SECONDS: 'FILEVORA_UPLOAD_TTL_SECONDS',
+  FILEVORA_DESCRIBE_ASSETS: 'FILEVORA_DESCRIBE_FILES',
+};
+
 function envVarsCheck(env: NodeJS.ProcessEnv): DoctorCheck {
   const warnings: string[] = [];
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined || value === '') continue;
     if (key.startsWith('FILEVORA_') && !KNOWN_ENV_KEYS.has(key)) {
-      const suggestion = closestEnvKey(key);
+      const suggestion = RENAMED_ENV_KEYS[key] ?? closestEnvKey(key);
       warnings.push(`${key} (did you mean ${suggestion}?)`);
       continue;
     }
@@ -405,6 +410,10 @@ function suggestLegacyReplacement(key: string): string {
     return 'FILEVORA_DATABASE_URL';
   }
   if (tail === 'POSTGRES_SCHEMA') return 'FILEVORA_DATABASE_SCHEMA';
+  if (tail === 'UPLOAD_SESSION_TTL_SECONDS') {
+    return 'FILEVORA_UPLOAD_TTL_SECONDS';
+  }
+  if (tail === 'DESCRIBE_ASSETS') return 'FILEVORA_DESCRIBE_FILES';
   const renamed = `FILEVORA_${tail}`;
   if (KNOWN_ENV_KEYS.has(renamed)) return renamed;
   return closestEnvKey(renamed);

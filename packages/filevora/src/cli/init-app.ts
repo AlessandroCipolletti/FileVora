@@ -261,7 +261,7 @@ function envTemplate(databaseUrl?: string): string {
     'FILEVORA_THUMBNAIL_WIDTH=480',
     '# Optional. Omit the key and descriptions stay off.',
     '# FILEVORA_GEMINI_API_KEY=',
-    '# FILEVORA_DESCRIBE_ASSETS=false',
+    '# FILEVORA_DESCRIBE_FILES=false',
     'FILEVORA_DEFAULT_VISIBILITY=private',
     'FILEVORA_SIGNING_SECRET=replace-with-a-long-random-string',
   ];

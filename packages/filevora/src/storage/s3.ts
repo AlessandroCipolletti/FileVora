@@ -18,7 +18,7 @@ import type {
   AbortMultipartInput,
   CompleteMultipartInput,
   MultipartInit,
-  MultipartSession,
+  MultipartUpload,
   ObjectMetadata,
   PutObjectInput,
   SignDownloadInput,
@@ -110,7 +110,7 @@ export function createS3Storage(settings: S3Settings): StorageDriver {
     },
     async createMultipartUpload(
       input: MultipartInit,
-    ): Promise<MultipartSession> {
+    ): Promise<MultipartUpload> {
       const result = await client.send(
         new CreateMultipartUploadCommand({
           Bucket: bucket,

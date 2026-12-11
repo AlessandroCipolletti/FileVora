@@ -64,7 +64,7 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `safety.exif` | `FILEVORA_EXIF_STRIP` | `'gps'` | Strips GPS location metadata from image versions by default. |
 | `remote.allowPrivate` | `FILEVORA_REMOTE_ALLOW_PRIVATE` | `false` | Blocks private, loopback, and cloud metadata IPs on `POST /files/from-url` (SSRF protection). |
 | `webhooks.allowLoopback` | `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK` | `false` in production (`true` in dev/test) | Blocks loopback webhook targets in production unless explicitly enabled. |
-| `descriptions.enabled` | `FILEVORA_DESCRIBE_ASSETS` | `false` | No file content is sent to Google Gemini without explicit opt-in. |
+| `descriptions.enabled` | `FILEVORA_DESCRIBE_FILES` | `false` | No file content is sent to Google Gemini without explicit opt-in. |
 | `diagnostics.aiEnabled` | `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `false` | No diagnostic data is sent to an external AI provider without opt-in. |
 | `diagnostics.aiRedact` | `FILEVORA_DIAGNOSTICS_AI_REDACT` | `true` | Redacts secrets and connection strings before any diagnostic export. |
 | `strict` | `FILEVORA_CONFIG_STRICT` | `true` | Rejects unknown or unsafe configuration rather than silently ignoring it. |

@@ -4,7 +4,7 @@ Human guide: [docs/descriptions.md](../descriptions.md).
 
 - Descriptions run only when `FILEVORA_GEMINI_API_KEY` is set. Without it, `describe: true` returns `DESCRIPTION_NOT_CONFIGURED`. The database is already required.
 - `describe: true` without `FILEVORA_GEMINI_API_KEY` returns `DESCRIPTION_NOT_CONFIGURED`. The message names that variable.
-- Omit `describe` to use `FILEVORA_DESCRIBE_ASSETS` (default false). `describe: false` wins over a true default.
+- Omit `describe` to use `FILEVORA_DESCRIBE_FILES` (default false). `describe: false` wins over a true default.
 - Pass `describe` on `POST /uploads`, `POST /files/from-url`, `POST /uploads/direct`, `POST /uploads/direct/:uploadId/complete`, `POST /files/merge-pdf`, and `POST /files/:id/split`.
 - `POST /files/:fileId/describe` retriggers. `GET /files/:id` includes `description` (`long`, `short`, `status`, `error`, `describedAt`, `model`, `tags`). `GET /files` tag filters do not need a Gemini key. `q`, `descriptionStatus`, and `hasDescription` do. See `docs/agents/list.md`.
 - Status `failed` does not change `processing_state`. The job uses BullMQ and does not block asset creation.

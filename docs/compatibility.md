@@ -36,7 +36,7 @@ Filevora does not download binaries on install. `npx filevora doctor --json` che
 
 ## Optional external services
 
-- **Google Gemini (`FILEVORA_GEMINI_API_KEY`):** optional and off by default. Required only for AI descriptions (`FILEVORA_DESCRIBE_ASSETS=true` or `describe: true`), description list filters (`q`, `descriptionStatus`, `hasDescription`), and semantic search (`POST /files/semantic-search`). Missing key returns `DESCRIPTION_NOT_CONFIGURED`.
+- **Google Gemini (`FILEVORA_GEMINI_API_KEY`):** optional and off by default. Required only for AI descriptions (`FILEVORA_DESCRIBE_FILES=true` or `describe: true`), description list filters (`q`, `descriptionStatus`, `hasDescription`), and semantic search (`POST /files/semantic-search`). Missing key returns `DESCRIPTION_NOT_CONFIGURED`.
 
 ## Payvora coexistence
 

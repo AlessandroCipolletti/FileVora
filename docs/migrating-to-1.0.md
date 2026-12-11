@@ -55,7 +55,9 @@ Every Filevora environment variable now uses the `FILEVORA_*` prefix, with `REDI
 | `FILES_VIDEO_MAX_OUTPUT_HEIGHT` | `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` |
 | `FILES_IMAGE_MAX_PIXELS` | `FILEVORA_IMAGE_MAX_PIXELS` |
 | `FILES_UPLOAD_CHUNK_BYTES` | `FILEVORA_UPLOAD_CHUNK_BYTES` |
-| `FILES_UPLOAD_SESSION_TTL_SECONDS` | `FILEVORA_UPLOAD_SESSION_TTL_SECONDS` |
+| `FILES_UPLOAD_SESSION_TTL_SECONDS` | `FILEVORA_UPLOAD_TTL_SECONDS` |
+| `FILEVORA_UPLOAD_SESSION_TTL_SECONDS` | `FILEVORA_UPLOAD_TTL_SECONDS` |
+| `FILEVORA_DESCRIBE_ASSETS` | `FILEVORA_DESCRIBE_FILES` |
 | `FILES_DEFAULT_VISIBILITY` | Removed duplicate: use `FILEVORA_DEFAULT_VISIBILITY` |
 | `FILES_KEEP_ORIGINAL` | `FILEVORA_KEEP_ORIGINAL` |
 | `FILES_DEFAULT_PRESET` | `FILEVORA_DEFAULT_PRESET` |
@@ -104,6 +106,7 @@ All option objects in `createFiles(options)` now use `.strict()` Zod validation.
 | `queue.driver` | Removed (always BullMQ on Redis) |
 | `queue.pollIntervalMs` | Removed |
 | `processing.mode: 'inline' \| 'cloud'` | Removed (valid: `'worker'`, `'distributed'`, `'sync'` in `env: 'test'`) |
+| `upload.sessionTtlSeconds` | `upload.ttlSeconds` |
 | `gemini.describeAssets` | `descriptions.enabled` |
 | `gemini.apiKey` | `descriptions.apiKey` |
 | `gemini.model` | `descriptions.model` |
@@ -154,7 +157,8 @@ All upload routes live under `/uploads/*`, all file routes live under `/files/*`
 | `POST /files/:fileId/revoke-urls` response | `{ assetId, revoked: true }` | `{ fileId, revoked: true }` |
 | `DirectUploadGrant` | `sessionId`, `uploadId` (S3 multipart ID) | `uploadId` (Filevora upload ID), `multipartUploadId` (S3 multipart ID) |
 | `Upload` (was `UploadSession`) | `assetId`, `fileId` | `fileId` only (`assetId` removed) |
-| `AssetInfo` | `assetId` | `fileId` |
+| `FileInfo` (was `AssetInfo`) | `assetId` | `fileId` |
+| `FileRecord`, `DeliveryResult` | `asset` (`AssetInfo`) | `info` (`FileInfo`) |
 | `DeliveryResult` | `assetId` | `fileId` |
 | `files.listFileIds()` (was `listAssetIds()`) response | `{ assetIds, nextCursor }` | `{ fileIds, nextCursor }` |
 
@@ -180,6 +184,13 @@ All upload routes live under `/uploads/*`, all file routes live under `/files/*`
 | `filevora/server` method | `files.createTextAsset(...)` | `files.createTextFile(...)` |
 | `filevora/server` method | `files.listAssetIds(...)` | `files.listFileIds(...)` (returns `{ fileIds, nextCursor }`) |
 | `filevora/types` type | `UploadSession` | `Upload` |
+| `filevora/types` types | `AssetInfo`, `AssetVersionInfo`, `AssetKind`, `AssetProcessingStatus` | `FileInfo`, `FileVersionInfo`, `FileKind`, `FileProcessingStatus` |
+| `filevora/types` & `filevora/server` types | `AssetTransform`, `AssetTransformInput`, `AssetTransformOperation` | `FileTransform`, `FileTransformInput`, `FileTransformOperation` |
+| `filevora/server` schema & type | `assetTransformSchema`, `CreateSessionInput` | `fileTransformSchema`, `CreateUploadInput` |
+| `filevora/types` type | `MultipartSession` | `MultipartUpload` |
+| `filevora/server` `DeliveryClaims` | `assetId` | `fileId` |
+| `filevora/client` `ResumeRecord` | `sessionId` | `uploadId` |
+| `filevora/server` `MalwareScanInput` | `assetId` | `fileId` |
 | `filevora/types` `FileOperation` | `'session.create'`, `'session.read'`, `'session.write'`, `'session.complete'`, `'session.abort'` | `'upload.create'`, `'upload.read'`, `'upload.write'`, `'upload.complete'`, `'upload.abort'` |
 | `filevora/http` `MatchedRoute` | `route.sessionId` | `route.uploadId` |
 | `filevora/types` type | `ManagedProvider` | Removed |

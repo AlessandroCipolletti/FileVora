@@ -26,7 +26,7 @@ export async function runCleanup(input: {
   sql: Sql;
   root?: string;
   retention: RetentionInput & { cleanupIntervalMinutes: number };
-  sessionTtlSeconds: number;
+  uploadTtlSeconds: number;
   tenantId?: string;
   /** Stored mode only: also drop search vectors of assets whose bytes are removed. */
   purgeEmbeddings?: boolean;
@@ -176,7 +176,7 @@ async function orphanFiles(
   input: {
     root?: string;
     retention: { cleanupIntervalMinutes: number };
-    sessionTtlSeconds: number;
+    uploadTtlSeconds: number;
     sql: Sql;
     storage?: StorageDriver;
   },
@@ -244,7 +244,7 @@ async function orphanFiles(
     )
     .catch(() => []);
   for (const row of stale) {
-    if (now - Date.parse(row.created_at) < input.sessionTtlSeconds * 1000)
+    if (now - Date.parse(row.created_at) < input.uploadTtlSeconds * 1000)
       continue;
     if (row.original_object_key) {
       found.push({

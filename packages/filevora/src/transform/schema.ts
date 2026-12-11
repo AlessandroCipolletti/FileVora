@@ -137,7 +137,7 @@ const audioDescribe = z
   })
   .strict();
 
-export const assetTransformOperationSchema = z.discriminatedUnion('op', [
+export const fileTransformOperationSchema = z.discriminatedUnion('op', [
   imageResize,
   imageCrop,
   videoResize,
@@ -184,18 +184,18 @@ export function isAudioToolOperation(op: string): boolean {
 }
 
 /** One transform request. `replace` defaults to false. */
-export const assetTransformSchema = z
+export const fileTransformSchema = z
   .object({
     replace: z.boolean().optional(),
-    operations: z.array(assetTransformOperationSchema).min(1).max(8),
+    operations: z.array(fileTransformOperationSchema).min(1).max(8),
   })
   .strict();
 
-export type AssetTransformOperation = z.infer<
-  typeof assetTransformOperationSchema
+export type FileTransformOperation = z.infer<
+  typeof fileTransformOperationSchema
 >;
-export type AssetTransform = z.infer<typeof assetTransformSchema>;
-export type AssetTransformInput = z.input<typeof assetTransformSchema>;
+export type FileTransform = z.infer<typeof fileTransformSchema>;
+export type FileTransformInput = z.input<typeof fileTransformSchema>;
 
 export type MediaFamily = 'image' | 'video' | 'pdf' | 'other';
 
@@ -243,8 +243,8 @@ export function validOperations(mime: string | null | undefined): string[] {
   return [];
 }
 
-export function parseAssetTransform(input: unknown): AssetTransform {
-  const parsed = assetTransformSchema.safeParse(input);
+export function parseAssetTransform(input: unknown): FileTransform {
+  const parsed = fileTransformSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const unknownKey =
@@ -301,7 +301,7 @@ export function parseAssetTransform(input: unknown): AssetTransform {
 }
 
 export function assertFrameOptions(
-  operation: AssetTransformOperation,
+  operation: FileTransformOperation,
   field: string,
 ): void {
   if (operation.op === 'video.poster') {
@@ -359,7 +359,7 @@ export interface MediaBounds {
 
 /** Reject operations that do not match the sniffed type or the measured frame. */
 export function assertTransformFits(
-  operations: AssetTransformOperation[],
+  operations: FileTransformOperation[],
   mime: string,
   bounds: MediaBounds,
 ): void {

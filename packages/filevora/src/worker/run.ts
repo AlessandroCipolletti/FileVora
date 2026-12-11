@@ -25,7 +25,7 @@ import {
   audioToolPresetFromPayload,
 } from '../presets/expand.js';
 import { applyAssetTransform } from '../transform/apply.js';
-import type { AssetTransformOperation } from '../transform/schema.js';
+import type { FileTransformOperation } from '../transform/schema.js';
 import {
   type ProcessingJobData,
   redisUrlFor,
@@ -222,7 +222,7 @@ async function executeJob(
         sql,
         storage,
         retention: config.retention,
-        sessionTtlSeconds: config.upload.sessionTtlSeconds,
+        uploadTtlSeconds: config.upload.ttlSeconds,
         dryRun: Boolean(payload.dryRun),
         purgeEmbeddings: true,
       });
@@ -429,7 +429,7 @@ async function executeJob(
           sourceFileId?: string;
           sourceKey?: string;
           mime?: string;
-          operations?: AssetTransformOperation[];
+          operations?: FileTransformOperation[];
         };
         await applyAssetTransform({
           sql,

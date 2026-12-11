@@ -125,7 +125,7 @@ export const filesOptionsSchema = z
         partConcurrency: z.number().int().min(1).max(16).optional(),
         fileConcurrency: z.number().int().min(1).max(16).optional(),
         retryMaxAttempts: z.number().int().min(1).max(10).optional(),
-        sessionTtlSeconds: z
+        ttlSeconds: z
           .number()
           .int()
           .min(60)
@@ -292,7 +292,7 @@ const envShape = {
   FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT: byteString.optional(),
   FILEVORA_IMAGE_MAX_PIXELS: byteString.optional(),
   FILEVORA_UPLOAD_CHUNK_BYTES: byteString.optional(),
-  FILEVORA_UPLOAD_SESSION_TTL_SECONDS: byteString.optional(),
+  FILEVORA_UPLOAD_TTL_SECONDS: byteString.optional(),
   FILEVORA_DELIVERY_URL_TTL_SECONDS: byteString.optional(),
   FILEVORA_ACCESS_LOGGING_ENABLED: boolString.optional(),
   FILEVORA_DELIVERY_URL_CACHE_ENABLED: boolString.optional(),
@@ -305,7 +305,7 @@ const envShape = {
     .optional(),
   FILEVORA_RETENTION_GRACE_DAYS: byteString.optional(),
   FILEVORA_CLEANUP_INTERVAL_MINUTES: byteString.optional(),
-  FILEVORA_DESCRIBE_ASSETS: boolString.optional(),
+  FILEVORA_DESCRIBE_FILES: boolString.optional(),
   FILEVORA_GEMINI_API_KEY: z.string().optional(),
   FILEVORA_GEMINI_MODEL: z.string().optional(),
   FILEVORA_DESCRIBE_VIDEO_HEIGHT: byteString.optional(),
@@ -452,8 +452,8 @@ export const ENV_OPTION_MAP: Record<
     option: 'upload.chunkBytes',
     default: 8_388_608,
   },
-  FILEVORA_UPLOAD_SESSION_TTL_SECONDS: {
-    option: 'upload.sessionTtlSeconds',
+  FILEVORA_UPLOAD_TTL_SECONDS: {
+    option: 'upload.ttlSeconds',
     default: 86_400,
   },
   FILEVORA_DELIVERY_URL_TTL_SECONDS: {
@@ -493,7 +493,7 @@ export const ENV_OPTION_MAP: Record<
     option: 'retention.cleanupIntervalMinutes',
     default: 60,
   },
-  FILEVORA_DESCRIBE_ASSETS: { option: 'descriptions.enabled', default: false },
+  FILEVORA_DESCRIBE_FILES: { option: 'descriptions.enabled', default: false },
   FILEVORA_GEMINI_API_KEY: { option: 'descriptions.apiKey', default: null },
   FILEVORA_GEMINI_MODEL: {
     option: 'descriptions.model',

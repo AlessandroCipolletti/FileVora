@@ -10,6 +10,6 @@ Server signs. Client writes to S3. Complete verifies and starts processing.
 - Multipart response: `uploadId`, `multipartUploadId`, `partSize`, `parts[{ partNumber, url, expiresAt }]`. PUT each part. Read `ETag`.
 - `POST /uploads/direct/:uploadId/complete` body `{ parts?: [{ partNumber, etag }] }`. Single uploads send `{}`.
 - Complete heads the object, checks size, sniffs type, strips EXIF per `safety.exif`, scans when a scanner is configured, enforces type limits, then queues the preset. SSE and webhooks are the normal processing events.
-- Signed URL lifetime is `storage.s3.uploadGrantTtlSeconds` (900). Session lifetime is `upload.sessionTtlSeconds`.
+- Signed URL lifetime is `storage.s3.uploadGrantTtlSeconds` (900). Upload lifetime is `upload.ttlSeconds`.
 - Bucket CORS must allow `PUT` from the app origin and expose `ETag`.
 - Client: `createUploadClient().uploadDirect(file, { mimeType, mode?, onProgress? })`. No Node builtins.

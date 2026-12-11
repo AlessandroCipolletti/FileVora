@@ -1,9 +1,9 @@
 import type { ErrorCategory } from '../errors/catalog.js';
 
 export type {
-  AssetTransform,
-  AssetTransformInput,
-  AssetTransformOperation,
+  FileTransform,
+  FileTransformInput,
+  FileTransformOperation,
 } from '../transform/schema.js';
 
 /** Who is calling. The host application creates this after its own authentication. */
@@ -88,13 +88,13 @@ export interface FileVariant {
   createdAt: string;
 }
 
-export type AssetKind =
+export type FileKind =
   'image' | 'video' | 'audio' | 'pdf' | 'tabular' | 'other';
 
-export type AssetProcessingStatus =
+export type FileProcessingStatus =
   'none' | 'queued' | 'processing' | 'completed' | 'failed' | 'partial';
 
-export interface AssetVersionInfo {
+export interface FileVersionInfo {
   /** `_original`, `thumbnail`, `optimized`, `hd`, `page-1`, or `normalized`. */
   version: string;
   status: 'ready' | 'processing' | 'failed' | 'missing';
@@ -112,14 +112,14 @@ export interface AssetVersionInfo {
 }
 
 /**
- * Agent-facing asset payload. Upload, get, and delivery all use this shape.
- * `createdAt` is the time the asset row was stored.
+ * Agent-facing file payload. Upload, get, and delivery all use this shape.
+ * `createdAt` is the time the file row was stored.
  */
-export interface AssetInfo {
+export interface FileInfo {
   fileId: string;
-  kind?: AssetKind;
-  processingStatus: AssetProcessingStatus;
-  versions: Record<string, AssetVersionInfo>;
+  kind?: FileKind;
+  processingStatus: FileProcessingStatus;
+  versions: Record<string, FileVersionInfo>;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -160,8 +160,8 @@ export interface FileRecord {
     tags: Array<{ tag: string; category: string }>;
   };
   variants: FileVariant[];
-  /** Same asset in the shared agent shape. */
-  asset?: AssetInfo;
+  /** Same file in the shared agent shape. */
+  info?: FileInfo;
 }
 
 export interface UploadPartRecord {
@@ -237,7 +237,7 @@ export interface DeliveryResult {
    * is verified, including while encoding is queued, running, or failed.
    */
   versions: Record<string, DeliveryTarget>;
-  asset?: AssetInfo;
+  info?: FileInfo;
 }
 
 export interface UploadPolicy {
@@ -475,7 +475,7 @@ export interface MultipartInit {
   contentType?: string;
 }
 
-export interface MultipartSession {
+export interface MultipartUpload {
   key: string;
   uploadId: string;
 }
@@ -520,7 +520,7 @@ export interface StorageDriver {
   getObject(key: string): Promise<ReadableStream<Uint8Array>>;
   headObject(key: string): Promise<ObjectMetadata | null>;
   deleteObject(key: string): Promise<void>;
-  createMultipartUpload?(input: MultipartInit): Promise<MultipartSession>;
+  createMultipartUpload?(input: MultipartInit): Promise<MultipartUpload>;
   signUploadPart?(input: SignPartInput): Promise<SignedUrl>;
   signPutObject?(input: {
     key: string;

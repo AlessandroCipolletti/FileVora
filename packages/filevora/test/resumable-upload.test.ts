@@ -29,9 +29,9 @@ function image(bytes: number, name: string): File {
   });
 }
 
-async function harness(dir: string, sessionTtlSeconds = 86_400) {
+async function harness(dir: string, ttlSeconds = 86_400) {
   const stack = await startLocalStack(dir, {
-    upload: { chunkBytes: 64 * 1024, sessionTtlSeconds },
+    upload: { chunkBytes: 64 * 1024, ttlSeconds },
     defaults: {
       allowedMimeTypes: ['image/png'],
       maxFileBytes: 10 * 1024 * 1024,
@@ -178,7 +178,7 @@ test('expired and unknown sessions fail without storing the bytes', async () => 
     await orphan.set('http://app.local\nmissing.png:4:1', {
       fingerprint: 'missing.png:4:1',
       endpoint: 'http://app.local',
-      sessionId: 'upl_missing',
+      uploadId: 'upl_missing',
       fileId: 'file_missing',
       idempotencyKey: 'idem_missing',
       partSize: 64 * 1024,
@@ -248,7 +248,7 @@ test('two files can upload at once and IndexedDB keeps the resume record', async
     await database.set('sample', {
       fingerprint: 'sample',
       endpoint: 'http://app.local',
-      sessionId: 'upl_sample',
+      uploadId: 'upl_sample',
       fileId: 'file_sample',
       idempotencyKey: 'idem_sample',
       partSize: 1024,
@@ -260,7 +260,7 @@ test('two files can upload at once and IndexedDB keeps the resume record', async
       blob: new Blob(['hi']),
     });
     const loaded = await database.get('sample');
-    assert.equal(loaded?.sessionId, 'upl_sample');
+    assert.equal(loaded?.uploadId, 'upl_sample');
     assert.equal(loaded?.uploadedParts[0], 1);
     await database.delete('sample');
     assert.equal(await database.get('sample'), undefined);

@@ -252,7 +252,7 @@ async function runMode(
         root: dir,
         storage,
         retention: config.retention,
-        sessionTtlSeconds: config.upload.sessionTtlSeconds,
+        uploadTtlSeconds: config.upload.ttlSeconds,
         nowMs: Date.now() + 3 * 86_400_000,
       });
       assert.equal(report.filesDeleted >= 1, true);

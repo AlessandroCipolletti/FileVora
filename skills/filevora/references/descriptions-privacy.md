@@ -5,7 +5,7 @@ AI asset descriptions and semantic search (experimental) are optional and off by
 ## Opt-in and privacy
 
 - Set `FILEVORA_GEMINI_API_KEY` to enable Gemini calls.
-- `FILEVORA_DESCRIBE_ASSETS` defaults to `false`. Override per asset with `describe: true` or `describe: false` on upload/import, or trigger later via `POST /files/:fileId/describe`.
+- `FILEVORA_DESCRIBE_FILES` defaults to `false`. Override per asset with `describe: true` or `describe: false` on upload/import, or trigger later via `POST /files/:fileId/describe`.
 - Without `FILEVORA_GEMINI_API_KEY`, requesting `describe: true` or calling `q`, `descriptionStatus`, or `hasDescription` list filters returns `DESCRIPTION_NOT_CONFIGURED`. Do not retry unchanged.
 - Always confirm with the user before enabling Gemini on an app that handles private or sensitive user uploads.
 - Assets rejected by malware scanning are never sent to Gemini.

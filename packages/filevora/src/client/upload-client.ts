@@ -521,8 +521,8 @@ export function createUploadClient(options: UploadClientOptions) {
           : {}),
         ...(importOptions.webhook ? { webhook: importOptions.webhook } : {}),
       }),
-    })) as { id?: string; asset?: { fileId?: string } };
-    const fileId = created.asset?.fileId ?? created.id;
+    })) as { id?: string; info?: { fileId?: string } };
+    const fileId = created.info?.fileId ?? created.id;
     if (!fileId) {
       throw fail('INVALID_CONFIG', {
         message: 'The remote import did not return a file id.',
@@ -823,7 +823,7 @@ async function reloadSession(
 ): Promise<SessionResponse | undefined> {
   const response = await fetchRaw(
     ctx.doFetch,
-    `${ctx.endpoint}/uploads/${existing.sessionId}`,
+    `${ctx.endpoint}/uploads/${existing.uploadId}`,
     {
       headers: await headers(ctx.headers),
     },
@@ -968,7 +968,7 @@ function persistable(
     fingerprint: fingerprint(file),
     endpoint,
     filename: file.name,
-    sessionId: session.id ?? session.sessionId,
+    uploadId: session.id ?? session.uploadId,
     fileId: session.fileId,
     idempotencyKey: session.idempotencyKey,
     partSize: session.partSize,

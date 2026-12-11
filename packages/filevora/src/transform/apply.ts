@@ -19,7 +19,7 @@ import { materialize } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import type { ExifMode } from '../safety/exif.js';
 import type { MalwareScanner } from '../safety/scan.js';
-import type { AssetTransformOperation } from './schema.js';
+import type { FileTransformOperation } from './schema.js';
 
 export async function measureOriginal(
   storage: StorageDriver,
@@ -73,7 +73,7 @@ export async function applyAssetTransform(input: {
   tenantId: string;
   mime: string;
   sourceKey: string;
-  operations: AssetTransformOperation[];
+  operations: FileTransformOperation[];
   exif?: ExifMode;
   scanner?: MalwareScanner;
 }): Promise<void> {
@@ -112,7 +112,7 @@ export async function applyAssetTransform(input: {
     await input.storage.putObject({ key, body, contentType: outMime });
     if (input.scanner) {
       const verdict = await input.scanner.scan({
-        assetId: input.targetId,
+        fileId: input.targetId,
         mime: outMime,
         bytes: body,
       });
@@ -182,7 +182,7 @@ export async function applyAssetTransform(input: {
 
 async function applyImage(
   source: string,
-  operations: AssetTransformOperation[],
+  operations: FileTransformOperation[],
   exif: ExifMode,
 ): Promise<Buffer> {
   const sharp = (await import('sharp')).default;
@@ -216,7 +216,7 @@ async function applyVideo(
     timeoutMs: number;
     jobId: string;
     targetId: string;
-    operations: AssetTransformOperation[];
+    operations: FileTransformOperation[];
   },
   startedAt: number,
 ): Promise<Buffer> {
@@ -278,7 +278,7 @@ async function applyVideo(
 
 async function applyPdf(
   source: string,
-  operations: AssetTransformOperation[],
+  operations: FileTransformOperation[],
 ): Promise<Buffer> {
   const doc = await PDFDocument.load(readFile(source));
   const remove = new Set<number>();

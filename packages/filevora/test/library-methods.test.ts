@@ -43,7 +43,7 @@ test('getMany returns assets in order and skips missing ids', async () => {
       assets.map((asset) => asset.id),
       [second.id, first.id],
     );
-    assert.equal(assets[0]?.asset?.fileId, second.id);
+    assert.equal(assets[0]?.info?.fileId, second.id);
     const missing = await harness.files.getMany(
       Array.from({ length: 21 }, (_, index) => `file_${index}`),
       ctx,

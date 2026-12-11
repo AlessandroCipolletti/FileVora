@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import ts from 'typescript';
 import { createFilesHandler } from '../dist/http/index.js';
 import { matchRoute } from '../dist/http/route-table.js';
 import { createTestFiles } from '../dist/testing/index.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
+const PKG_DIR = path.resolve(import.meta.dirname, '..');
 
 test('route ordering: /uploads/direct matches direct-upload before /uploads/:uploadId', () => {
   const direct = matchRoute('POST', '/uploads/direct');
@@ -87,6 +89,16 @@ test('public docs contain zero legacy routes, payload fields, or error codes', (
     /\bcreateUploadSession\b/,
     /\buseAssetProgress\b/,
     /\bsemantic_search_assets\b/,
+    /\bAssetInfo\b/,
+    /\bAssetVersionInfo\b/,
+    /\bAssetKind\b/,
+    /\bAssetProcessingStatus\b/,
+    /\bAssetTransform\b/,
+    /\bCreateSessionInput\b/,
+    /\bMultipartSession\b/,
+    /\bassetTransformSchema\b/,
+    /\bFILEVORA_UPLOAD_SESSION_TTL_SECONDS\b/,
+    /\bFILEVORA_DESCRIBE_ASSETS\b/,
   ];
   for (const rel of docFiles) {
     const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -98,4 +110,193 @@ test('public docs contain zero legacy routes, payload fields, or error codes', (
       );
     }
   }
+});
+
+/**
+ * Legitimate AWS STS naming exceptions in the public TypeScript surface.
+ * Every other exported type, interface, function, or public property name
+ * must avoid `Asset` and `Session` (case-insensitive) in 1.0+.
+ */
+const PUBLIC_DTS_NAMING_ALLOWLIST = new Set<string>(['sessionToken']);
+
+test('public exported .d.ts surface contains no Asset or Session identifiers outside allowlist', () => {
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(PKG_DIR, 'package.json'), 'utf8'),
+  ) as {
+    exports: Record<string, { types?: string }>;
+  };
+
+  const entryFiles = Object.values(pkg.exports)
+    .map((entry) => entry.types)
+    .filter((rel): rel is string => typeof rel === 'string')
+    .map((rel) => path.resolve(PKG_DIR, rel));
+
+  assert.ok(entryFiles.length > 0, 'expected package.json exports with types');
+
+  const program = ts.createProgram(entryFiles, {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    skipLibCheck: true,
+    strict: true,
+  });
+  const checker = program.getTypeChecker();
+  const distPrefix = path.resolve(PKG_DIR, 'dist') + path.sep;
+  const forbidden = /asset|session/i;
+  const violations = new Set<string>();
+  const seenAllowlisted = new Set<string>();
+  const visitedTypes = new Set<ts.Type>();
+
+  function isFromPackageDist(symbol: ts.Symbol | undefined): boolean {
+    const decls = symbol?.getDeclarations();
+    if (!decls || decls.length === 0) return false;
+    return decls.some((decl) =>
+      path.resolve(decl.getSourceFile().fileName).startsWith(distPrefix),
+    );
+  }
+
+  function isPrivateOrProtected(symbol: ts.Symbol): boolean {
+    const decls = symbol.getDeclarations();
+    if (!decls || decls.length === 0) return false;
+    return decls.every((decl) => {
+      const flags = ts.getCombinedModifierFlags(decl as ts.Declaration);
+      return Boolean(
+        flags & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected),
+      );
+    });
+  }
+
+  function checkName(name: string, context: string): void {
+    if (!name || name.startsWith('__')) return;
+    if (PUBLIC_DTS_NAMING_ALLOWLIST.has(name)) {
+      seenAllowlisted.add(name);
+      return;
+    }
+    if (forbidden.test(name)) {
+      violations.add(`${context}: ${name}`);
+    }
+  }
+
+  function visitType(type: ts.Type, context: string): void {
+    if (visitedTypes.has(type)) return;
+    visitedTypes.add(type);
+
+    const symbol = type.aliasSymbol ?? type.getSymbol();
+    if (symbol) {
+      if (!isFromPackageDist(symbol)) {
+        // Still inspect type arguments (e.g. Promise<FileRecord>, Record<string, FileVersionInfo>)
+        if (type.flags & ts.TypeFlags.Object) {
+          const objType = type as ts.ObjectType;
+          if (objType.objectFlags & ts.ObjectFlags.Reference) {
+            for (const arg of checker.getTypeArguments(
+              objType as ts.TypeReference,
+            )) {
+              visitType(arg, context);
+            }
+          }
+        }
+        if (type.aliasTypeArguments) {
+          for (const arg of type.aliasTypeArguments) {
+            visitType(arg, context);
+          }
+        }
+        return;
+      }
+      checkName(symbol.getName(), `${context} (type)`);
+    }
+
+    if (type.isUnionOrIntersection()) {
+      for (const member of type.types) {
+        visitType(member, context);
+      }
+      return;
+    }
+
+    if (type.flags & ts.TypeFlags.Object) {
+      const objType = type as ts.ObjectType;
+      if (objType.objectFlags & ts.ObjectFlags.Reference) {
+        for (const arg of checker.getTypeArguments(
+          objType as ts.TypeReference,
+        )) {
+          visitType(arg, context);
+        }
+      }
+    }
+    if (type.aliasTypeArguments) {
+      for (const arg of type.aliasTypeArguments) {
+        visitType(arg, context);
+      }
+    }
+
+    for (const prop of type.getProperties()) {
+      if (isPrivateOrProtected(prop)) continue;
+      if (!isFromPackageDist(prop)) continue;
+      const propName = prop.getName();
+      checkName(propName, `${context}.${propName}`);
+      const propDecl = prop.valueDeclaration ?? prop.getDeclarations()?.[0];
+      if (propDecl) {
+        visitType(
+          checker.getTypeOfSymbolAtLocation(prop, propDecl),
+          `${context}.${propName}`,
+        );
+      }
+    }
+
+    for (const sig of type.getCallSignatures()) {
+      for (const param of sig.getParameters()) {
+        const paramDecl =
+          param.valueDeclaration ?? param.getDeclarations()?.[0];
+        if (paramDecl) {
+          visitType(
+            checker.getTypeOfSymbolAtLocation(param, paramDecl),
+            `${context}(${param.getName()})`,
+          );
+        }
+      }
+      visitType(sig.getReturnType(), `${context}()`);
+    }
+
+    const stringIndex = type.getStringIndexType();
+    if (stringIndex) visitType(stringIndex, `${context}[string]`);
+    const numberIndex = type.getNumberIndexType();
+    if (numberIndex) visitType(numberIndex, `${context}[number]`);
+  }
+
+  for (const entryFile of entryFiles) {
+    const sourceFile = program.getSourceFile(entryFile);
+    assert.ok(sourceFile, `missing built declaration file ${entryFile}`);
+    const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
+    if (!moduleSymbol) continue;
+    const relEntry = path.relative(PKG_DIR, entryFile);
+
+    for (const exported of checker.getExportsOfModule(moduleSymbol)) {
+      const exportName = exported.getName();
+      checkName(exportName, `${relEntry}#${exportName}`);
+      const target =
+        exported.flags & ts.SymbolFlags.Alias
+          ? checker.getAliasedSymbol(exported)
+          : exported;
+      const decl = target.valueDeclaration ?? target.getDeclarations()?.[0];
+      if (decl) {
+        visitType(
+          checker.getTypeOfSymbolAtLocation(target, decl),
+          `${relEntry}#${exportName}`,
+        );
+      }
+      visitType(
+        checker.getDeclaredTypeOfSymbol(target),
+        `${relEntry}#${exportName}`,
+      );
+    }
+  }
+
+  assert.ok(
+    visitedTypes.size > 50,
+    'expected to walk the full public type graph',
+  );
+  assert.ok(
+    seenAllowlisted.has('sessionToken'),
+    'expected walker to reach storage.s3.sessionToken',
+  );
+  assert.deepEqual([...violations].sort(), []);
 });

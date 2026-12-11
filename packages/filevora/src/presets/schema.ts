@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { fail } from '../errors/error.js';
 import {
   assertFrameOptions,
-  assetTransformOperationSchema,
+  fileTransformOperationSchema,
   isFrameOperation,
-  type AssetTransformOperation,
+  type FileTransformOperation,
 } from '../transform/schema.js';
 
 const presetName = z
@@ -22,7 +22,7 @@ export const customPresetSchema = z
   .object({
     family: z.enum(['image', 'video', 'pdf', 'audio']),
     version: versionName.optional(),
-    operations: z.array(assetTransformOperationSchema).min(1).max(8),
+    operations: z.array(fileTransformOperationSchema).min(1).max(8),
   })
   .strict();
 
@@ -31,7 +31,7 @@ export const customPresetsSchema = z.record(presetName, customPresetSchema);
 export interface CustomPreset {
   family: 'image' | 'video' | 'pdf' | 'audio';
   version: string;
-  operations: AssetTransformOperation[];
+  operations: FileTransformOperation[];
 }
 
 export type CustomPresetMap = Record<string, CustomPreset>;

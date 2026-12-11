@@ -79,7 +79,7 @@ export interface ResolvedConfig {
     partConcurrency: number;
     fileConcurrency: number;
     retryMaxAttempts: number;
-    sessionTtlSeconds: number;
+    ttlSeconds: number;
   };
   delivery: {
     urlTtlSeconds: number;
@@ -295,14 +295,14 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         : {}),
     },
     ...(e.FILEVORA_UPLOAD_CHUNK_BYTES !== undefined ||
-    e.FILEVORA_UPLOAD_SESSION_TTL_SECONDS !== undefined
+    e.FILEVORA_UPLOAD_TTL_SECONDS !== undefined
       ? {
           upload: {
             ...(e.FILEVORA_UPLOAD_CHUNK_BYTES !== undefined
               ? { chunkBytes: e.FILEVORA_UPLOAD_CHUNK_BYTES }
               : {}),
-            ...(e.FILEVORA_UPLOAD_SESSION_TTL_SECONDS !== undefined
-              ? { sessionTtlSeconds: e.FILEVORA_UPLOAD_SESSION_TTL_SECONDS }
+            ...(e.FILEVORA_UPLOAD_TTL_SECONDS !== undefined
+              ? { ttlSeconds: e.FILEVORA_UPLOAD_TTL_SECONDS }
               : {}),
           },
         }
@@ -341,14 +341,14 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         ? { cleanupIntervalMinutes: e.FILEVORA_CLEANUP_INTERVAL_MINUTES }
         : {}),
     },
-    ...(e.FILEVORA_DESCRIBE_ASSETS !== undefined ||
+    ...(e.FILEVORA_DESCRIBE_FILES !== undefined ||
     e.FILEVORA_GEMINI_API_KEY ||
     e.FILEVORA_GEMINI_MODEL ||
     e.FILEVORA_DESCRIBE_VIDEO_HEIGHT !== undefined
       ? {
           descriptions: {
-            ...(e.FILEVORA_DESCRIBE_ASSETS !== undefined
-              ? { enabled: e.FILEVORA_DESCRIBE_ASSETS }
+            ...(e.FILEVORA_DESCRIBE_FILES !== undefined
+              ? { enabled: e.FILEVORA_DESCRIBE_FILES }
               : {}),
             ...(e.FILEVORA_GEMINI_API_KEY
               ? { apiKey: e.FILEVORA_GEMINI_API_KEY }
@@ -755,7 +755,7 @@ export function resolveConfig(
       partConcurrency: input.upload?.partConcurrency ?? 4,
       fileConcurrency: input.upload?.fileConcurrency ?? 3,
       retryMaxAttempts: input.upload?.retryMaxAttempts ?? 5,
-      sessionTtlSeconds: input.upload?.sessionTtlSeconds ?? 86_400,
+      ttlSeconds: input.upload?.ttlSeconds ?? 86_400,
     },
     delivery: {
       urlTtlSeconds:

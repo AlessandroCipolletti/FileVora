@@ -110,7 +110,7 @@ import type {
   Upload,
   Visibility,
 } from '../types/index.js';
-import type { AssetTransformInput } from '../transform/schema.js';
+import type { FileTransformInput } from '../transform/schema.js';
 import type { DoctorReport } from '../diagnostics/doctor.js';
 import { listPresets, type PresetSummary } from '../presets/catalog.js';
 import { descriptionProgress } from '../progress/description.js';
@@ -133,7 +133,7 @@ export interface RequestContext {
 export interface TransformRequest {
   preset?: string;
   replace?: boolean;
-  operations?: AssetTransformInput['operations'];
+  operations?: FileTransformInput['operations'];
   webhook?: WebhookRequest;
 }
 
@@ -188,7 +188,7 @@ const DESCRIPTION_STREAM_TIMEOUT_MS = 600_000;
 
 const SUMMARY_BATCH_CAP = 20;
 
-export interface CreateSessionInput {
+export interface CreateUploadInput {
   filename: string;
   mimeType: string;
   bytes: number;
@@ -555,7 +555,7 @@ export class FileService {
     const partSize = this.config.upload.chunkBytes;
     const partCount = mode === 'single' ? 1 : Math.ceil(input.bytes / partSize);
     if (partCount > 10_000) throw fail('FILE_TOO_LARGE');
-    const expiresAt = addSeconds(now, this.config.upload.sessionTtlSeconds);
+    const expiresAt = addSeconds(now, this.config.upload.ttlSeconds);
     const key = assetObjectKey(
       ctx.principal.tenantId,
       fileId,
@@ -1128,7 +1128,7 @@ export class FileService {
       sql: await this.db(),
       storage,
       retention: this.config.retention,
-      sessionTtlSeconds: this.config.upload.sessionTtlSeconds,
+      uploadTtlSeconds: this.config.upload.ttlSeconds,
       tenantId: ctx.principal.tenantId,
       purgeEmbeddings: true,
       dryRun: Boolean(opts.dryRun),
@@ -1483,7 +1483,7 @@ export class FileService {
   }
 
   async createUpload(
-    input: CreateSessionInput,
+    input: CreateUploadInput,
     ctx: RequestContext,
   ): Promise<Upload> {
     assertUploadFields(input);
@@ -1554,7 +1554,7 @@ export class FileService {
     const partSize = this.config.upload.chunkBytes;
     const partCount = Math.ceil(input.bytes / partSize);
     if (partCount > 10_000) throw fail('FILE_TOO_LARGE');
-    const expiresAt = addSeconds(now, this.config.upload.sessionTtlSeconds);
+    const expiresAt = addSeconds(now, this.config.upload.ttlSeconds);
     await sql.transaction(async () => {
       await sql.run(
         `INSERT INTO files (
@@ -2184,7 +2184,7 @@ export class FileService {
       )
       .catch(() => undefined);
     record.favorited = Boolean(favorite);
-    record.asset = toAssetInfo(record, { detailed: opts?.detailed ?? true });
+    record.info = toAssetInfo(record, { detailed: opts?.detailed ?? true });
     return record;
   }
 
@@ -2233,7 +2233,7 @@ export class FileService {
       const record = mapFile(row);
       record.variants = await loadVariants(await this.db(), row.id);
       await attachTags(await this.db(), record);
-      record.asset = toAssetInfo(record, { detailed: true });
+      record.info = toAssetInfo(record, { detailed: true });
       page.push(record);
     }
     const last = rows[parsed.limit - 1];
@@ -2323,7 +2323,7 @@ export class FileService {
       const file = mapFile(row);
       file.variants = await loadVariants(sql, row.id);
       await attachTags(sql, file);
-      file.asset = toAssetInfo(file, { detailed: true });
+      file.info = toAssetInfo(file, { detailed: true });
       items.push({ score: microsToScore(hit.scoreMicros), file });
     }
     const last = ranked.hits[ranked.hits.length - 1];
@@ -2476,9 +2476,9 @@ export class FileService {
       _original: original,
       ...variants,
     };
-    const asset = toAssetInfo(record, { detailed: true, originalUrl });
+    const info = toAssetInfo(record, { detailed: true, originalUrl });
     for (const [name, target] of Object.entries(versions)) {
-      const version = asset.versions[name];
+      const version = info.versions[name];
       if (version) version.url = target.url;
     }
     const result = {
@@ -2488,7 +2488,7 @@ export class FileService {
       original,
       variants,
       versions,
-      asset,
+      info,
     };
     if (cacheable)
       await writeDeliveryCache(cacheKey, result, Math.min(ttl, 300));
@@ -2509,7 +2509,7 @@ export class FileService {
     const text = await this.openTextContent(claims);
     if (text) return text;
     const opened = await this.readDeliveredObject(
-      claims.assetId,
+      claims.fileId,
       claims.version,
       claims.salt,
     );
@@ -2885,7 +2885,7 @@ export class FileService {
     disposition?: 'inline' | 'attachment',
   ): string {
     const token = signDeliveryToken(this.signingKeys()[0] ?? '', {
-      assetId,
+      fileId: assetId,
       version: versionTokenName(version),
       exp,
       salt,
@@ -2924,7 +2924,7 @@ export class FileService {
     const row = await (
       await this.db()
     ).get<FileRow>('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL', [
-      claims.assetId,
+      claims.fileId,
     ]);
     if (!row?.text_content) return null;
     if ((row.url_salt ?? '') !== claims.salt) throw fail('DELIVERY_REVOKED');
@@ -3072,7 +3072,7 @@ export class FileService {
           ? undefined
           : await readAll(await storage.getObject(key)));
       const verdict = await scanner.scan({
-        assetId: fileId,
+        fileId,
         mime,
         ...(scanBytes ? { bytes: scanBytes } : {}),
         ...(storage.localPath && !body ? { path: storage.localPath(key) } : {}),
