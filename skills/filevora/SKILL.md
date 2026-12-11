@@ -64,3 +64,4 @@ The same list with error codes is in [Stop conditions](references/stop-condition
 - [Descriptions and privacy](references/descriptions-privacy.md)
 - [Framework wiring](references/frameworks.md)
 - [Stop conditions](references/stop-conditions.md)
+- [Stability policy](../../docs/stability.md)

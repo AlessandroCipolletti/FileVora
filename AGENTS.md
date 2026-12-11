@@ -58,6 +58,7 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 - GitHub Actions runs typecheck, lint, knip, circular, build, and the test jobs as separate nodes. Local `pnpm run ci` and the pre-commit hook stay one script.
 - Examples under `examples/` are host-app wiring. The SDK does not ship a UI.
 - Architecture choices live in `adr/`. Change a decision with a new ADR, not a silent edit.
+- Public API boundary, semver rules, deprecation policy, migration guarantees, and audited safe defaults live in [docs/stability.md](docs/stability.md) ([ADR 0032](adr/0032-stability-policy.md)).
 
 ## Rules that tests enforce
 

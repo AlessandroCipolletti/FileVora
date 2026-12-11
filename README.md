@@ -52,7 +52,7 @@ Features not listed in `productionVerified` have automated test coverage only an
 <!-- maintenance:start -->
 ## Maintenance
 
-Status is pre-1.0. Scope is security fixes, bug fixes, and runtime and dependency updates. There is one maintainer, and the response is best effort. Filevora is maintained because it powers [Boostrad](https://boostrad.ai) in production. Node support is `>=22.13`.
+Status is pre-1.0. Scope is security fixes, bug fixes, and runtime and dependency updates. There is one maintainer, and the response is best effort. Filevora is maintained because it powers [Boostrad](https://boostrad.ai) in production. Node support is `>=22.13`. See the [stability policy](docs/stability.md) for semver guarantees, deprecations, migrations, and safe defaults.
 <!-- maintenance:end -->
 
 ## Compatibility

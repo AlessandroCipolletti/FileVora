@@ -16,6 +16,7 @@
 
 ### Changed
 
+- **Added `docs/stability.md` and `adr/0032-stability-policy.md` (superseding `adr/0015-support-policy.md`).** Defined the `1.x` public API boundary, non-public surfaces, semver rules, deprecation policy (`>=1` minor release, `doctor` warnings, removal in next major), forward-only additive database migrations, Node `>=22.13` floor, and the complete audited safe defaults table; linked from `README.md`, `llms.txt`, `llms-full.txt`, `skills/filevora/SKILL.md`, and `AGENTS.md`.
 - **Added `experimental` feature status to the capability manifest and marked `semanticSearch` and `aiDiagnostics` experimental.** Features marked `experimental` in `docs/agents/capabilities.json` are shipped and covered by automated tests, but excluded from the 1.0 semver stability promise. Added `@experimental` JSDoc to semantic search and `explainError`/`Explainer` APIs, marked `POST /files/semantic-search`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`, `FILEVORA_DIAGNOSTICS_AI_*`, and MCP tool `semantic_search_files` as experimental across OpenAPI, reference docs, `README.md`, `llms.txt`, `llms-full.txt`, `skills/filevora/SKILL.md`, and `filevora.integration.json`, removed unused duplicate legacy webhook helpers (`signWebhook`, `verifyWebhook`, `assertWebhookTarget`) from `src/diagnostics/explain.ts`, and added an automated doc test enforcing experimental labeling. See [ADR 0030](adr/0030-experimental-features.md).
 
 ## 0.5.5 - 2026-12-11

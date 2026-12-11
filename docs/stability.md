@@ -1,0 +1,71 @@
+# Stability Policy
+
+This document defines Filevora's public API boundary, semantic versioning rules, deprecation policy, database migration guarantees, Node.js support floor, and audited safe defaults for `1.x` releases. See [ADR 0032](../adr/0032-stability-policy.md).
+
+## Public API covered by semver
+
+The following surfaces are covered by semantic versioning starting at `1.0.0`:
+
+- **Package exports and TypeScript types**: all subpaths listed in `package.json` `exports` (`filevora/server`, `filevora/client`, `filevora/http`, `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/react`, `filevora/worker`, `filevora/types`, `filevora/testing`, and `filevora/manifest`) and their exported runtime symbols and TypeScript types.
+- **HTTP routes, methods, request shapes, and response shapes**: every route in `HTTP_ROUTES` and `schemas/openapi.json` (see [docs/reference/rest-api.md](reference/rest-api.md)).
+- **Error codes and HTTP statuses**: `FileSdkError.code` values and their mapped HTTP status codes (see [docs/reference/errors.md](reference/errors.md)).
+- **Progress event and webhook contracts (`schemaVersion: 1`)**: `ProgressEvent` (SSE and JSON polling on `GET /files/:fileId/progress`) and `WebhookBody` envelopes, including `schemaVersion: 1`, `eventId`, `event`, `timestamp`, and HMAC signature headers (`X-Filevora-Signature`, `X-Filevora-Timestamp`, `X-Filevora-Event`). See `schemas/progress-event.schema.json`, `schemas/webhook-body.schema.json`, [docs/reference/events.md](reference/events.md), and [ADR 0031](../adr/0031-versioned-events-and-webhooks.md).
+- **Environment variable names and configuration options**: `FILEVORA_*` variables, `REDIS_URL`, and `FilesOptions` (see `schemas/config.schema.json` and [docs/configuration.md](configuration.md)).
+- **CLI commands, flags, and `--json` output schemas**: all commands in `CLI_COMMANDS`, their documented flags, exit codes, and `--json` payloads (see `schemas/cli-output.schema.json` and [docs/reference/cli.md](reference/cli.md)).
+- **Manifest schema**: `docs/agents/capabilities.json` and `schemas/capabilities.schema.json`.
+- **Database schema as created by `filevora migrate`**: the tables `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings` and their documented columns.
+
+## Not public
+
+The following surfaces are **not** covered by semver and may change in any minor or patch release:
+
+- **Internal modules**: any file under `dist/` or `src/` not exposed through `package.json` `exports`.
+- **Table internals beyond the migration contract**: internal index names, query plans, or undocumented internal storage details.
+- **Log text**: human-readable log messages, diagnostic prose, and non-JSON CLI formatting.
+- **`experimental` features**: any feature marked `experimental` in `docs/agents/capabilities.json` (currently `semanticSearch` and `aiDiagnostics`; see [ADR 0030](../adr/0030-experimental-features.md)). Experimental features are shipped and tested, but their APIs, schemas, and defaults may change in minor releases until promoted to `tested`.
+
+## Semantic versioning rules
+
+- **Patch (`1.0.x`)**: bug fixes, security fixes, documentation updates, internal refactors, and dependency updates that preserve public behavior and types.
+- **Minor (`1.x.0`)**: backwards-compatible additions, including new package exports or optional config options, new HTTP routes or optional request/response fields, new optional properties on `ProgressEvent` or `WebhookBody` (consumers must ignore unknown properties and unknown webhook event types), new CLI commands or flags, additive database migrations, and new deprecations.
+- **Major (`2.0.0+`)**: breaking changes, including removing or renaming public exports, types, routes, fields, env vars, or CLI flags; changing existing error codes or HTTP status codes; changing `schemaVersion` or the webhook signature scheme; removing deprecated items; non-additive database schema changes; or raising the minimum Node.js version.
+
+## 1.x deprecation policy
+
+- Deprecated APIs, configuration options, environment variables, and routes continue working for **at least one minor release** (`>= 1` minor).
+- `filevora doctor` warns when deprecated configuration or environment variables are in use.
+- Deprecated items are removed only in the next **major** release (`2.0.0+`).
+
+## Database migrations
+
+- Migrations are **forward-only** (no down migrations).
+- Minor releases (`1.x`) only introduce **additive** schema changes so rolling upgrades do not break running workers or HTTP servers.
+- `filevora migrate` is **idempotent** and safe to rerun.
+
+## Node.js support
+
+- Current minimum floor: **Node `>=22.13`** (ESM, with `node:sqlite` support).
+- Raising the minimum Node.js version is a **major** release.
+
+## Audited safe defaults
+
+Every default in Filevora is non-destructive and privacy-preserving by default (see [ADR 0029](../adr/0029-safe-defaults-1.0.md)):
+
+| Setting | Env var | Default | Safety rationale |
+| --- | --- | --- | --- |
+| `transform.replace` | — | `false` | Transforms preserve the source file and create a new `fileId`; overwriting in place requires explicit `replace: true`. |
+| `defaults.visibility` | `FILEVORA_DEFAULT_VISIBILITY` | `'private'` | New files are private by default and require signed delivery or authorized access. |
+| `defaults.allowPublicFiles` | `FILEVORA_ALLOW_PUBLIC_FILES` | `false` | Public visibility is rejected unless explicitly enabled by the host. |
+| `defaults.preserveOriginal` | `FILEVORA_KEEP_ORIGINAL` | `true` | Original uploaded bytes are preserved alongside derived versions. |
+| `retention.enabled` | `FILEVORA_RETENTION_ENABLED` | `false` | Automatic deletion is off until explicitly configured with a max age or inactivity TTL. |
+| `retention.gracePeriodDays` | `FILEVORA_RETENTION_GRACE_DAYS` | `7` | Soft-deleted files wait 7 days before permanent removal. |
+| `retention.keepOriginal` | — | `true` | Retention keeps `_original` unless opted out. |
+| `allowRetentionCleanup` (HTTP) | — | `false` | `POST /retention/cleanup` returns `403 FORBIDDEN` unless the host opts in on `createFilesHandler`. |
+| `safety.exif` | `FILEVORA_EXIF_STRIP` | `'gps'` | Strips GPS location metadata from image versions by default. |
+| `remote.allowPrivate` | `FILEVORA_REMOTE_ALLOW_PRIVATE` | `false` | Blocks private, loopback, and cloud metadata IPs on `POST /files/from-url` (SSRF protection). |
+| `webhooks.allowLoopback` | `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK` | `false` in production (`true` in dev/test) | Blocks loopback webhook targets in production unless explicitly enabled. |
+| `descriptions.enabled` | `FILEVORA_DESCRIBE_ASSETS` | `false` | No file content is sent to Google Gemini without explicit opt-in. |
+| `diagnostics.aiEnabled` | `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `false` | No diagnostic data is sent to an external AI provider without opt-in. |
+| `diagnostics.aiRedact` | `FILEVORA_DIAGNOSTICS_AI_REDACT` | `true` | Redacts secrets and connection strings before any diagnostic export. |
+| `strict` | `FILEVORA_CONFIG_STRICT` | `true` | Rejects unknown or unsafe configuration rather than silently ignoring it. |
+| `singleHostAcknowledged` | `FILEVORA_SINGLE_HOST_ACK` | `false` | Blocks SQLite metadata in production unless single-host deployment is explicitly acknowledged. |

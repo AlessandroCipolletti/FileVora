@@ -75,6 +75,7 @@ Stop and ask the user before:
 ### Core docs & reference
 - docs/quickstart.md
 - docs/compatibility.md
+- docs/stability.md
 - docs/limitations.md
 - docs/architecture.md
 - docs/security.md

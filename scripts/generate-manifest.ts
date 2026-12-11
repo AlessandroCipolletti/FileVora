@@ -82,7 +82,7 @@ function renderMaintenance(
   return [
     '## Maintenance',
     '',
-    `Status is ${maintenance.status}. Scope is ${joinList(maintenance.scope)}. ${count}, and the response is ${maintenance.response}. Filevora is maintained because it powers ${powers} in production. Node support is \`${maintenance.supportedNode}\`.`,
+    `Status is ${maintenance.status}. Scope is ${joinList(maintenance.scope)}. ${count}, and the response is ${maintenance.response}. Filevora is maintained because it powers ${powers} in production. Node support is \`${maintenance.supportedNode}\`. See the [stability policy](docs/stability.md) for semver guarantees, deprecations, migrations, and safe defaults.`,
   ].join('\n');
 }
 
