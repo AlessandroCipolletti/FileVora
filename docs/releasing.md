@@ -8,10 +8,13 @@ pnpm release patch              # 0.1.0 -> 0.1.1
 pnpm release minor              # 0.1.1 -> 0.2.0
 pnpm release major              # 0.2.0 -> 1.0.0
 pnpm release prerelease         # 0.2.0 -> 0.2.1-beta.0, then beta.1, ... published with --tag next
+pnpm release rc                 # 0.2.0 -> 0.2.1-rc.0, then rc.1, ... published with --tag next
 pnpm release 0.1.0              # explicit version: the first publish of the version already in package.json
 ```
 
-An explicit version must parse as `X.Y.Z` or `X.Y.Z-beta.N` and must not be lower than the current one. The first release uses it, because `0.1.0` is already in `packages/filevora/package.json` and `CHANGELOG.md` has its entry as the undated top heading.
+An explicit version must parse as `X.Y.Z`, `X.Y.Z-beta.N`, or `X.Y.Z-rc.N` and must not be lower than the current one. The first release uses it, because `0.1.0` is already in `packages/filevora/package.json` and `CHANGELOG.md` has its entry as the undated top heading.
+
+`prerelease` and `rc` increment when the current version already uses that id. Otherwise they start at `.0`. From a stable version that is the next patch (`0.2.0` becomes `0.2.1-rc.0`). From the other prerelease id it stays on the same patch (`0.2.1-beta.2` becomes `0.2.1-rc.0`). `patch`, `minor`, or `major` from a prerelease drops the suffix and publishes the stable version (`0.2.1-rc.2` with `patch` becomes `0.2.1`).
 
 ## Before you run it
 
@@ -27,7 +30,7 @@ Docker must be installed and running (Docker Desktop on macOS and Windows, the d
 5. On a real release, bumps `version` in `packages/filevora/package.json` and `FILEVORA_VERSION` in `src/version.ts`, then builds with `pnpm build` (this also copies `README.md` and `LICENSE` into `packages/filevora`) and refreshes both capability manifests so the published CLI version matches. A dry run builds the current version and does not write those files.
 6. Runs `npm pack --json --dry-run` and checks the file list. `LICENSE`, `README.md`, `package.json`, `capabilities.json`, `bin/`, and `dist/` must be there, and nothing else: no tests, no sources.
 7. Updates `CHANGELOG.md`, commits `release: vX.Y.Z` (hooks are skipped because step 4 just ran them), and tags `vX.Y.Z`.
-8. Runs `npm publish --access public` in `packages/filevora`. A prerelease adds `--tag next`, so `npm install filevora` keeps resolving to the latest stable version.
+8. Runs `npm publish --access public` in `packages/filevora`. A beta or release candidate adds `--tag next`, so `npm install filevora` keeps resolving to the latest stable version. `npm install filevora@next` installs the prerelease most recently published, whether it is a beta or an rc.
 9. Pushes the commit and the tag.
 
 If anything fails before the push, including the publish, the script deletes the local tag and resets `master` to where it started, and says so. If the publish succeeded but the push failed, it tells you to push by hand and not to rerun.
@@ -36,7 +39,7 @@ If anything fails before the push, including the publish, the script deletes the
 
 ## CHANGELOG
 
-Write new entries under `## Unreleased` at the top of `CHANGELOG.md`. A stable release renames that heading to `## X.Y.Z - YYYY-MM-DD` and leaves an empty `## Unreleased` above it. An empty `Unreleased` section fails the release. A prerelease does not touch `CHANGELOG.md`; its entries move at the next stable release. If there is no `Unreleased` section and the top entry is not an undated heading for the version being released, the release stops with a message instead of guessing.
+Write new entries under `## Unreleased` at the top of `CHANGELOG.md`. A stable release renames that heading to `## X.Y.Z - YYYY-MM-DD` and leaves an empty `## Unreleased` above it. An empty `Unreleased` section fails the release. A beta or release candidate does not touch `CHANGELOG.md`; its entries move at the next stable release. If there is no `Unreleased` section and the top entry is not an undated heading for the version being released, the release stops with a message instead of guessing.
 
 ## The npm token
 

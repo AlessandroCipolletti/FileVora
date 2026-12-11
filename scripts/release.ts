@@ -34,13 +34,13 @@ const versionSourcePath = path.join(pkgDir, 'src/version.ts');
 const changelogPath = path.join(root, 'CHANGELOG.md');
 const tokenFile = path.join(root, '.env.release.local');
 
-const usage = `Usage: pnpm release <patch|minor|major|prerelease|X.Y.Z>
-       pnpm release:dry <patch|minor|major|prerelease|X.Y.Z>
+const usage = `Usage: pnpm release <patch|minor|major|prerelease|rc|X.Y.Z>
+       pnpm release:dry <patch|minor|major|prerelease|rc|X.Y.Z>
 
 An explicit version is for the first publish of the version already in
 packages/filevora/package.json (pnpm release 0.1.0) or a prerelease such as
-0.2.0-beta.0. Set NPM_TOKEN, or put it in .env.release.local. Set NPM_OTP if the
-account needs a one-time code.`;
+0.2.0-beta.0 or 0.2.0-rc.0. Set NPM_TOKEN, or put it in .env.release.local.
+Set NPM_OTP if the account needs a one-time code.`;
 
 const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');

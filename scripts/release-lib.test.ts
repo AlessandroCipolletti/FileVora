@@ -29,17 +29,36 @@ test('bumpVersion follows semver and uses the beta id for prereleases', () => {
   assert.equal(bumpVersion('0.2.1-beta.1', 'minor'), '0.3.0');
   assert.equal(bumpVersion('1.0.0-beta.1', 'major'), '1.0.0');
   assert.equal(bumpVersion('0.1.1-rc.2', 'prerelease'), '0.1.1-beta.0');
+  assert.equal(bumpVersion('0.1.0', 'rc'), '0.1.1-rc.0');
+  assert.equal(bumpVersion('0.1.1-rc.0', 'rc'), '0.1.1-rc.1');
+  assert.equal(bumpVersion('0.1.1-beta.2', 'rc'), '0.1.1-rc.0');
+  assert.equal(bumpVersion('0.1.1-rc.3', 'patch'), '0.1.1');
+  assert.equal(bumpVersion('1.0.0-rc.2', 'major'), '1.0.0');
 });
 
 test('explicit versions must parse and not go backwards', () => {
   assert.equal(resolveTargetVersion('0.1.0', '0.1.0'), '0.1.0');
   assert.equal(resolveTargetVersion('0.1.0', '0.2.0-beta.0'), '0.2.0-beta.0');
+  assert.equal(resolveTargetVersion('0.1.0', '0.2.0-rc.0'), '0.2.0-rc.0');
+  assert.equal(
+    resolveTargetVersion('0.1.1-beta.0', '0.1.1-rc.0'),
+    '0.1.1-rc.0',
+  );
   assert.throws(() => resolveTargetVersion('0.2.0', '0.1.0'), ReleaseError);
+  assert.throws(
+    () => resolveTargetVersion('0.1.1-rc.0', '0.1.1-beta.0'),
+    ReleaseError,
+  );
   assert.throws(() => resolveTargetVersion('0.1.0', 'next'), ReleaseError);
+  assert.throws(
+    () => resolveTargetVersion('0.1.0', '0.2.0-alpha.0'),
+    ReleaseError,
+  );
 });
 
 test('prereleases publish under the next tag', () => {
   assert.equal(distTagFor('0.1.1-beta.0'), 'next');
+  assert.equal(distTagFor('0.1.1-rc.0'), 'next');
   assert.equal(distTagFor('0.1.1'), 'latest');
 });
 
@@ -125,9 +144,11 @@ test('rewriteChangelog fails clearly when the rewrite is not safe', () => {
 
 test('rewriteChangelog leaves the file alone for a prerelease', () => {
   const text = '# Changelog\n\n## Unreleased\n\n- a\n';
-  const result = rewriteChangelog(text, '0.1.1-beta.0', '2026-11-26');
-  assert.equal(result.changed, false);
-  assert.equal(result.text, text);
+  for (const version of ['0.1.1-beta.0', '0.1.1-rc.0']) {
+    const result = rewriteChangelog(text, version, '2026-11-26');
+    assert.equal(result.changed, false);
+    assert.equal(result.text, text);
+  }
 });
 
 test('scrubSecrets removes known secrets and npm token shapes', () => {

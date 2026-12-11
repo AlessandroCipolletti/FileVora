@@ -4,6 +4,7 @@
 
 ### Added
 
+- `pnpm release rc` publishes a release candidate (`0.2.1-rc.0`, then `rc.1`) on the `next` dist-tag. `pnpm release prerelease` still publishes `beta` on that same tag.
 - CI hardening: Node 22/24 test matrix in `.github/workflows/ci.yml` (via `node-version` input on `.github/actions/setup/action.yml`), `.github/dependabot.yml` (npm and GitHub Actions), `.github/workflows/monthly.yml` scheduled monthly full run, and expanded CI consistency assertions in `scripts/docker-services.test.ts`.
 - Documentation-honesty tests (`packages/filevora/test/docs.test.ts` and `packages/filevora/test/feature-docs.test.ts`) enforcing relative markdown link resolution, export/CLI/route/error doc parity, README production/maintenance parity, zero placeholder strings, recipe entrypoints, and schema/manifest sync.
 - Machine-readable agent artifacts: `llms-full.txt`, generated JSON Schemas and OpenAPI 3.1 spec under `schemas/` and `packages/filevora/schemas/` (`capabilities.schema.json`, `config.schema.json`, `cli-output.schema.json`, `diagnostics.schema.json`, `integration.schema.json`, `openapi.json`) checked by `pnpm manifest:check`, six reference pages under `docs/reference/` (`sdk-api.md`, `rest-api.md`, `cli.md`, `events.md`, `errors.md`, `adapter-contracts.md`), and `adr/0026-generated-schemas-openapi.md`.

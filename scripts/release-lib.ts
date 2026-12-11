@@ -15,16 +15,18 @@ export class ReleaseError extends Error {
   }
 }
 
-export type BumpKind = 'patch' | 'minor' | 'major' | 'prerelease';
+export type BumpKind = 'patch' | 'minor' | 'major' | 'prerelease' | 'rc';
 
 export const BUMP_KINDS: readonly BumpKind[] = [
   'patch',
   'minor',
   'major',
   'prerelease',
+  'rc',
 ];
 
 export const PRERELEASE_ID = 'beta';
+export const RC_ID = 'rc';
 
 interface ParsedVersion {
   major: number;
@@ -33,13 +35,13 @@ interface ParsedVersion {
   pre?: { id: string; n: number };
 }
 
-const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+)\.(\d+))?$/;
+const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?$/;
 
 export function parseVersion(version: string): ParsedVersion {
   const match = VERSION_RE.exec(version);
   if (!match) {
     throw new ReleaseError(
-      `Unsupported version "${version}". Use X.Y.Z or X.Y.Z-${PRERELEASE_ID}.N.`,
+      `Unsupported version "${version}". Use X.Y.Z, X.Y.Z-${PRERELEASE_ID}.N, or X.Y.Z-${RC_ID}.N.`,
     );
   }
   const parsed: ParsedVersion = {
@@ -92,15 +94,18 @@ export function bumpVersion(current: string, kind: BumpKind): string {
         patch: v.pre ? v.patch : v.patch + 1,
       });
     case 'prerelease':
-      if (v.pre && v.pre.id === PRERELEASE_ID) {
-        return formatVersion({ ...v, pre: { id: v.pre.id, n: v.pre.n + 1 } });
+    case 'rc': {
+      const id = kind === 'rc' ? RC_ID : PRERELEASE_ID;
+      if (v.pre && v.pre.id === id) {
+        return formatVersion({ ...v, pre: { id, n: v.pre.n + 1 } });
       }
       return formatVersion({
         major: v.major,
         minor: v.minor,
         patch: v.pre ? v.patch : v.patch + 1,
-        pre: { id: PRERELEASE_ID, n: 0 },
+        pre: { id, n: 0 },
       });
+    }
   }
 }
 
