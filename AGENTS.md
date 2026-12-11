@@ -72,7 +72,7 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 
 Filevora requires a host database (`FILEVORA_DATABASE_URL`), BullMQ on `REDIS_URL`, and S3 or MinIO. `filesystemStorage` is unsupported. See `adr/0023-stored-s3-redis.md`.
 
-The package is published on npm as `filevora`. Publishing is a maintainer action, `pnpm release` (see `docs/releasing.md`), including `pnpm release rc` for a release candidate. That command needs Docker for the full tests. Agents must never run it, and never read or write `.env.release.local`.
+The package is published on npm as `filevora`. Publishing is a maintainer action, `pnpm release` (see `docs/releasing.md`), including `pnpm release rc` for a release candidate. That command needs Docker for the full tests. Agents working on this repository may run `pnpm release`, `pnpm release rc`, or `pnpm release:dry` only when the user explicitly asks for a release in the current request. Never run them on your own initiative, as part of another task, or because a change looks ready to ship. This rule applies to the coding agents the maintainer uses to change this SDK. It does not apply to applications or agents that install `filevora` from npm. Agents must never read or write `.env.release.local`.
 
 ## Milestone history
 
