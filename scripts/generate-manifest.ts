@@ -12,6 +12,8 @@ import {
   buildConfigSchema,
   buildDiagnosticsSchema,
   buildOpenApi,
+  renderErrorsTable,
+  renderRestApiTable,
 } from './build-schemas.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -144,6 +146,22 @@ const generatedFiles: Array<{ file: string; content: string }> = [
   ]),
 ];
 
+const restApiPath = path.join(root, 'docs/reference/rest-api.md');
+const currentRestApi = readFileSync(restApiPath, 'utf8');
+const nextRestApi = replaceMarked(
+  currentRestApi,
+  'routes',
+  renderRestApiTable(),
+);
+
+const errorsRefPath = path.join(root, 'docs/reference/errors.md');
+const currentErrorsRef = readFileSync(errorsRefPath, 'utf8');
+const nextErrorsRef = replaceMarked(
+  currentErrorsRef,
+  'errors',
+  renderErrorsTable(),
+);
+
 const check = process.argv.includes('--check');
 if (check) {
   const stale = generatedFiles
@@ -153,9 +171,12 @@ if (check) {
     )
     .map(({ file }) => path.relative(root, file));
   if (currentReadme !== nextReadme) stale.push('README.md');
+  if (currentRestApi !== nextRestApi) stale.push('docs/reference/rest-api.md');
+  if (currentErrorsRef !== nextErrorsRef)
+    stale.push('docs/reference/errors.md');
   if (stale.length > 0) {
     process.stderr.write(
-      `Generated manifest, schemas, or README regions are out of date: ${stale.join(', ')}. Run pnpm manifest.\n`,
+      `Generated manifest, schemas, reference docs, or README regions are out of date: ${stale.join(', ')}. Run pnpm manifest.\n`,
     );
     process.exit(1);
   }
@@ -164,4 +185,7 @@ if (check) {
   mkdirSync(path.join(root, 'packages/filevora/schemas'), { recursive: true });
   for (const { file, content } of generatedFiles) writeFileSync(file, content);
   if (currentReadme !== nextReadme) writeFileSync(readmePath, nextReadme);
+  if (currentRestApi !== nextRestApi) writeFileSync(restApiPath, nextRestApi);
+  if (currentErrorsRef !== nextErrorsRef)
+    writeFileSync(errorsRefPath, nextErrorsRef);
 }

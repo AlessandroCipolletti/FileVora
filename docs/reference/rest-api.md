@@ -9,13 +9,46 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 - **Public routes** (`GET /public/:assetId/:version`) require `defaults.allowPublicFiles: true` and `visibility: "public"` on the asset.
 - **Health route** (`GET /health` when `health: true`) returns the `doctor()` JSON report (`200` when `ok: true`, `503` otherwise) without authentication.
 
-## Route groups
+## Routes
 
-- **Resumable uploads**: `POST /sessions`, `GET /sessions/:sessionId`, `PUT /sessions/:sessionId/parts/:partNumber`, `POST /sessions/:sessionId/complete`, `DELETE /sessions/:sessionId`.
-- **Direct-to-S3 uploads**: `POST /direct-uploads`, `POST /direct-uploads/:sessionId/complete`.
-- **Asset creation**: `POST /assets/from-url`, `POST /files/text`.
-- **Asset listing & lookup**: `GET /assets`, `GET /files`, `POST /files/batch`, `POST /files/semantic-search`, `GET /files/:fileId`, `DELETE /files/:fileId`.
-- **Progress & versions**: `GET /files/:fileId/progress` (SSE by default; JSON with `Accept: application/json`), `GET /files/:fileId/versions`, `POST /files/:fileId/delivery`, `POST /files/:fileId/proxy`, `POST /files/:fileId/download-ticket`.
-- **Processing & transforms**: `POST /files/:fileId/transform`, `POST /files/:fileId/describe`, `POST /files/:fileId/split`, `POST /pdfs/merge`.
-- **Metadata & visibility**: `PATCH /files/:fileId/attrs`, `PUT /files/:fileId/attrs`, `PUT /files/:fileId/tags`, `POST /files/:fileId/tags`, `DELETE /files/:fileId/tags`, `PUT /files/:fileId/favorite`, `PUT /files/:fileId/library-hidden`, `PUT /files/:fileId/visibility`, `POST /files/:fileId/revoke-urls`.
-- **Maintenance**: `POST /retention/cleanup`.
+<!-- routes:start -->
+| Method | Path | Operation | Auth |
+| --- | --- | --- | --- |
+| `POST` | `/sessions` | `session.create` | `principal` |
+| `GET` | `/sessions/:sessionId` | `session.read` | `principal` |
+| `PUT` | `/sessions/:sessionId/parts/:partNumber` | `session.write` | `principal` |
+| `POST` | `/sessions/:sessionId/complete` | `session.complete` | `principal` |
+| `POST` | `/sessions/:sessionId/abort` | `session.abort` | `principal` |
+| `GET` | `/assets` | `file.list` | `principal` |
+| `POST` | `/retention/cleanup` | `retention.run` | `principal` |
+| `POST` | `/assets/from-url` | `file.import` | `principal` |
+| `POST` | `/files/text` | `file.import` | `principal` |
+| `POST` | `/files/batch` | `file.read` | `principal` |
+| `GET` | `/files` | `file.list` | `principal` |
+| `POST` | `/files/semantic-search` | `file.list` | `principal` |
+| `GET` | `/files/:fileId` | `file.read` | `principal` |
+| `DELETE` | `/files/:fileId` | `file.delete` | `principal` |
+| `GET` | `/files/:fileId/versions` | `delivery.sign` | `principal` |
+| `POST` | `/uploads/direct` | `session.create` | `principal` |
+| `POST` | `/uploads/direct/:sessionId/complete` | `session.complete` | `principal` |
+| `POST` | `/pdf/merge` | `process.request` | `principal` |
+| `POST` | `/files/:fileId/split` | `process.request` | `principal` |
+| `POST` | `/files/:fileId/describe` | `process.request` | `principal` |
+| `POST` | `/files/:fileId/transform` | `process.request` | `principal` |
+| `GET` | `/files/:fileId/progress` | `job.read` | `principal` |
+| `POST` | `/files/:fileId/delivery` | `delivery.sign` | `principal` |
+| `PATCH` | `/files/:fileId/attrs` | `file.visibility` | `principal` |
+| `PUT` | `/files/:fileId/attrs` | `file.visibility` | `principal` |
+| `PUT` | `/files/:fileId/tags` | `file.visibility` | `principal` |
+| `POST` | `/files/:fileId/tags` | `file.visibility` | `principal` |
+| `DELETE` | `/files/:fileId/tags` | `file.visibility` | `principal` |
+| `PUT` | `/files/:fileId/favorite` | `file.visibility` | `principal` |
+| `PUT` | `/files/:fileId/library-hidden` | `file.visibility` | `principal` |
+| `POST` | `/files/:fileId/proxy` | `delivery.sign` | `principal` |
+| `POST` | `/files/:fileId/download-ticket` | `delivery.sign` | `principal` |
+| `PUT` | `/files/:fileId/visibility` | `file.visibility` | `principal` |
+| `POST` | `/files/:fileId/revoke-urls` | `delivery.revoke` | `principal` |
+| `GET` | `/public/:assetId/:version` | `delivery.sign` | `token` |
+| `GET` | `/content/:token` | `delivery.sign` | `token` |
+| `GET` | `/health` | `health` | `none` |
+<!-- routes:end -->

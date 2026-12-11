@@ -1,3 +1,4 @@
+import { ERROR_CATALOG } from '../packages/filevora/dist/errors/catalog.js';
 import { HTTP_ROUTES } from '../packages/filevora/dist/http/route-table.js';
 import type { Manifest } from '../packages/filevora/dist/manifest/build.js';
 
@@ -36,10 +37,38 @@ export function buildOpenApi(manifest: Manifest): Record<string, unknown> {
         : {}),
       responses: {
         '200': { description: 'Success' },
-        '400': { description: 'Invalid request' },
-        '401': { description: 'Unauthorized' },
-        '403': { description: 'Forbidden' },
-        '404': { description: 'Not found' },
+        '400': {
+          description: 'Invalid request',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/FileSdkError' },
+            },
+          },
+        },
+        '401': {
+          description: 'Unauthorized',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/FileSdkError' },
+            },
+          },
+        },
+        '403': {
+          description: 'Forbidden',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/FileSdkError' },
+            },
+          },
+        },
+        '404': {
+          description: 'Not found',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/FileSdkError' },
+            },
+          },
+        },
       },
     };
   }
@@ -63,8 +92,63 @@ export function buildOpenApi(manifest: Manifest): Record<string, unknown> {
       description:
         'Framework-neutral HTTP routes served by createFilesHandler() from filevora/http.',
     },
+    components: {
+      securitySchemes: {
+        hostAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          description:
+            'Host-owned authentication resolved by the authenticate() callback passed to createFilesHandler().',
+        },
+      },
+      schemas: {
+        FileSdkError: {
+          type: 'object',
+          required: ['error'],
+          properties: {
+            error: {
+              type: 'object',
+              required: ['code', 'message', 'httpStatus'],
+              properties: {
+                code: { type: 'string' },
+                message: { type: 'string' },
+                httpStatus: { type: 'integer' },
+                requestId: { type: 'string' },
+                documentationPath: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
     paths,
   };
+}
+
+export function renderRestApiTable(): string {
+  const rows = HTTP_ROUTES.map(
+    (route) =>
+      `| \`${route.method}\` | \`${route.path}\` | \`${route.operation}\` | \`${route.auth}\` |`,
+  );
+  rows.push('| `GET` | `/health` | `health` | `none` |');
+  return [
+    '| Method | Path | Operation | Auth |',
+    '| --- | --- | --- | --- |',
+    ...rows,
+  ].join('\n');
+}
+
+export function renderErrorsTable(): string {
+  const entries = Object.entries(ERROR_CATALOG).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  const rows = entries.map(
+    ([code, entry]) =>
+      `| [\`${code}\`](../errors/${code}.md) | ${entry.httpStatus} | ${entry.retryable ? 'yes' : 'no'} |`,
+  );
+  return ['| Code | HTTP | Retryable |', '| --- | --- | --- |', ...rows].join(
+    '\n',
+  );
 }
 
 export function buildConfigSchema(): Record<string, unknown> {
