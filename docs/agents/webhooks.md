@@ -11,7 +11,14 @@ Events:
 - `transform.completed` when a transform finishes
 - `description.completed` or `description.failed` when a requested description finishes. Only assets that asked for a description send them. They can arrive before `processing.completed`.
 
-The JSON body is the same object as the terminal SSE event (`fileId`, `phase`, `state`, `percentage`, `terminal`, and `versions` with URLs). An asset that asked for a description also has `description: { status, terminal, errorCode? }`. `errorCode` is the constant `DESCRIPTION_FAILED`, never the provider message. The event name is the `X-Filevora-Event` header.
+The JSON body (`WebhookBody`, validated by `schemas/webhook-body.schema.json`) extends the terminal `ProgressEvent` (`schemaVersion: 1`, `fileId`, `phase`, `state`, `percentage`, `terminal`, and `versions` with URLs) with:
+
+- `schemaVersion`: `1`
+- `eventId`: unique id (`evt_...`) generated once per event for idempotent consumers across retries
+- `event`: event type, matching the `X-Filevora-Event` header
+- `timestamp`: ISO-8601 UTC timestamp when the event was created
+
+An asset that asked for a description also has `description: { status, terminal, errorCode? }`. `errorCode` is the constant `DESCRIPTION_FAILED`, never the provider message.
 
 Each request is signed. `X-Filevora-Timestamp` is unix seconds. `X-Filevora-Signature` is `sha256=` plus HMAC-SHA256 of `timestamp + "." + rawBody` using the webhook secret. `verifyWebhookSignature({ secret, body, timestamp, signature })` from `filevora/server` checks both headers against the raw body and rejects timestamps more than 300 seconds away (`toleranceSeconds`).
 

@@ -12,6 +12,8 @@ import {
   buildConfigSchema,
   buildDiagnosticsSchema,
   buildOpenApi,
+  buildProgressEventSchema,
+  buildWebhookBodySchema,
   renderEnvTable,
   renderErrorsTable,
   renderRestApiTable,
@@ -136,6 +138,14 @@ const schemaFiles: Array<{ name: string; content: string }> = [
   {
     name: 'openapi.json',
     content: `${JSON.stringify(buildOpenApi(manifest), null, 2)}\n`,
+  },
+  {
+    name: 'progress-event.schema.json',
+    content: `${JSON.stringify(buildProgressEventSchema(), null, 2)}\n`,
+  },
+  {
+    name: 'webhook-body.schema.json',
+    content: `${JSON.stringify(buildWebhookBodySchema(), null, 2)}\n`,
   },
 ];
 

@@ -1,7 +1,7 @@
 import type { ResolvedConfig } from '../config/load.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { enqueueWebhookJob, type WebhookEventName } from './deliver.js';
-import { webhookProgress } from './payload.js';
+import { buildWebhookBody, webhookProgress } from './payload.js';
 
 /**
  * Queue the signed webhook for an asset event, using the per-asset target when the upload set
@@ -24,6 +24,7 @@ export async function notifyAssetEvent(
     const secret = meta.filevoraWebhookSecret || config.webhooks.secret;
     if (!url || !secret) return;
     const progress = await webhookProgress(sql, config, target.fileId);
+    const payload = buildWebhookBody(progress, event);
     await enqueueWebhookJob({
       config,
       fileId: target.fileId,
@@ -31,7 +32,7 @@ export async function notifyAssetEvent(
       event,
       url,
       secret,
-      body: JSON.stringify(progress),
+      body: JSON.stringify(payload),
     });
   } catch {
     // Nothing to do. The asset state is already stored.

@@ -1,4 +1,5 @@
 import type { ResolvedConfig } from '../config/load.js';
+import { createId, nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { ProgressEvent } from '../progress/event.js';
 import { descriptionProgress } from '../progress/description.js';
@@ -9,6 +10,31 @@ import {
   signDeliveryToken,
   versionTokenName,
 } from '../security/delivery.js';
+import type { WebhookEventName } from './deliver.js';
+
+export interface WebhookBody extends ProgressEvent {
+  schemaVersion: 1;
+  /** Unique id per webhook event, safe to use as an idempotency key across retries. */
+  eventId: string;
+  /** Webhook event type, matching the `X-Filevora-Event` header. */
+  event: WebhookEventName;
+  /** ISO-8601 UTC timestamp when the webhook event was created. */
+  timestamp: string;
+}
+
+/** Wrap a progress snapshot in the versioned webhook body envelope. */
+export function buildWebhookBody(
+  progress: ProgressEvent,
+  event: WebhookEventName,
+): WebhookBody {
+  return {
+    ...progress,
+    schemaVersion: 1,
+    eventId: createId('evt'),
+    event,
+    timestamp: nowIso(),
+  };
+}
 
 const TERMINAL = new Set([
   'none',
@@ -47,6 +73,7 @@ export async function webhookProgress(
   );
   if (!row) {
     return {
+      schemaVersion: 1,
       fileId,
       jobId: null,
       phase: 'processing',
@@ -65,6 +92,7 @@ export async function webhookProgress(
     processingState: row.processing_state,
   });
   const event: ProgressEvent = {
+    schemaVersion: 1,
     fileId,
     jobId: meta.filevoraJobId ?? null,
     phase: 'processing',

@@ -31,7 +31,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |
 | Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILEVORA_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
 | Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets |
-| Completion webhooks | Signed webhooks (`processing.*`, `description.*`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true` |
+| Completion webhooks | Signed webhooks (`schemaVersion: 1`, `eventId`, `event`, `timestamp`; see `schemas/webhook-body.schema.json`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true` |
 | Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
 | EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
 | Transforms | `POST /files/:fileId/transform` (`files.transform`) | `replace` defaults to `false` (creates a new asset and preserves the source); pass `replace: true` to overwrite in place |

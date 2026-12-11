@@ -54,6 +54,8 @@ Stop and ask the user before:
 - schemas/diagnostics.schema.json
 - schemas/integration.schema.json
 - schemas/openapi.json
+- schemas/progress-event.schema.json
+- schemas/webhook-body.schema.json
 
 ### Agent skill & integration
 - skills/filevora/SKILL.md

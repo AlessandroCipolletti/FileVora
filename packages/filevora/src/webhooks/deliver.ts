@@ -4,13 +4,16 @@ import { createId } from '../ids.js';
 import { enqueueProcessingJob, queueScope } from '../queue/processing-queue.js';
 import { assertWebhookUrl } from './target.js';
 
-export type WebhookEventName =
-  | 'upload.completed'
-  | 'processing.completed'
-  | 'processing.failed'
-  | 'transform.completed'
-  | 'description.completed'
-  | 'description.failed';
+export const WEBHOOK_EVENT_NAMES = [
+  'upload.completed',
+  'processing.completed',
+  'processing.failed',
+  'transform.completed',
+  'description.completed',
+  'description.failed',
+] as const;
+
+export type WebhookEventName = (typeof WEBHOOK_EVENT_NAMES)[number];
 
 export function webhookSignature(
   secret: string,

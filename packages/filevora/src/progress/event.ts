@@ -2,6 +2,7 @@ import type { ProgressDescription } from './description.js';
 
 /** One progress shape for upload, remote download, encoding, and transforms. */
 export const PROGRESS_EVENT_FIELDS = {
+  schemaVersion: '1',
   fileId: 'string',
   jobId: 'string | null',
   phase: 'upload | download | processing',
@@ -32,6 +33,7 @@ export interface ProgressVersion {
 }
 
 export interface ProgressEvent {
+  schemaVersion: 1;
   fileId: string;
   jobId: string | null;
   phase: 'upload' | 'download' | 'processing';

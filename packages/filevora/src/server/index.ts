@@ -68,8 +68,10 @@ export {
 } from '../security/delivery.js';
 export {
   verifyWebhookSignature,
+  WEBHOOK_EVENT_NAMES,
   type WebhookEventName,
 } from '../webhooks/deliver.js';
+export type { WebhookBody } from '../webhooks/payload.js';
 export type { WebhookRequest } from '../webhooks/target.js';
 export { explainError, type Explainer } from '../diagnostics/explain.js';
 export type { DoctorReport } from '../diagnostics/doctor.js';

@@ -224,7 +224,9 @@
           "ResolvedConfig",
           "TransformLaunch",
           "TransformRequest",
+          "WEBHOOK_EVENT_NAMES",
           "WatchProgressOptions",
+          "WebhookBody",
           "WebhookEventName",
           "WebhookRequest",
           "assetTransformSchema",
@@ -2428,6 +2430,7 @@
       }
     ],
     "progress": {
+      "schemaVersion": "1",
       "fileId": "string",
       "jobId": "string | null",
       "phase": "upload | download | processing",

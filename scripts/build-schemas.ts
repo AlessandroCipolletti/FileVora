@@ -4,6 +4,7 @@ import {
 } from '../packages/filevora/dist/config/schema.js';
 import { ERROR_CATALOG } from '../packages/filevora/dist/errors/catalog.js';
 import { HTTP_ROUTES } from '../packages/filevora/dist/http/route-table.js';
+import { WEBHOOK_EVENT_NAMES } from '../packages/filevora/dist/webhooks/deliver.js';
 
 export function buildOpenApi(
   manifest: Record<string, unknown>,
@@ -484,5 +485,97 @@ export function buildCliOutputSchema(): Record<string, unknown> {
         additionalProperties: true,
       },
     ],
+  };
+}
+
+function progressEventProperties(): Record<string, unknown> {
+  return {
+    schemaVersion: { const: 1 },
+    fileId: { type: 'string', minLength: 1 },
+    jobId: { type: ['string', 'null'] },
+    phase: { type: 'string', enum: ['upload', 'download', 'processing'] },
+    state: { type: 'string', minLength: 1 },
+    percentage: { type: ['number', 'null'], minimum: 0, maximum: 100 },
+    etaMs: { type: ['number', 'null'], minimum: 0 },
+    quiet: { type: 'boolean' },
+    terminal: { type: 'boolean' },
+    errorCode: { type: 'string', minLength: 1 },
+    versions: {
+      type: 'object',
+      additionalProperties: {
+        type: 'object',
+        required: ['version', 'status'],
+        additionalProperties: true,
+        properties: {
+          version: { type: 'string', minLength: 1 },
+          status: { type: 'string', enum: ['ready', 'failed'] },
+          url: { type: 'string', minLength: 1 },
+          mime: { type: 'string', minLength: 1 },
+          bytes: { type: 'integer', minimum: 0 },
+        },
+      },
+    },
+    description: {
+      type: 'object',
+      required: ['status', 'terminal'],
+      additionalProperties: true,
+      properties: {
+        status: { type: 'string', enum: ['pending', 'done', 'failed'] },
+        terminal: { type: 'boolean' },
+        errorCode: { const: 'DESCRIPTION_FAILED' },
+      },
+    },
+  };
+}
+
+export function buildProgressEventSchema(): Record<string, unknown> {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://github.com/AlessandroCipolletti/Filevora/schemas/progress-event.schema.json',
+    title: 'Filevora ProgressEvent (SSE and JSON snapshot)',
+    type: 'object',
+    required: [
+      'schemaVersion',
+      'fileId',
+      'jobId',
+      'phase',
+      'state',
+      'percentage',
+      'etaMs',
+      'quiet',
+      'terminal',
+    ],
+    additionalProperties: true,
+    properties: progressEventProperties(),
+  };
+}
+
+export function buildWebhookBodySchema(): Record<string, unknown> {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://github.com/AlessandroCipolletti/Filevora/schemas/webhook-body.schema.json',
+    title: 'Filevora webhook POST body',
+    type: 'object',
+    required: [
+      'schemaVersion',
+      'eventId',
+      'event',
+      'timestamp',
+      'fileId',
+      'jobId',
+      'phase',
+      'state',
+      'percentage',
+      'etaMs',
+      'quiet',
+      'terminal',
+    ],
+    additionalProperties: true,
+    properties: {
+      ...progressEventProperties(),
+      eventId: { type: 'string', minLength: 1 },
+      event: { type: 'string', enum: [...WEBHOOK_EVENT_NAMES] },
+      timestamp: { type: 'string', format: 'date-time' },
+    },
   };
 }

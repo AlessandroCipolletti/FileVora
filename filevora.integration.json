@@ -91,5 +91,10 @@
     "signing_secret",
     "gemini_api_key_optional"
   ],
-  "validation": { "command": "pnpm run recipes" }
+  "validation": { "command": "pnpm run recipes" },
+  "schemas": {
+    "event_schema_version": 1,
+    "progress_event": "schemas/progress-event.schema.json",
+    "webhook_body": "schemas/webhook-body.schema.json"
+  }
 }

@@ -12,6 +12,7 @@
 - **Cleaned up error catalog.** Renamed `ASSET_NOT_FOUND` -> `FILE_NOT_FOUND` and `UPLOAD_SESSION_EXPIRED` -> `UPLOAD_EXPIRED`, and removed dead error codes (`WORKER_NOT_RUNNING`, `FEATURE_REQUIRES_STORED_MODE`, `INVALID_STORAGE_KEY`, `DESCRIPTION_REQUIRES_DATABASE`).
 - **Gated `POST /retention/cleanup` behind explicit handler opt-in.** `createFilesHandler` now defaults `allowRetentionCleanup` to `false` (returning `403 FORBIDDEN`). Opt in with `allowRetentionCleanup: true` and restrict `operation: 'retention.run'` in `authorize`. See [ADR 0028](adr/0028-public-naming-and-routes-1.0.md).
 - **Changed `transform.replace` default from `true` to `false`.** `POST /files/:fileId/transform` and `files.transform()` now preserve the source file and create a new `fileId` by default. Pass `replace: true` explicitly to overwrite the existing file in place. See [ADR 0029](adr/0029-safe-defaults-1.0.md).
+- **Versioned `ProgressEvent` and `WebhookBody` contracts (`schemaVersion: 1`).** Every `ProgressEvent` (SSE and JSON) and webhook body now includes `schemaVersion: 1`. Every webhook `POST` body also includes a unique `eventId` (for idempotent consumers across retries), `event` (matching `X-Filevora-Event`), and `timestamp` (ISO-8601). Generated JSON Schemas `schemas/progress-event.schema.json` and `schemas/webhook-body.schema.json` are shipped in `packages/filevora/schemas/` and validated against real emitted events in tests. See [ADR 0031](adr/0031-versioned-events-and-webhooks.md).
 
 ### Changed
 

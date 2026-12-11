@@ -81,6 +81,7 @@ import {
   enqueueWebhookJob,
   type WebhookEventName,
 } from '../webhooks/deliver.js';
+import { buildWebhookBody } from '../webhooks/payload.js';
 import {
   assertWebhookUrl,
   webhookFields,
@@ -1300,7 +1301,7 @@ export class FileService {
     const errorCode =
       record.metadata.filevoraImportError ??
       record.metadata.filevoraSafetyError;
-    const base = { fileId: record.id, jobId };
+    const base = { schemaVersion: 1 as const, fileId: record.id, jobId };
     const description = descriptionProgress({
       status: record.description?.status,
       processingState: record.processingState,
@@ -3244,6 +3245,7 @@ export class FileService {
     const progress = await this.processingSnapshot(fileId, ctx, {
       baseUrl: this.config.publicBaseUrl ?? 'http://localhost',
     });
+    const payload = buildWebhookBody(progress, event);
     await enqueueWebhookJob({
       config: this.config,
       fileId,
@@ -3251,7 +3253,7 @@ export class FileService {
       event,
       url,
       secret,
-      body: JSON.stringify(progress),
+      body: JSON.stringify(payload),
     });
     if (this.config.processing.mode !== 'sync') this.ensureWorker();
   }

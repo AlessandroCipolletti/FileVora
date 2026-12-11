@@ -89,6 +89,15 @@
       "required": ["command"],
       "additionalProperties": false,
       "properties": { "command": { "const": "pnpm run recipes" } }
+    },
+    "schemas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_schema_version": { "const": 1 },
+        "progress_event": { "type": "string", "pattern": "^schemas/" },
+        "webhook_body": { "type": "string", "pattern": "^schemas/" }
+      }
     }
   }
 }
