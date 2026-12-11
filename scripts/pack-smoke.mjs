@@ -113,20 +113,29 @@ try {
       if (uploadedDirect.uploadState !== 'verified')
         fail('S3 buffered upload did not verify');
 
-      const session = await remote.createUpload(
-        { filename: 'dot.png', mimeType: 'image/png', bytes: png.length },
+      // Presigned multipart parts come from createDirectUpload; createUpload
+      // always returns chunked-http sessions that proxy parts through the host.
+      const multi = await remote.createDirectUpload(
+        {
+          filename: 'dot.png',
+          mimeType: 'image/png',
+          bytes: png.length,
+          mode: 'multipart',
+        },
         { principal },
       );
-      const urls = await remote.partUploadUrls(session.id, { principal });
-      const target = urls['1'];
-      if (!target) fail('S3 upload did not return a part URL');
-      const put = await globalThis.fetch(target, { method: 'PUT', body: png });
+      const part = multi.parts?.[0];
+      if (!part) fail('S3 multipart upload did not return a part URL');
+      const put = await globalThis.fetch(part.url, {
+        method: 'PUT',
+        body: png,
+      });
       if (!put.ok) fail(`S3 part upload failed ${put.status}`);
       const etag = put.headers.get('etag');
       if (!etag) fail('S3 part upload did not return an etag');
-      const uploaded = await remote.completeUpload(
-        session.id,
-        { parts: [{ partNumber: 1, etag }] },
+      const uploaded = await remote.completeDirectUpload(
+        multi.uploadId,
+        { parts: [{ partNumber: part.partNumber, etag }] },
         { principal },
       );
       if (uploaded.uploadState !== 'verified')

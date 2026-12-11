@@ -1736,23 +1736,51 @@ export class FileService {
         body: remote.bytes,
         contentType: remote.mime,
       });
-      const now = nowIso();
-      await (
-        await this.db()
-      ).run(
-        `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
-         upload_state = 'verified', updated_at = ? WHERE id = ?`,
-        [remote.mime, stored.bytes, stored.checksum, key, now, fileId],
-      );
       assertDetectedSize(
         remote.mime,
         stored.bytes,
         this.config.safety.typeMaxBytes,
         this.config.defaults.maxFileBytes,
       );
+      const now = nowIso();
+      await (
+        await this.db()
+      ).run(
+        `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
+         updated_at = ? WHERE id = ?`,
+        [remote.mime, stored.bytes, stored.checksum, key, now, fileId],
+      );
       if (await this.acceptOriginal(fileId, key, remote.mime, stored.bytes)) {
+        const row = await (
+          await this.db()
+        ).get<{ preset: string | null }>(
+          'SELECT preset FROM files WHERE id = ?',
+          [fileId],
+        );
+        const willQueueAsync =
+          this.config.processing.mode !== 'sync' &&
+          presetQueueAction(
+            row?.preset || this.config.defaults.preset,
+            remote.mime,
+            this.config.presets,
+          ) !== 'skip';
+        await (
+          await this.db()
+        ).run(
+          willQueueAsync
+            ? `UPDATE files SET upload_state = 'verified', processing_state = 'queued', updated_at = ? WHERE id = ?`
+            : `UPDATE files SET upload_state = 'verified', updated_at = ? WHERE id = ?`,
+          [nowIso(), fileId],
+        );
         const queued = await this.enqueuePreset(fileId, remote.mime, ctx);
         if (!queued) await this.queueWebhook(fileId, ctx, 'upload.completed');
+      } else {
+        await (
+          await this.db()
+        ).run(
+          `UPDATE files SET upload_state = 'verified', updated_at = ? WHERE id = ?`,
+          [nowIso(), fileId],
+        );
       }
       await this.finishDescribe(fileId);
     } catch (error) {
