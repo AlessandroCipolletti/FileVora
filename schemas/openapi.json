@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Filevora HTTP API",
-    "version": "1.0.0-rc.2",
+    "version": "1.0.0-rc.3",
     "description": "Framework-neutral HTTP routes served by createFilesHandler() from filevora/http."
   },
   "components": {
