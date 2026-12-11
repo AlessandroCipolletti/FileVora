@@ -221,21 +221,31 @@ function canConnect(target: RedisTarget, timeoutMs: number): Promise<boolean> {
 const DOCKER_HINT =
   'Run the whole suite with its services in Docker: pnpm test:docker\nOr start your own Redis and set REDIS_URL (for example REDIS_URL=redis://127.0.0.1:6379 pnpm test).';
 
-/** Returns an error message when the tests cannot run, or undefined when Redis is reachable. */
+export interface RedisPreflightOptions {
+  /** Who needs Redis, for the message. Defaults to "The tests". */
+  subject?: string;
+  /** What to do next. Defaults to the test hint. */
+  hint?: string;
+}
+
+/** Returns an error message when Redis is not usable, or undefined when it is reachable. */
 export async function redisPreflight(
   env: Readonly<Record<string, string | undefined>>,
   timeoutMs = 2000,
+  options: RedisPreflightOptions = {},
 ): Promise<string | undefined> {
+  const subject = options.subject ?? 'The tests';
+  const hint = options.hint ?? DOCKER_HINT;
   const url = env.REDIS_URL || env.FILES_REDIS_URL;
   if (!url) {
-    return `The tests need Redis, but REDIS_URL is not set.\n${DOCKER_HINT}`;
+    return `${subject} need Redis, but REDIS_URL is not set.\n${hint}`;
   }
   const target = parseRedisUrl(url);
   if (!target) {
-    return `REDIS_URL is not a redis:// URL.\n${DOCKER_HINT}`;
+    return `REDIS_URL is not a redis:// URL.\n${hint}`;
   }
   if (!(await canConnect(target, timeoutMs))) {
-    return `The tests need Redis, but nothing answered at ${target.host}:${target.port} (from REDIS_URL).\n${DOCKER_HINT}`;
+    return `${subject} need Redis, but nothing answered at ${target.host}:${target.port} (from REDIS_URL).\n${hint}`;
   }
   return undefined;
 }

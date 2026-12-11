@@ -7,7 +7,7 @@ import { runWorker } from 'filevora/worker';
 const files = createFiles({
   env: 'test',
   metadata: { filename: './.files/metadata.sqlite' },
-  queue: { redisUrl: 'redis://127.0.0.1:6379' },
+  queue: { redisUrl: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379' },
   storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
 });
 const unused: FileRecord | null = null;

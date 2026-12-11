@@ -20,11 +20,15 @@
 
 - Agent docs, `AGENTS.md`, and the capability notes match the published package and the stored contract: a host database, Redis, and S3. Milestone tests are named for what they cover. Networked S3, Postgres, MySQL, and Gemini tests skip with a reason when their service is not configured. The Node example sets SQLite with `metadata.url`.
 
+- `pnpm run recipes` now needs Redis. It reads `REDIS_URL` and checks that Redis answers before the first recipe starts, even for examples that otherwise run in-process. When Redis is missing it exits non-zero with a message that names `pnpm services:up` and `pnpm test:docker`.
+
 ### Fixed
 
 - `filevora.integration.json` listed 9 capabilities. It now lists 31, including presets, transform, URL import, direct upload, progress, webhooks, access control, descriptions, semantic search, list filters, host fields, malware scan, EXIF strip, framework helpers, test helpers, and MCP. A new optional `capability_requirements` field (in `schemas/integration.schema.json`) names the FFmpeg, Poppler, LibreOffice, ClamAV, and Gemini key each capability needs. Six features that had tests but no manifest entry (`malwareScan`, `exifStrip`, `urlImport`, `transform`, `mcpServer`, `testHelpers`) are now `tested` in `capabilities.hand.json`. `packages/filevora/test/feature-docs.test.ts` fails when a capability has no tested feature, or a tested feature is neither a capability nor in the short internal allowlist.
 
 - The CI note in `capabilities.hand.json` described only Node 22. It now lists each job, its Node version, and its services, plus the monthly Node 22/24 run. `scripts/docker-services.test.ts` reads the Node versions from the CI matrices and fails when the note or `runtimes.node.verifiedOn` omits one.
+
+- A failed recipe in `pnpm run recipes` reports its exit code, its signal, or a timeout, with the last stderr lines. It used to report only `exit signal`. `fixture-app` now reads `REDIS_URL` like the other examples instead of a hard-coded port.
 
 ## 0.5.4 - 2026-12-11
 

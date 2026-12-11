@@ -2,6 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  RECIPE_TIMEOUT_MS,
+  describeRecipeFailure,
+  recipesRedisProblem,
+} from './recipes-lib.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -155,43 +160,62 @@ function checkExampleReadmes(): void {
   }
 }
 
-checkIntegrationManifest();
-checkExampleReadmes();
+/** Runs every recipe. Returns the process exit code. */
+function runRecipes(): number {
+  checkIntegrationManifest();
+  checkExampleReadmes();
 
-const requireServices = process.env.RECIPES_REQUIRE_SERVICES === '1';
-const ran: string[] = [];
-const skipped: Array<{ id: string; reason: string }> = [];
+  const requireServices = process.env.RECIPES_REQUIRE_SERVICES === '1';
+  const ran: string[] = [];
+  const skipped: Array<{ id: string; reason: string }> = [];
 
-for (const recipe of RECIPES) {
-  const reason = recipe.preflight?.();
-  if (reason) {
-    if (requireServices)
-      throw new Error(`recipe ${recipe.id} cannot run: ${reason}`);
-    skipped.push({ id: recipe.id, reason });
-    process.stdout.write(`skip ${recipe.id}: ${reason}\n`);
-    continue;
-  }
-  const run = spawnSync(
-    process.execPath,
-    [
-      '--experimental-strip-types',
-      '--disable-warning=ExperimentalWarning',
-      path.join(root, recipe.entry),
-      ...recipe.args,
-    ],
-    { cwd: root, encoding: 'utf8', timeout: 240_000 },
-  );
-  const line = successLine(run.stdout);
-  if (run.status !== 0 || line?.ok !== true || line.recipe !== recipe.id) {
-    process.stderr.write(`${run.stdout}${run.stderr}`);
-    throw new Error(
-      `recipe ${recipe.id} failed (exit ${run.status ?? 'signal'})`,
+  for (const recipe of RECIPES) {
+    const reason = recipe.preflight?.();
+    if (reason) {
+      if (requireServices)
+        throw new Error(`recipe ${recipe.id} cannot run: ${reason}`);
+      skipped.push({ id: recipe.id, reason });
+      process.stdout.write(`skip ${recipe.id}: ${reason}\n`);
+      continue;
+    }
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--experimental-strip-types',
+        '--disable-warning=ExperimentalWarning',
+        path.join(root, recipe.entry),
+        ...recipe.args,
+      ],
+      { cwd: root, encoding: 'utf8', timeout: RECIPE_TIMEOUT_MS },
     );
+    const line = successLine(run.stdout);
+    if (run.status !== 0 || line?.ok !== true || line.recipe !== recipe.id) {
+      process.stderr.write(`${run.stdout}${run.stderr}\n`);
+      process.stderr.write(
+        `\n${describeRecipeFailure(recipe.id, {
+          status: run.status,
+          signal: run.signal,
+          error: run.error,
+          stderr: run.stderr,
+        })}\n`,
+      );
+      return 1;
+    }
+    ran.push(recipe.id);
+    process.stdout.write(`${JSON.stringify(line)}\n`);
   }
-  ran.push(recipe.id);
-  process.stdout.write(`${JSON.stringify(line)}\n`);
+
+  process.stdout.write(
+    `${JSON.stringify({ ok: true, ran: ran.length, skipped: skipped.map((item) => item.id) })}\n`,
+  );
+  return 0;
 }
 
-process.stdout.write(
-  `${JSON.stringify({ ok: true, ran: ran.length, skipped: skipped.map((item) => item.id) })}\n`,
-);
+// The examples connect to Redis, so fail before the first recipe when it is missing or unreachable.
+const redisProblem = await recipesRedisProblem(process.env);
+if (redisProblem) {
+  process.stderr.write(`\nrecipes preflight: ${redisProblem}\n`);
+  process.exitCode = 1;
+} else {
+  process.exitCode = runRecipes();
+}

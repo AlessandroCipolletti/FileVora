@@ -30,6 +30,8 @@ pnpm services:down
 
 `pnpm test` and `pnpm run verify` first run `pnpm test:preflight`. It stops with a message pointing to `pnpm test:docker` when `REDIS_URL` is unset or nothing answers there. The tests themselves are not weakened.
 
+`pnpm run recipes` also needs Redis. It reads `REDIS_URL` and stops before the first recipe when Redis is unset or does not answer. Start the services with `pnpm services:up`, then run `REDIS_URL=redis://127.0.0.1:16379 pnpm run recipes`. The CI recipes job and the monthly workflow set their own Redis.
+
 `pnpm test:docker` is the full local run. It starts `docker-compose.test.yml` (Redis, MinIO with buckets, Postgres, MySQL, pinned to the CI image versions, non-default host ports 16379, 19000, 15432, 13306, tmpfs data), runs `pnpm test` with the variables from `scripts/test-env.ts` so no networked test skips, and always runs `docker compose down -v` afterwards while keeping the test exit code. `pnpm services:up` and `pnpm services:down` start and stop the services alone. `pnpm release` and `pnpm release:dry` run the tests through the same path. The end-user setup is stored metadata, S3 or MinIO, and BullMQ on `REDIS_URL`. Keep `docker-compose.test.yml`, `scripts/test-env.ts`, and `.github/workflows/ci.yml` consistent; `scripts/docker-services.test.ts` checks it.
 
 Useful pieces:

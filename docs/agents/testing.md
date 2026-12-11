@@ -47,3 +47,7 @@ Pass `createTestFiles({ metadata: { filename: './local.sqlite' } })` to keep the
 For a copy-pasteable 60-second evaluation snippet, see [Quickstart](../quickstart.md#try-it-in-60-seconds-no-docker).
 
 Do not start `redis-memory-server` or a worker in these tests. A test that must exercise BullMQ should keep using `runWorker` and `REDIS_URL`, not this export.
+
+## Recipes
+
+`pnpm run recipes` runs each example in its own process. It reads `REDIS_URL` and needs Redis to answer there before the first recipe starts, even for examples that otherwise run in-process. Without Redis the command exits before any recipe runs, and the message names `pnpm services:up` and `pnpm test:docker`. `distributed-postgres` is skipped unless Postgres, S3, and Redis are all configured. A failed recipe reports its exit code, its signal, or a timeout, followed by the last lines of its stderr.
