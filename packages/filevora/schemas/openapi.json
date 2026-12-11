@@ -857,9 +857,10 @@
     "/files/semantic-search": {
       "post": {
         "operationId": "semanticSearch",
-        "summary": "POST /files/semantic-search",
+        "summary": "POST /files/semantic-search (experimental)",
         "x-filevora-operation": "file.list",
         "x-filevora-auth": "principal",
+        "x-filevora-experimental": true,
         "requestBody": {
           "required": false,
           "content": {

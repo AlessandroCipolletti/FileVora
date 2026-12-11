@@ -355,7 +355,11 @@ export type EnvVarKey = keyof typeof envShape;
 /** 1:1 mapping from every environment variable to its FilesOptions path and documented default. */
 export const ENV_OPTION_MAP: Record<
   EnvVarKey,
-  { option: string; default: string | number | boolean | null }
+  {
+    option: string;
+    default: string | number | boolean | null;
+    experimental?: boolean;
+  }
 > = {
   FILEVORA_ENV: { option: 'env', default: 'development' },
   FILEVORA_RUNTIME: { option: 'runtime', default: 'long-running' },
@@ -502,38 +506,47 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_EMBEDDING_MODEL: {
     option: 'search.embeddingModel',
     default: 'gemini-embedding-2',
+    experimental: true,
   },
   FILEVORA_EMBEDDING_DIMENSIONS: {
     option: 'search.embeddingDimensions',
     default: 768,
+    experimental: true,
   },
   FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: {
     option: 'search.minScore',
     default: 0.65,
+    experimental: true,
   },
   FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: {
     option: 'search.maxResults',
     default: 100,
+    experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_ENABLED: {
     option: 'diagnostics.aiEnabled',
     default: false,
+    experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_PROVIDER: {
     option: 'diagnostics.aiProvider',
     default: null,
+    experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_MODEL: {
     option: 'diagnostics.aiModel',
     default: null,
+    experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_MAX_COST_USD: {
     option: 'diagnostics.aiMaxCostUsd',
     default: 0,
+    experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_REDACT: {
     option: 'diagnostics.aiRedact',
     default: true,
+    experimental: true,
   },
   FILEVORA_EXIF_STRIP: { option: 'safety.exif', default: 'gps' },
   FILEVORA_TYPE_MAX_BYTES: { option: 'safety.typeMaxBytes', default: null },

@@ -24,9 +24,12 @@ export function buildOpenApi(
     paths[openApiPath] ??= {};
     paths[openApiPath][method] = {
       operationId: route.name,
-      summary: `${route.method} ${route.path}`,
+      summary: route.experimental
+        ? `${route.method} ${route.path} (experimental)`
+        : `${route.method} ${route.path}`,
       'x-filevora-operation': route.operation,
       'x-filevora-auth': route.auth,
+      ...(route.experimental ? { 'x-filevora-experimental': true } : {}),
       ...(params.length > 0 ? { parameters: params } : {}),
       ...(hasBody
         ? {
@@ -133,12 +136,12 @@ export function buildOpenApi(
 export function renderRestApiTable(): string {
   const rows = HTTP_ROUTES.map(
     (route) =>
-      `| \`${route.method}\` | \`${route.path}\` | \`${route.operation}\` | \`${route.auth}\` |`,
+      `| \`${route.method}\` | \`${route.path}\` | \`${route.operation}\` | \`${route.auth}\` | ${route.experimental ? '`experimental`' : '`stable`'} |`,
   );
-  rows.push('| `GET` | `/health` | `health` | `none` |');
+  rows.push('| `GET` | `/health` | `health` | `none` | `stable` |');
   return [
-    '| Method | Path | Operation | Auth |',
-    '| --- | --- | --- | --- |',
+    '| Method | Path | Operation | Auth | Stability |',
+    '| --- | --- | --- | --- | --- |',
     ...rows,
   ].join('\n');
 }
@@ -161,11 +164,12 @@ export function renderEnvTable(): string {
   const rows = keys.map((key) => {
     const entry = ENV_OPTION_MAP[key];
     const def = entry.default === null ? '—' : `\`${String(entry.default)}\``;
-    return `| \`${key}\` | \`${entry.option}\` | ${def} |`;
+    const stability = entry.experimental ? '`experimental`' : '`stable`';
+    return `| \`${key}\` | \`${entry.option}\` | ${def} | ${stability} |`;
   });
   return [
-    '| Environment variable | `FilesOptions` path | Default |',
-    '| --- | --- | --- |',
+    '| Environment variable | `FilesOptions` path | Default | Stability |',
+    '| --- | --- | --- | --- |',
     ...rows,
   ].join('\n');
 }

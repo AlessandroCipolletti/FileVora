@@ -20,95 +20,95 @@ See `.env.example` for a starter template. Secrets stay in the host environment.
 Every server configuration environment variable maps 1:1 to a `FilesOptions` path:
 
 <!-- env-table:start -->
-| Environment variable | `FilesOptions` path | Default |
-| --- | --- | --- |
-| `FILEVORA_ENV` | `env` | `development` |
-| `FILEVORA_RUNTIME` | `runtime` | `long-running` |
-| `FILEVORA_SINGLE_HOST_ACK` | `singleHostAcknowledged` | `false` |
-| `FILEVORA_CONFIG_STRICT` | `strict` | `true` |
-| `FILEVORA_PUBLIC_BASE_URL` | `publicBaseUrl` | — |
-| `FILEVORA_SIGNING_SECRET` | `signingSecrets` | — |
-| `FILEVORA_DATABASE_URL` | `database.url` | — |
-| `FILEVORA_DATABASE_SCHEMA` | `database.schema` | `filevora` |
-| `FILEVORA_AUTO_MIGRATE` | `database.autoMigrate` | `true` |
-| `REDIS_URL` | `queue.redisUrl` | — |
-| `FILEVORA_JOB_MAX_ATTEMPTS` | `queue.maxAttempts` | `5` |
-| `FILEVORA_JOB_LEASE_SECONDS` | `queue.leaseSeconds` | `120` |
-| `FILEVORA_JOB_TIMEOUT_SECONDS` | `queue.timeoutSeconds` | `3600` |
-| `FILEVORA_JOB_BACKOFF_BASE_MS` | `queue.backoffBaseMs` | `1000` |
-| `FILEVORA_S3_ENDPOINT` | `storage.s3.endpoint` | — |
-| `FILEVORA_S3_REGION` | `storage.s3.region` | `us-east-1` |
-| `FILEVORA_S3_BUCKET` | `storage.s3.bucket` | — |
-| `FILEVORA_S3_ACCESS_KEY_ID` | `storage.s3.accessKeyId` | — |
-| `FILEVORA_S3_SECRET_ACCESS_KEY` | `storage.s3.secretAccessKey` | — |
-| `FILEVORA_S3_SESSION_TOKEN` | `storage.s3.sessionToken` | — |
-| `FILEVORA_S3_FORCE_PATH_STYLE` | `storage.s3.forcePathStyle` | `false` |
-| `FILEVORA_S3_MULTIPART_THRESHOLD_BYTES` | `storage.s3.multipartThresholdBytes` | `16777216` |
-| `FILEVORA_S3_PART_SIZE_BYTES` | `storage.s3.partSizeBytes` | `8388608` |
-| `FILEVORA_S3_SIGNED_URL_TTL_SECONDS` | `storage.s3.signedUrlTtlSeconds` | `900` |
-| `FILEVORA_S3_UPLOAD_GRANT_TTL_SECONDS` | `storage.s3.uploadGrantTtlSeconds` | `900` |
-| `FILEVORA_PROCESSING_MODE` | `processing.mode` | `worker` |
-| `FILEVORA_WORKER_AUTOSPAWN` | `processing.spawn` | `true` |
-| `FILEVORA_WORKER_CONCURRENCY` | `processing.concurrency` | `2` |
-| `FILEVORA_WORKER_TEMP_DIR` | `processing.tempDir` | — |
-| `FILEVORA_WORKER_TEMP_MAX_BYTES` | `processing.tempMaxBytes` | `2147483648` |
-| `FILEVORA_WORKER_SHUTDOWN_GRACE_MS` | `processing.shutdownGraceMs` | `15000` |
-| `FILEVORA_FFMPEG_PATH` | `processing.ffmpegPath` | `ffmpeg` |
-| `FILEVORA_FFPROBE_PATH` | `processing.ffprobePath` | `ffprobe` |
-| `FILEVORA_VIDEO_MAX_DURATION_SECONDS` | `processing.videoMaxDurationSeconds` | `600` |
-| `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` | `processing.videoMaxOutputHeight` | `1080` |
-| `FILEVORA_IMAGE_MAX_PIXELS` | `processing.imageMaxPixels` | `40000000` |
-| `FILEVORA_UPLOAD_CHUNK_BYTES` | `upload.chunkBytes` | `8388608` |
-| `FILEVORA_UPLOAD_SESSION_TTL_SECONDS` | `upload.sessionTtlSeconds` | `86400` |
-| `FILEVORA_DELIVERY_URL_TTL_SECONDS` | `delivery.urlTtlSeconds` | `900` |
-| `FILEVORA_ACCESS_LOGGING_ENABLED` | `delivery.accessLoggingEnabled` | `false` |
-| `FILEVORA_DELIVERY_URL_CACHE_ENABLED` | `delivery.cacheEnabled` | `true` |
-| `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` | `delivery.cacheTtlSeconds` | `300` |
-| `FILEVORA_RETENTION_ENABLED` | `retention.enabled` | `false` |
-| `FILEVORA_RETENTION_MAX_AGE_DAYS` | `retention.maxAgeDays` | — |
-| `FILEVORA_UNUSED_RETENTION_DAYS` | `retention.unusedAfterDays` | — |
-| `FILEVORA_INACTIVITY_EVIDENCE` | `retention.inactivityEvidence` | `application-touch` |
-| `FILEVORA_RETENTION_GRACE_DAYS` | `retention.gracePeriodDays` | `7` |
-| `FILEVORA_CLEANUP_INTERVAL_MINUTES` | `retention.cleanupIntervalMinutes` | `60` |
-| `FILEVORA_DESCRIBE_ASSETS` | `descriptions.enabled` | `false` |
-| `FILEVORA_GEMINI_API_KEY` | `descriptions.apiKey` | — |
-| `FILEVORA_GEMINI_MODEL` | `descriptions.model` | `gemini-3.5-flash-lite` |
-| `FILEVORA_DESCRIBE_VIDEO_HEIGHT` | `descriptions.videoHeight` | `720` |
-| `FILEVORA_EMBEDDING_MODEL` | `search.embeddingModel` | `gemini-embedding-2` |
-| `FILEVORA_EMBEDDING_DIMENSIONS` | `search.embeddingDimensions` | `768` |
-| `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` | `search.minScore` | `0.65` |
-| `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` | `search.maxResults` | `100` |
-| `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `diagnostics.aiEnabled` | `false` |
-| `FILEVORA_DIAGNOSTICS_AI_PROVIDER` | `diagnostics.aiProvider` | — |
-| `FILEVORA_DIAGNOSTICS_AI_MODEL` | `diagnostics.aiModel` | — |
-| `FILEVORA_DIAGNOSTICS_AI_MAX_COST_USD` | `diagnostics.aiMaxCostUsd` | `0` |
-| `FILEVORA_DIAGNOSTICS_AI_REDACT` | `diagnostics.aiRedact` | `true` |
-| `FILEVORA_EXIF_STRIP` | `safety.exif` | `gps` |
-| `FILEVORA_TYPE_MAX_BYTES` | `safety.typeMaxBytes` | — |
-| `FILEVORA_MALWARE_SCAN` | `safety.malwareScan` | `off` |
-| `FILEVORA_CLAMAV_HOST` | `safety.clamavHost` | `127.0.0.1` |
-| `FILEVORA_CLAMAV_PORT` | `safety.clamavPort` | `3310` |
-| `FILEVORA_REMOTE_MAX_BYTES` | `remote.maxBytes` | `104857600` |
-| `FILEVORA_REMOTE_CONNECT_TIMEOUT_MS` | `remote.connectTimeoutMs` | `10000` |
-| `FILEVORA_REMOTE_TIMEOUT_MS` | `remote.timeoutMs` | `120000` |
-| `FILEVORA_REMOTE_MAX_REDIRECTS` | `remote.maxRedirects` | `3` |
-| `FILEVORA_REMOTE_ALLOWED_PORTS` | `remote.allowedPorts` | `80,443` |
-| `FILEVORA_REMOTE_ALLOW_PRIVATE` | `remote.allowPrivate` | `false` |
-| `FILEVORA_REMOTE_HOST_ALLOW` | `remote.allowHosts` | — |
-| `FILEVORA_REMOTE_HOST_DENY` | `remote.denyHosts` | — |
-| `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK` | `webhooks.allowLoopback` | `true` |
-| `FILEVORA_WEBHOOK_URL` | `webhooks.url` | — |
-| `FILEVORA_WEBHOOK_SECRET` | `webhooks.secret` | — |
-| `FILEVORA_DEFAULT_VISIBILITY` | `defaults.visibility` | `private` |
-| `FILEVORA_KEEP_ORIGINAL` | `defaults.preserveOriginal` | `true` |
-| `FILEVORA_DEFAULT_PRESET` | `defaults.preset` | `web-optimized` |
-| `FILEVORA_THUMBNAIL_WIDTH` | `defaults.thumbnailWidth` | `480` |
-| `FILEVORA_MAX_FILE_BYTES` | `defaults.maxFileBytes` | `104857600` |
-| `FILEVORA_ALLOWED_MIME_TYPES` | `defaults.allowedMimeTypes` | — |
-| `FILEVORA_MAX_FILES_PER_BATCH` | `defaults.maxFilesPerBatch` | `10` |
-| `FILEVORA_TENANT_QUOTA_BYTES` | `defaults.tenantQuotaBytes` | — |
-| `FILEVORA_ALLOW_PUBLIC_FILES` | `defaults.allowPublicFiles` | `false` |
-| `FILEVORA_PRESETS` | `presets` | — |
+| Environment variable | `FilesOptions` path | Default | Stability |
+| --- | --- | --- | --- |
+| `FILEVORA_ENV` | `env` | `development` | `stable` |
+| `FILEVORA_RUNTIME` | `runtime` | `long-running` | `stable` |
+| `FILEVORA_SINGLE_HOST_ACK` | `singleHostAcknowledged` | `false` | `stable` |
+| `FILEVORA_CONFIG_STRICT` | `strict` | `true` | `stable` |
+| `FILEVORA_PUBLIC_BASE_URL` | `publicBaseUrl` | — | `stable` |
+| `FILEVORA_SIGNING_SECRET` | `signingSecrets` | — | `stable` |
+| `FILEVORA_DATABASE_URL` | `database.url` | — | `stable` |
+| `FILEVORA_DATABASE_SCHEMA` | `database.schema` | `filevora` | `stable` |
+| `FILEVORA_AUTO_MIGRATE` | `database.autoMigrate` | `true` | `stable` |
+| `REDIS_URL` | `queue.redisUrl` | — | `stable` |
+| `FILEVORA_JOB_MAX_ATTEMPTS` | `queue.maxAttempts` | `5` | `stable` |
+| `FILEVORA_JOB_LEASE_SECONDS` | `queue.leaseSeconds` | `120` | `stable` |
+| `FILEVORA_JOB_TIMEOUT_SECONDS` | `queue.timeoutSeconds` | `3600` | `stable` |
+| `FILEVORA_JOB_BACKOFF_BASE_MS` | `queue.backoffBaseMs` | `1000` | `stable` |
+| `FILEVORA_S3_ENDPOINT` | `storage.s3.endpoint` | — | `stable` |
+| `FILEVORA_S3_REGION` | `storage.s3.region` | `us-east-1` | `stable` |
+| `FILEVORA_S3_BUCKET` | `storage.s3.bucket` | — | `stable` |
+| `FILEVORA_S3_ACCESS_KEY_ID` | `storage.s3.accessKeyId` | — | `stable` |
+| `FILEVORA_S3_SECRET_ACCESS_KEY` | `storage.s3.secretAccessKey` | — | `stable` |
+| `FILEVORA_S3_SESSION_TOKEN` | `storage.s3.sessionToken` | — | `stable` |
+| `FILEVORA_S3_FORCE_PATH_STYLE` | `storage.s3.forcePathStyle` | `false` | `stable` |
+| `FILEVORA_S3_MULTIPART_THRESHOLD_BYTES` | `storage.s3.multipartThresholdBytes` | `16777216` | `stable` |
+| `FILEVORA_S3_PART_SIZE_BYTES` | `storage.s3.partSizeBytes` | `8388608` | `stable` |
+| `FILEVORA_S3_SIGNED_URL_TTL_SECONDS` | `storage.s3.signedUrlTtlSeconds` | `900` | `stable` |
+| `FILEVORA_S3_UPLOAD_GRANT_TTL_SECONDS` | `storage.s3.uploadGrantTtlSeconds` | `900` | `stable` |
+| `FILEVORA_PROCESSING_MODE` | `processing.mode` | `worker` | `stable` |
+| `FILEVORA_WORKER_AUTOSPAWN` | `processing.spawn` | `true` | `stable` |
+| `FILEVORA_WORKER_CONCURRENCY` | `processing.concurrency` | `2` | `stable` |
+| `FILEVORA_WORKER_TEMP_DIR` | `processing.tempDir` | — | `stable` |
+| `FILEVORA_WORKER_TEMP_MAX_BYTES` | `processing.tempMaxBytes` | `2147483648` | `stable` |
+| `FILEVORA_WORKER_SHUTDOWN_GRACE_MS` | `processing.shutdownGraceMs` | `15000` | `stable` |
+| `FILEVORA_FFMPEG_PATH` | `processing.ffmpegPath` | `ffmpeg` | `stable` |
+| `FILEVORA_FFPROBE_PATH` | `processing.ffprobePath` | `ffprobe` | `stable` |
+| `FILEVORA_VIDEO_MAX_DURATION_SECONDS` | `processing.videoMaxDurationSeconds` | `600` | `stable` |
+| `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` | `processing.videoMaxOutputHeight` | `1080` | `stable` |
+| `FILEVORA_IMAGE_MAX_PIXELS` | `processing.imageMaxPixels` | `40000000` | `stable` |
+| `FILEVORA_UPLOAD_CHUNK_BYTES` | `upload.chunkBytes` | `8388608` | `stable` |
+| `FILEVORA_UPLOAD_SESSION_TTL_SECONDS` | `upload.sessionTtlSeconds` | `86400` | `stable` |
+| `FILEVORA_DELIVERY_URL_TTL_SECONDS` | `delivery.urlTtlSeconds` | `900` | `stable` |
+| `FILEVORA_ACCESS_LOGGING_ENABLED` | `delivery.accessLoggingEnabled` | `false` | `stable` |
+| `FILEVORA_DELIVERY_URL_CACHE_ENABLED` | `delivery.cacheEnabled` | `true` | `stable` |
+| `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` | `delivery.cacheTtlSeconds` | `300` | `stable` |
+| `FILEVORA_RETENTION_ENABLED` | `retention.enabled` | `false` | `stable` |
+| `FILEVORA_RETENTION_MAX_AGE_DAYS` | `retention.maxAgeDays` | — | `stable` |
+| `FILEVORA_UNUSED_RETENTION_DAYS` | `retention.unusedAfterDays` | — | `stable` |
+| `FILEVORA_INACTIVITY_EVIDENCE` | `retention.inactivityEvidence` | `application-touch` | `stable` |
+| `FILEVORA_RETENTION_GRACE_DAYS` | `retention.gracePeriodDays` | `7` | `stable` |
+| `FILEVORA_CLEANUP_INTERVAL_MINUTES` | `retention.cleanupIntervalMinutes` | `60` | `stable` |
+| `FILEVORA_DESCRIBE_ASSETS` | `descriptions.enabled` | `false` | `stable` |
+| `FILEVORA_GEMINI_API_KEY` | `descriptions.apiKey` | — | `stable` |
+| `FILEVORA_GEMINI_MODEL` | `descriptions.model` | `gemini-3.5-flash-lite` | `stable` |
+| `FILEVORA_DESCRIBE_VIDEO_HEIGHT` | `descriptions.videoHeight` | `720` | `stable` |
+| `FILEVORA_EMBEDDING_MODEL` | `search.embeddingModel` | `gemini-embedding-2` | `experimental` |
+| `FILEVORA_EMBEDDING_DIMENSIONS` | `search.embeddingDimensions` | `768` | `experimental` |
+| `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` | `search.minScore` | `0.65` | `experimental` |
+| `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` | `search.maxResults` | `100` | `experimental` |
+| `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `diagnostics.aiEnabled` | `false` | `experimental` |
+| `FILEVORA_DIAGNOSTICS_AI_PROVIDER` | `diagnostics.aiProvider` | — | `experimental` |
+| `FILEVORA_DIAGNOSTICS_AI_MODEL` | `diagnostics.aiModel` | — | `experimental` |
+| `FILEVORA_DIAGNOSTICS_AI_MAX_COST_USD` | `diagnostics.aiMaxCostUsd` | `0` | `experimental` |
+| `FILEVORA_DIAGNOSTICS_AI_REDACT` | `diagnostics.aiRedact` | `true` | `experimental` |
+| `FILEVORA_EXIF_STRIP` | `safety.exif` | `gps` | `stable` |
+| `FILEVORA_TYPE_MAX_BYTES` | `safety.typeMaxBytes` | — | `stable` |
+| `FILEVORA_MALWARE_SCAN` | `safety.malwareScan` | `off` | `stable` |
+| `FILEVORA_CLAMAV_HOST` | `safety.clamavHost` | `127.0.0.1` | `stable` |
+| `FILEVORA_CLAMAV_PORT` | `safety.clamavPort` | `3310` | `stable` |
+| `FILEVORA_REMOTE_MAX_BYTES` | `remote.maxBytes` | `104857600` | `stable` |
+| `FILEVORA_REMOTE_CONNECT_TIMEOUT_MS` | `remote.connectTimeoutMs` | `10000` | `stable` |
+| `FILEVORA_REMOTE_TIMEOUT_MS` | `remote.timeoutMs` | `120000` | `stable` |
+| `FILEVORA_REMOTE_MAX_REDIRECTS` | `remote.maxRedirects` | `3` | `stable` |
+| `FILEVORA_REMOTE_ALLOWED_PORTS` | `remote.allowedPorts` | `80,443` | `stable` |
+| `FILEVORA_REMOTE_ALLOW_PRIVATE` | `remote.allowPrivate` | `false` | `stable` |
+| `FILEVORA_REMOTE_HOST_ALLOW` | `remote.allowHosts` | — | `stable` |
+| `FILEVORA_REMOTE_HOST_DENY` | `remote.denyHosts` | — | `stable` |
+| `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK` | `webhooks.allowLoopback` | `true` | `stable` |
+| `FILEVORA_WEBHOOK_URL` | `webhooks.url` | — | `stable` |
+| `FILEVORA_WEBHOOK_SECRET` | `webhooks.secret` | — | `stable` |
+| `FILEVORA_DEFAULT_VISIBILITY` | `defaults.visibility` | `private` | `stable` |
+| `FILEVORA_KEEP_ORIGINAL` | `defaults.preserveOriginal` | `true` | `stable` |
+| `FILEVORA_DEFAULT_PRESET` | `defaults.preset` | `web-optimized` | `stable` |
+| `FILEVORA_THUMBNAIL_WIDTH` | `defaults.thumbnailWidth` | `480` | `stable` |
+| `FILEVORA_MAX_FILE_BYTES` | `defaults.maxFileBytes` | `104857600` | `stable` |
+| `FILEVORA_ALLOWED_MIME_TYPES` | `defaults.allowedMimeTypes` | — | `stable` |
+| `FILEVORA_MAX_FILES_PER_BATCH` | `defaults.maxFilesPerBatch` | `10` | `stable` |
+| `FILEVORA_TENANT_QUOTA_BYTES` | `defaults.tenantQuotaBytes` | — | `stable` |
+| `FILEVORA_ALLOW_PUBLIC_FILES` | `defaults.allowPublicFiles` | `false` | `stable` |
+| `FILEVORA_PRESETS` | `presets` | — | `stable` |
 <!-- env-table:end -->
 
 ## Code-only `FilesOptions`
@@ -134,6 +134,7 @@ These options are passed in TypeScript (`FilesOptions`) and do not have environm
 - **Storage**: S3-compatible object storage (`FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, `FILEVORA_S3_SECRET_ACCESS_KEY`). Object keys use `{tenantHash}/{fileId}_{version}.{ext}`. Processing copies an object to `processing.tempDir` (`FILEVORA_WORKER_TEMP_DIR`) for Sharp or FFmpeg and writes the result back to S3.
 - **Queue & worker**: `REDIS_URL` is required for the BullMQ processing queue. Asset ids are not stored in Redis. Workers: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
 - **Presets & thumbnails**: Built-in names, custom presets, and `FILEVORA_PRESETS` are in `docs/presets.md`. `FILEVORA_THUMBNAIL_WIDTH` (or `defaults.thumbnailWidth`) is `320` or `480` (default `480`). Any other value fails with `INVALID_CONFIG`.
-- **Descriptions & semantic search**: `FILEVORA_GEMINI_API_KEY` enables asset descriptions and semantic search. `FILEVORA_DESCRIBE_ASSETS` defaults to `false`. `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `FILEVORA_DESCRIBE_VIDEO_HEIGHT` defaults to `720`. Semantic search uses `FILEVORA_EMBEDDING_MODEL` (`gemini-embedding-2`), `FILEVORA_EMBEDDING_DIMENSIONS` (`768`), `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` (`0.65`), and `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` (`100`). See `docs/descriptions.md` and `docs/search.md`.
+- **Descriptions & semantic search (experimental)**: `FILEVORA_GEMINI_API_KEY` enables asset descriptions and semantic search. `FILEVORA_DESCRIBE_ASSETS` defaults to `false`. `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `FILEVORA_DESCRIBE_VIDEO_HEIGHT` defaults to `720`. Semantic search is **experimental** (excluded from the 1.0 semver stability promise) and uses `FILEVORA_EMBEDDING_MODEL` (`gemini-embedding-2`), `FILEVORA_EMBEDDING_DIMENSIONS` (`768`), `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` (`0.65`), and `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` (`100`). See `docs/descriptions.md` and `docs/search.md`.
+- **AI diagnostics (experimental)**: `FILEVORA_DIAGNOSTICS_AI_*` (`diagnostics.aiEnabled`, `diagnostics.aiProvider`, `diagnostics.aiModel`, `diagnostics.aiMaxCostUsd`, `diagnostics.aiRedact`) and `explainError(error, explainer?)` are **experimental** (in-process `Explainer` hook only; no built-in LLM provider client). See `adr/0030-experimental-features.md`.
 - **Delivery & cache**: Private downloads use `FILEVORA_SIGNING_SECRET` (comma-separated for key rotation). `FILEVORA_DEFAULT_VISIBILITY` defaults to `private`. `FILEVORA_DELIVERY_URL_CACHE_ENABLED` defaults to `true`, with TTL `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` (`300`), stored in Redis under `filevora:delivery:`. See `docs/access-control.md`.
 - **Remote URL import**: `POST /files/from-url` imports an http or https file URL. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or `FILEVORA_MAX_FILE_BYTES`, whichever is smaller). Private addresses are blocked unless `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (redirects can never target private addresses).

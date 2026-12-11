@@ -26,6 +26,18 @@
       "items": { "type": "string", "pattern": "^[a-z_]+$" },
       "uniqueItems": true
     },
+    "experimental_capabilities": {
+      "type": "array",
+      "description": "Integration capability ids whose primary behavior is experimental (shipped and tested, excluded from the 1.0 semver stability promise).",
+      "items": { "type": "string", "pattern": "^[a-z_]+$" },
+      "uniqueItems": true
+    },
+    "experimental_features": {
+      "type": "array",
+      "description": "Feature keys in docs/agents/capabilities.json marked experimental (shipped and tested, excluded from the 1.0 semver stability promise).",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
     "capability_requirements": {
       "type": "object",
       "description": "External services or binaries a capability needs, beyond the npm package. Keys are capability ids.",

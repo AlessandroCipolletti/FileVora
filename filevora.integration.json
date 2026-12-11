@@ -36,6 +36,8 @@
     "test_helpers",
     "mcp"
   ],
+  "experimental_capabilities": ["semantic_search"],
+  "experimental_features": ["aiDiagnostics", "semanticSearch"],
   "capability_requirements": {
     "video_processing": ["ffmpeg"],
     "audio_processing": ["ffmpeg"],

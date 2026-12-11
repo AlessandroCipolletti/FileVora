@@ -65,7 +65,7 @@ const tools = [
   {
     name: 'semantic_search_files',
     description:
-      'Semantic search over described files in natural language, any language. Runs the search live against FILEVORA_DATABASE_URL with FILEVORA_GEMINI_API_KEY from this process env (or env). Returns { items: [{ score, file }], nextCursor, meta }. Use list_files for exact tag, date, or text filters.',
+      '[Experimental] Semantic search over described files in natural language, any language. Excluded from the 1.0 semver stability promise. Runs the search live against FILEVORA_DATABASE_URL with FILEVORA_GEMINI_API_KEY from this process env (or env). Returns { items: [{ score, file }], nextCursor, meta }. Use list_files for exact tag, date, or text filters.',
     inputSchema: {
       type: 'object',
       properties: {

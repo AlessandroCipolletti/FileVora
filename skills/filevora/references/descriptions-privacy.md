@@ -1,6 +1,6 @@
 # Descriptions and privacy
 
-AI asset descriptions and semantic search are optional and off by default. Nothing is sent to Google unless a description actually runs.
+AI asset descriptions and semantic search (experimental) are optional and off by default. Nothing is sent to Google unless a description actually runs.
 
 ## Opt-in and privacy
 
@@ -18,7 +18,7 @@ AI asset descriptions and semantic search are optional and off by default. Nothi
 - PDFs and text: the original (inputs over 15 MiB use the Gemini Files API and are deleted afterwards).
 - Default model: `FILEVORA_GEMINI_MODEL` (`gemini-3.5-flash-lite`).
 
-## Tags and semantic search
+## Tags and semantic search (experimental)
 
 - A Gemini description replaces only `gemini`-origin tags and preserves `manual` tags. Tag filters (`tags`, `tagsAll`, `tagCategory`) do not require a Gemini key.
-- When a description finishes, Filevora embeds the description and a file rendition with `gemini-embedding-2` (768 dimensions) into `filevora_asset_embeddings` in the host database for `POST /files/semantic-search`.
+- When a description finishes, Filevora embeds the description and a file rendition with `gemini-embedding-2` (768 dimensions) into `filevora_asset_embeddings` in the host database for `POST /files/semantic-search` (experimental; excluded from the 1.0 semver stability promise).

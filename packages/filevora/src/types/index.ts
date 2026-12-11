@@ -253,6 +253,11 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
+/**
+ * Input for semantic search (`POST /files/semantic-search`, `files.semanticSearch`).
+ *
+ * @experimental Shipped and tested, but excluded from the 1.0 semver stability promise.
+ */
 export interface SemanticSearchFilesInput {
   /** Natural-language prompt in any language, 1 to 2000 characters after trimming. */
   query: string;
@@ -292,12 +297,22 @@ export interface SemanticSearchFilesInput {
   cursor?: string;
 }
 
+/**
+ * Single semantic search match with cosine similarity score.
+ *
+ * @experimental Shipped and tested, but excluded from the 1.0 semver stability promise.
+ */
 export interface SemanticSearchFileHit {
   /** Cosine similarity rounded to 6 decimals. */
   score: number;
   file: FileRecord;
 }
 
+/**
+ * Paginated response from semantic search (`POST /files/semantic-search`, `files.semanticSearch`).
+ *
+ * @experimental Shipped and tested, but excluded from the 1.0 semver stability promise.
+ */
 export interface SemanticSearchFilesPage {
   items: SemanticSearchFileHit[];
   nextCursor: string | null;

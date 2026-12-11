@@ -280,3 +280,104 @@ test('ADR file numbers are unique and contiguous from 0000', () => {
     );
   });
 });
+
+test('every experimental feature in capabilities.json is explicitly labeled experimental across docs', () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(root, 'docs/agents/capabilities.json'), 'utf8'),
+  ) as {
+    features: Record<string, string>;
+  };
+  const integration = JSON.parse(
+    readFileSync(path.join(root, 'filevora.integration.json'), 'utf8'),
+  ) as {
+    experimental_features?: string[];
+  };
+
+  const experimentalFeatures = Object.entries(manifest.features)
+    .filter(([, status]) => status === 'experimental')
+    .map(([feature]) => feature)
+    .sort();
+
+  assert.ok(
+    experimentalFeatures.length > 0,
+    'Expected at least one experimental feature in capabilities.json',
+  );
+  assert.deepEqual(
+    [...(integration.experimental_features ?? [])].sort(),
+    experimentalFeatures,
+    'filevora.integration.json experimental_features must match capabilities.json',
+  );
+
+  const featureMatchers: Record<
+    string,
+    {
+      labelRe: RegExp;
+      extraDocs: Array<{ file: string; re: RegExp }>;
+    }
+  > = {
+    semanticSearch: {
+      labelRe:
+        /(?:semantic[\s_-]?search|semanticSearch)[^\n]{0,160}experimental|experimental[^\n]{0,160}(?:semantic[\s_-]?search|semanticSearch)/i,
+      extraDocs: [
+        {
+          file: 'docs/reference/rest-api.md',
+          re: /\/files\/semantic-search[^\n]*experimental/i,
+        },
+        {
+          file: 'docs/configuration.md',
+          re: /FILEVORA_EMBEDDING_MODEL[^\n]*experimental/i,
+        },
+        {
+          file: 'docs/search.md',
+          re: /experimental/i,
+        },
+        {
+          file: 'docs/agents/search.md',
+          re: /experimental/i,
+        },
+      ],
+    },
+    aiDiagnostics: {
+      labelRe:
+        /(?:ai[\s_-]?diagnostics|aiDiagnostics|explainError)[^\n]{0,160}experimental|experimental[^\n]{0,160}(?:ai[\s_-]?diagnostics|aiDiagnostics|explainError)/i,
+      extraDocs: [
+        {
+          file: 'docs/configuration.md',
+          re: /FILEVORA_DIAGNOSTICS_AI_ENABLED[^\n]*experimental/i,
+        },
+      ],
+    },
+  };
+
+  const requiredDocs = [
+    'README.md',
+    'llms.txt',
+    'llms-full.txt',
+    'skills/filevora/SKILL.md',
+    'docs/reference/sdk-api.md',
+  ];
+
+  for (const feature of experimentalFeatures) {
+    const spec = featureMatchers[feature];
+    assert.ok(
+      spec,
+      `Experimental feature "${feature}" is missing a doc matcher in docs.test.ts`,
+    );
+    for (const rel of requiredDocs) {
+      const text = readFileSync(path.join(root, rel), 'utf8');
+      assert.match(
+        text,
+        spec.labelRe,
+        `${rel} must explicitly label experimental feature "${feature}" as experimental`,
+      );
+    }
+    for (const { file, re } of spec.extraDocs) {
+      const text = readFileSync(path.join(root, file), 'utf8');
+      assert.match(
+        text,
+        re,
+        `${file} must explicitly label experimental feature "${feature}" as experimental`,
+      );
+    }
+  }
+});

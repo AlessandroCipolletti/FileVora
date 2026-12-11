@@ -12,42 +12,42 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 ## Routes
 
 <!-- routes:start -->
-| Method | Path | Operation | Auth |
-| --- | --- | --- | --- |
-| `POST` | `/uploads` | `upload.create` | `principal` |
-| `POST` | `/uploads/direct` | `upload.create` | `principal` |
-| `POST` | `/uploads/direct/:uploadId/complete` | `upload.complete` | `principal` |
-| `GET` | `/uploads/:uploadId` | `upload.read` | `principal` |
-| `PUT` | `/uploads/:uploadId/parts/:partNumber` | `upload.write` | `principal` |
-| `POST` | `/uploads/:uploadId/complete` | `upload.complete` | `principal` |
-| `POST` | `/uploads/:uploadId/abort` | `upload.abort` | `principal` |
-| `POST` | `/retention/cleanup` | `retention.run` | `principal` |
-| `POST` | `/files/from-url` | `file.import` | `principal` |
-| `POST` | `/files/text` | `file.import` | `principal` |
-| `POST` | `/files/batch` | `file.read` | `principal` |
-| `GET` | `/files` | `file.list` | `principal` |
-| `POST` | `/files/semantic-search` | `file.list` | `principal` |
-| `GET` | `/files/:fileId` | `file.read` | `principal` |
-| `DELETE` | `/files/:fileId` | `file.delete` | `principal` |
-| `GET` | `/files/:fileId/versions` | `delivery.sign` | `principal` |
-| `POST` | `/files/merge-pdf` | `process.request` | `principal` |
-| `POST` | `/files/:fileId/split` | `process.request` | `principal` |
-| `POST` | `/files/:fileId/describe` | `process.request` | `principal` |
-| `POST` | `/files/:fileId/transform` | `process.request` | `principal` |
-| `GET` | `/files/:fileId/progress` | `job.read` | `principal` |
-| `POST` | `/files/:fileId/delivery` | `delivery.sign` | `principal` |
-| `PATCH` | `/files/:fileId/attrs` | `file.visibility` | `principal` |
-| `PUT` | `/files/:fileId/attrs` | `file.visibility` | `principal` |
-| `PUT` | `/files/:fileId/tags` | `file.visibility` | `principal` |
-| `POST` | `/files/:fileId/tags` | `file.visibility` | `principal` |
-| `DELETE` | `/files/:fileId/tags` | `file.visibility` | `principal` |
-| `PUT` | `/files/:fileId/favorite` | `file.visibility` | `principal` |
-| `PUT` | `/files/:fileId/library-hidden` | `file.visibility` | `principal` |
-| `POST` | `/files/:fileId/proxy` | `delivery.sign` | `principal` |
-| `POST` | `/files/:fileId/download-ticket` | `delivery.sign` | `principal` |
-| `PUT` | `/files/:fileId/visibility` | `file.visibility` | `principal` |
-| `POST` | `/files/:fileId/revoke-urls` | `delivery.revoke` | `principal` |
-| `GET` | `/public/:fileId/:version` | `delivery.sign` | `token` |
-| `GET` | `/content/:token` | `delivery.sign` | `token` |
-| `GET` | `/health` | `health` | `none` |
+| Method | Path | Operation | Auth | Stability |
+| --- | --- | --- | --- | --- |
+| `POST` | `/uploads` | `upload.create` | `principal` | `stable` |
+| `POST` | `/uploads/direct` | `upload.create` | `principal` | `stable` |
+| `POST` | `/uploads/direct/:uploadId/complete` | `upload.complete` | `principal` | `stable` |
+| `GET` | `/uploads/:uploadId` | `upload.read` | `principal` | `stable` |
+| `PUT` | `/uploads/:uploadId/parts/:partNumber` | `upload.write` | `principal` | `stable` |
+| `POST` | `/uploads/:uploadId/complete` | `upload.complete` | `principal` | `stable` |
+| `POST` | `/uploads/:uploadId/abort` | `upload.abort` | `principal` | `stable` |
+| `POST` | `/retention/cleanup` | `retention.run` | `principal` | `stable` |
+| `POST` | `/files/from-url` | `file.import` | `principal` | `stable` |
+| `POST` | `/files/text` | `file.import` | `principal` | `stable` |
+| `POST` | `/files/batch` | `file.read` | `principal` | `stable` |
+| `GET` | `/files` | `file.list` | `principal` | `stable` |
+| `POST` | `/files/semantic-search` | `file.list` | `principal` | `experimental` |
+| `GET` | `/files/:fileId` | `file.read` | `principal` | `stable` |
+| `DELETE` | `/files/:fileId` | `file.delete` | `principal` | `stable` |
+| `GET` | `/files/:fileId/versions` | `delivery.sign` | `principal` | `stable` |
+| `POST` | `/files/merge-pdf` | `process.request` | `principal` | `stable` |
+| `POST` | `/files/:fileId/split` | `process.request` | `principal` | `stable` |
+| `POST` | `/files/:fileId/describe` | `process.request` | `principal` | `stable` |
+| `POST` | `/files/:fileId/transform` | `process.request` | `principal` | `stable` |
+| `GET` | `/files/:fileId/progress` | `job.read` | `principal` | `stable` |
+| `POST` | `/files/:fileId/delivery` | `delivery.sign` | `principal` | `stable` |
+| `PATCH` | `/files/:fileId/attrs` | `file.visibility` | `principal` | `stable` |
+| `PUT` | `/files/:fileId/attrs` | `file.visibility` | `principal` | `stable` |
+| `PUT` | `/files/:fileId/tags` | `file.visibility` | `principal` | `stable` |
+| `POST` | `/files/:fileId/tags` | `file.visibility` | `principal` | `stable` |
+| `DELETE` | `/files/:fileId/tags` | `file.visibility` | `principal` | `stable` |
+| `PUT` | `/files/:fileId/favorite` | `file.visibility` | `principal` | `stable` |
+| `PUT` | `/files/:fileId/library-hidden` | `file.visibility` | `principal` | `stable` |
+| `POST` | `/files/:fileId/proxy` | `delivery.sign` | `principal` | `stable` |
+| `POST` | `/files/:fileId/download-ticket` | `delivery.sign` | `principal` | `stable` |
+| `PUT` | `/files/:fileId/visibility` | `file.visibility` | `principal` | `stable` |
+| `POST` | `/files/:fileId/revoke-urls` | `delivery.revoke` | `principal` | `stable` |
+| `GET` | `/public/:fileId/:version` | `delivery.sign` | `token` | `stable` |
+| `GET` | `/content/:token` | `delivery.sign` | `token` | `stable` |
+| `GET` | `/health` | `health` | `none` | `stable` |
 <!-- routes:end -->

@@ -36,6 +36,16 @@ export interface MaintenancePolicy {
   supportedNode: string;
 }
 
+export const FEATURE_STATUSES = [
+  'tested',
+  'experimental',
+  'not-implemented',
+  'unsupported',
+  'reserved',
+] as const;
+
+export type FeatureStatus = (typeof FEATURE_STATUSES)[number];
+
 export interface ManifestHand {
   name: string;
   package: string;
@@ -45,7 +55,7 @@ export interface ManifestHand {
   accounts: string;
   hostedControlPlane: string;
   runtimes: Record<string, unknown>;
-  features: Record<string, string>;
+  features: Record<string, FeatureStatus>;
   productionUsage: ProductionUsageEntry[];
   maintenance: MaintenancePolicy;
   notes: string[];
@@ -184,6 +194,14 @@ function deriveProductionVerified(
 }
 
 export function buildManifest(hand: ManifestHand): Record<string, unknown> {
+  const allowedStatuses = new Set<string>(FEATURE_STATUSES);
+  for (const [feature, status] of Object.entries(hand.features)) {
+    if (!allowedStatuses.has(status)) {
+      throw new Error(
+        `Feature ${feature} has invalid status ${String(status)}. Allowed: ${FEATURE_STATUSES.join(', ')}.`,
+      );
+    }
+  }
   const envShape = envSchema.shape as Record<string, ZodTypeAny>;
   const envKeys = Object.keys(envShape).sort() as EnvVarKey[];
   for (const key of envKeys) {
@@ -242,6 +260,7 @@ export function buildManifest(hand: ManifestHand): Record<string, unknown> {
         path: route.path,
         operation: route.operation,
         auth: route.auth,
+        ...(route.experimental ? { experimental: true } : {}),
         request: route.request,
         response: route.response,
       })),
@@ -255,6 +274,7 @@ export function buildManifest(hand: ManifestHand): Record<string, unknown> {
           type: info.type,
           ...(info.enum ? { enum: info.enum } : {}),
           default: mapping.default,
+          ...(mapping.experimental ? { experimental: true } : {}),
         };
       }),
       errors: Object.entries(ERROR_CATALOG).map(([code, spec]) => ({

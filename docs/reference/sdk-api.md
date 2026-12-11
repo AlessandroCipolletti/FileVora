@@ -24,7 +24,14 @@ Creates a `Files` service instance. Configuration is validated immediately again
 ### Key methods on `Files`
 
 - **Uploads**: `createUpload(input, ctx)`, `getUpload(id, ctx)`, `writePart(id, partNumber, bytes, ctx)`, `completeUpload(id, input, ctx)`, `abortUpload(id, ctx)`, `createDirectUpload(input, ctx)`, `completeDirectUpload(id, input, ctx)`, `createFromUrl(input, ctx)`, `createTextFile(input, ctx)`.
-- **Assets & search**: `get(id, ctx, opts?)`, `getMany(ids, ctx)`, `list(query, ctx)`, `listAssetIds(query, ctx)`, `delete(id, ctx)`, `patchAttrs(id, attrs, ctx, mode?)`, `addTags(id, tags, ctx)`, `removeTags(id, tags, ctx)`, `replaceTags(id, tags, ctx)`, `setFavorite(id, favorite, ctx)`, `setLibraryHidden(id, hidden, ctx)`, `semanticSearch(input, ctx)`.
+- **Assets & search**: `get(id, ctx, opts?)`, `getMany(ids, ctx)`, `list(query, ctx)`, `listAssetIds(query, ctx)`, `delete(id, ctx)`, `patchAttrs(id, attrs, ctx, mode?)`, `addTags(id, tags, ctx)`, `removeTags(id, tags, ctx)`, `replaceTags(id, tags, ctx)`, `setFavorite(id, favorite, ctx)`, `setLibraryHidden(id, hidden, ctx)`, `semanticSearch(input, ctx)` *(experimental)*.
 - **Delivery**: `getDeliveryUrls(id, opts, ctx)`, `signProxyUrl(id, opts, ctx)`, `mintDownloadTicket(id, opts, ctx)`, `openOriginal(token, range?, ip?)`, `openPublic(fileId, version, range?)`, `setVisibility(id, visibility, ctx)`, `revokeUrls(id, ctx)`.
 - **Processing**: `process(id, opts, ctx)`, `transform(id, request, ctx)`, `processingSnapshot(id, ctx, opts?)`, `watchProgress(id, ctx, opts?)`, `describeFile(id, ctx)`, `mergePdfs(ids, ctx, describe?)`, `splitPdf(id, ranges, ctx, describe?)`.
-- **Operations**: `migrate()`, `doctor()`, `retentionSweep(opts, ctx)`, `close()`.
+- **Operations & diagnostics**: `migrate()`, `doctor()`, `retentionSweep(opts, ctx)`, `close()`. Module-level helpers from `filevora/server`: `redactConfig(config)`, `verifyWebhookSignature(input)`, and `explainError(error, explainer?)` / `Explainer` *(experimental)*.
+
+## Experimental APIs
+
+Features marked `experimental` in `docs/agents/capabilities.json` are shipped and tested, but excluded from the 1.0 semver stability promise (see [ADR 0030](../../adr/0030-experimental-features.md)):
+
+- **Semantic search (`semanticSearch`)**: `files.semanticSearch(input, ctx)`, `client.semanticSearch(input)`, `SemanticSearchFilesInput`, `SemanticSearchFileHit`, `SemanticSearchFilesPage`, `POST /files/semantic-search`, and MCP tool `semantic_search_files`.
+- **AI diagnostics (`aiDiagnostics`)**: `explainError(error, explainer?)`, `Explainer`, and `FILEVORA_DIAGNOSTICS_AI_*` (in-process hook only; no built-in LLM provider client).

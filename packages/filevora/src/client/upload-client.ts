@@ -663,7 +663,11 @@ export function createUploadClient(options: UploadClientOptions) {
     });
   }
 
-  /** Semantic search. A plain string is shorthand for `{ query }`. */
+  /**
+   * Semantic search. A plain string is shorthand for `{ query }`.
+   *
+   * @experimental Shipped and tested, but excluded from the 1.0 semver stability promise.
+   */
   async function semanticSearch(
     input: string | SemanticSearchFilesInput,
   ): Promise<SemanticSearchFilesPage> {

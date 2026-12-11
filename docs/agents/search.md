@@ -1,4 +1,6 @@
-# Semantic search for agents
+# Semantic search for agents (experimental)
+
+> **Experimental:** Semantic search (`semanticSearch`, `POST /files/semantic-search`, MCP `semantic_search_files`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`) is shipped and covered by automated tests, but excluded from the 1.0 semver stability promise. Defaults (such as `minScore: 0.65`), models, or request/response details may change in minor releases. See [ADR 0030](../../adr/0030-experimental-features.md).
 
 Use `POST /files/semantic-search` with a natural-language `query` when the user describes what an asset shows or says. Use `GET /files` for exact tags, dates, names, or `q` keywords. Do not invent a `GET` search and do not call `/search/reindex`; there is none.
 

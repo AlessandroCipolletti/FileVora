@@ -2245,7 +2245,11 @@ export class FileService {
 
   private readonly queryVectors = new QueryVectorCache();
 
-  /** Semantic search over described assets. Stored mode and a Gemini key are required. */
+  /**
+   * Semantic search over described assets. Stored mode and a Gemini key are required.
+   *
+   * @experimental Shipped and tested, but excluded from the 1.0 semver stability promise.
+   */
   async semanticSearch(
     input: SemanticSearchFilesInput,
     ctx: RequestContext,

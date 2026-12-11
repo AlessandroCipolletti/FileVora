@@ -24,7 +24,7 @@ test('every tested feature in capabilities.json is backed by test files', () => 
   );
 
   const testedFeatures = Object.entries(manifest.features).filter(
-    ([, state]) => state === 'tested',
+    ([, state]) => state === 'tested' || state === 'experimental',
   );
   assert.ok(testedFeatures.length > 0, 'Expected at least one tested feature');
 
@@ -224,20 +224,20 @@ test('integration capabilities and tested features map to each other', () => {
   for (const [id, features] of Object.entries(CAPABILITY_FEATURES)) {
     assert.ok(features.length > 0, `${id} maps to no features`);
     for (const feature of features) {
-      assert.equal(
-        manifest.features[feature],
-        'tested',
-        `${id} maps to ${feature}, which is not tested in capabilities.json`,
+      assert.ok(
+        manifest.features[feature] === 'tested' ||
+          manifest.features[feature] === 'experimental',
+        `${id} maps to ${feature}, which is neither tested nor experimental in capabilities.json`,
       );
     }
   }
 
   const mapped = new Set(Object.values(CAPABILITY_FEATURES).flat());
   for (const [feature, status] of Object.entries(manifest.features)) {
-    if (status !== 'tested') continue;
+    if (status !== 'tested' && status !== 'experimental') continue;
     assert.ok(
       mapped.has(feature) || INTERNAL_FEATURES.has(feature),
-      `tested feature ${feature} is neither an integration capability nor internal`,
+      `shipped feature ${feature} (${status}) is neither an integration capability nor internal`,
     );
   }
   for (const feature of INTERNAL_FEATURES) {

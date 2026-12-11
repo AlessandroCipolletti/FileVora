@@ -401,7 +401,6 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'tabularNormalization',
     'retention',
     'webhooks',
-    'aiDiagnostics',
     'uploadProgress',
     'processingProgress',
     'uploadHistory',
@@ -416,7 +415,6 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'frameworkHelpers',
     'assetDescriptions',
     'assetListFilters',
-    'semanticSearch',
     'libraryMethods',
     'hostAttrs',
     'manualTags',
@@ -436,14 +434,22 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'mcpServer',
     'testHelpers',
   ]);
+  const experimentalNow = new Set(['aiDiagnostics', 'semanticSearch']);
   for (const [id, status] of Object.entries(manifest.features)) {
     if (status === 'tested')
       assert.ok(
         testedNow.has(id),
         `${id} is marked tested without an allowlist entry`,
       );
+    if (status === 'experimental')
+      assert.ok(
+        experimentalNow.has(id),
+        `${id} is marked experimental without an allowlist entry`,
+      );
   }
   for (const id of testedNow) assert.equal(manifest.features[id], 'tested');
+  for (const id of experimentalNow)
+    assert.equal(manifest.features[id], 'experimental');
 });
 
 test('CLI capabilities and config validate return JSON', async () => {

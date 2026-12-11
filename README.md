@@ -33,7 +33,7 @@ npm install filevora
 
 ## Fit / not a fit
 
-**Install Filevora when** your Node app needs resumable uploads, S3-compatible private storage, background image/video/audio/PDF derivatives on BullMQ, signed delivery URLs, download tickets, tags, favorites, attributes, or optional Gemini descriptions and semantic search without building a file pipeline from scratch.
+**Install Filevora when** your Node app needs resumable uploads, S3-compatible private storage, background image/video/audio/PDF derivatives on BullMQ, signed delivery URLs, download tickets, tags, favorites, attributes, or optional Gemini descriptions and semantic search (experimental) without building a file pipeline from scratch.
 
 **Do not install Filevora when** your host cannot run Redis or a separate long-running worker process (serverless or edge only), has no S3-compatible bucket, or needs a hosted upload account, billing, CDN, React UI components, OCR, YouTube/HLS/DASH stream extraction, or video timeline editing.
 
@@ -64,7 +64,7 @@ Status is pre-1.0. Scope is security fixes, bug fixes, and runtime and dependenc
 | Queue & cache | `REDIS_URL` required for BullMQ processing jobs; also caches ready delivery URL maps under `filevora:delivery:` unless disabled |
 | S3 storage | Required (`FILEVORA_S3_BUCKET` + credentials). In-process path-style emulator in unit tests; MinIO (`pgsty/silo`) in CI and `pnpm test:docker`. AWS S3 and Cloudflare R2 are not CI-certified |
 | Optional binaries | `ffmpeg` / `ffprobe` (video/audio; missing fails with `FFMPEG_NOT_FOUND` or `PROCESSOR_UNAVAILABLE`; missing `libwebp` falls back to Sharp), Poppler `pdftoppm` (PDF page images; missing fails with `PROCESSOR_UNAVAILABLE`, text extraction still works), LibreOffice `soffice` (Office-to-PDF; missing fails with `PROCESSOR_UNAVAILABLE`) |
-| Gemini | Optional (`FILEVORA_GEMINI_API_KEY`). Off by default. Required only for descriptions, description list filters, and semantic search; missing key returns `DESCRIPTION_NOT_CONFIGURED` |
+| Gemini | Optional (`FILEVORA_GEMINI_API_KEY`). Off by default. Required only for descriptions, description list filters, and semantic search (experimental); missing key returns `DESCRIPTION_NOT_CONFIGURED` |
 | Serverless / edge | Auto-spawning a worker is rejected (`WORKER_UNSUPPORTED_RUNTIME`). HTTP handlers can run on serverless only with `processing.mode: "distributed"`, `spawn: "never"`, and a separate long-running `filevora worker` |
 | Payvora coexistence | Independent packages, no shared dependency, separate table prefixes (`filevora_*` vs `payvora_*`). See [docs/agents/coexistence-payvora.md](docs/agents/coexistence-payvora.md) |
 
@@ -204,6 +204,8 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Manifest and MCP.** `filevora manifest --json` and `readManifest()` return the versioned capability document. `filevora mcp` exposes lookup, config validation, and doctor over stdio with no extra dependency. [docs/agents/manifest.md](docs/agents/manifest.md)
 - **Storage.** S3-compatible storage via `FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, and `FILEVORA_S3_SECRET_ACCESS_KEY`. Clients can PUT straight to S3 with a signed single or multipart upload; complete verifies the object and starts processing ([docs/direct-upload.md](docs/direct-upload.md)). `filevora init --profile local-s3` writes a MinIO Compose file and does not start Docker. Postgres tables use `FILEVORA_DATABASE_SCHEMA` (default `filevora`).
 - **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. `describe` overrides `FILEVORA_DESCRIBE_ASSETS` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
+- **Semantic search (experimental).** Optional natural-language search (`POST /files/semantic-search`, `files.semanticSearch`, MCP `semantic_search_files`) using `gemini-embedding-2` vectors stored in your host database. Shipped and tested, but excluded from the 1.0 semver stability promise (`minScore` default `0.65` is provisional). [docs/search.md](docs/search.md)
+- **AI diagnostics (experimental).** Optional in-process `explainError(error, explainer?)` hook (`FILEVORA_DIAGNOSTICS_AI_*`) that redacts secrets before passing an error report to a host-supplied `Explainer`. Shipped and tested, but excluded from the 1.0 semver stability promise; no built-in LLM provider client is included. [adr/0030-experimental-features.md](adr/0030-experimental-features.md)
 - **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload` and `useFileProgress` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
 - **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
 - **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:fileId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
@@ -298,7 +300,7 @@ const page = await files.list({ type: 'image', sort: 'created', order: 'desc', l
 const next = page.nextCursor ? await files.list({ type: 'image', cursor: page.nextCursor }, ctx) : null;
 ```
 
-**`semanticSearch(input, ctx): Promise<SemanticSearchFilesPage>`** runs semantic search over described assets. Each asset is embedded with `gemini-embedding-2` from its description plus a rendition of the file itself where Google accepts one (see the table in [docs/search.md](docs/search.md)), and the text prompt is embedded with the same model at query time. `input` (`SemanticSearchFilesInput`) is `{ query, minScore?, maxResults?, limit?, cursor? }` plus the list filters. Each hit has a `score`. Errors: `DESCRIPTION_REQUIRES_DATABASE`, `DESCRIPTION_NOT_CONFIGURED`, `SEMANTIC_SEARCH_QUERY_INVALID`, `EMBEDDING_UNAVAILABLE`. See [docs/search.md](docs/search.md).
+**`semanticSearch(input, ctx): Promise<SemanticSearchFilesPage>` (experimental)** runs semantic search over described assets. Excluded from the 1.0 semver stability promise. Each asset is embedded with `gemini-embedding-2` from its description plus a rendition of the file itself where Google accepts one (see the table in [docs/search.md](docs/search.md)), and the text prompt is embedded with the same model at query time. `input` (`SemanticSearchFilesInput`) is `{ query, minScore?, maxResults?, limit?, cursor? }` plus the list filters. Each hit has a `score`. Errors: `DESCRIPTION_NOT_CONFIGURED`, `SEMANTIC_SEARCH_QUERY_INVALID`, `EMBEDDING_UNAVAILABLE`. See [docs/search.md](docs/search.md).
 
 ```ts
 const hits = await files.semanticSearch({ query: 'a red bicycle at night', type: 'image', limit: 10 }, ctx);
@@ -436,7 +438,7 @@ Full steps for another application are in [docs/agents/host-integration.md](docs
 
 **`signProxyUrl(fileId, { version?, expiresIn?, baseUrl? }, ctx)`** returns an inline HMAC URL that always streams through Filevora. **`mintDownloadTicket(fileId, { version?, filename?, expiresIn?, baseUrl? }, ctx)`** returns an attachment URL lasting 30–600 seconds (default 120).
 
-**`explainError(error, explainer?)`** returns the redacted error report plus an optional `suggestion` from your own explainer. **`redactConfig(files.config)`** returns the resolved config with secrets removed, like `filevora config validate`. `readManifest()` from `filevora/manifest` returns the capability manifest.
+**`explainError(error, explainer?)` (experimental)** returns the redacted error report plus an optional `suggestion` from your own in-process explainer (excluded from the 1.0 semver stability promise). **`redactConfig(files.config)`** returns the resolved config with secrets removed, like `filevora config validate`. `readManifest()` from `filevora/manifest` returns the capability manifest.
 
 ```ts
 console.log(redactConfig(files.config));
@@ -459,7 +461,7 @@ Routes come from `HTTP_ROUTES`. The host principal is required on every route ex
 | `POST` | `/files/text` | Store a text asset. No encode job. Body `{ text, name?, visibility?, attrs? }`. | `createTextFile` |
 | `POST` | `/files/batch` | Read many files by id. Body `{ fileIds }`. Returns `{ assets }`. | `getMany` |
 | `GET` | `/files` | List files for the tenant. Filters include `type=text`, tags, `favorited`, and `includeHidden`. See [docs/list.md](docs/list.md). | `list` |
-| `POST` | `/files/semantic-search` | Semantic search. Stored mode and `FILEVORA_GEMINI_API_KEY`. See [docs/search.md](docs/search.md). | `semanticSearch` |
+| `POST` | `/files/semantic-search` | Semantic search (experimental). Requires `FILEVORA_GEMINI_API_KEY`. See [docs/search.md](docs/search.md). | `semanticSearch` |
 | `GET` | `/files/:fileId` | Read one file. | `get` |
 | `DELETE` | `/files/:fileId` | Soft-delete the asset and its versions. | `delete` |
 | `GET` | `/files/:fileId/versions` | Signed URLs for every ready version of a private asset. Public assets use `/public` URLs. | `getDeliveryUrls` |

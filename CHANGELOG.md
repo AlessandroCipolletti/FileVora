@@ -13,6 +13,10 @@
 - **Gated `POST /retention/cleanup` behind explicit handler opt-in.** `createFilesHandler` now defaults `allowRetentionCleanup` to `false` (returning `403 FORBIDDEN`). Opt in with `allowRetentionCleanup: true` and restrict `operation: 'retention.run'` in `authorize`. See [ADR 0028](adr/0028-public-naming-and-routes-1.0.md).
 - **Changed `transform.replace` default from `true` to `false`.** `POST /files/:fileId/transform` and `files.transform()` now preserve the source file and create a new `fileId` by default. Pass `replace: true` explicitly to overwrite the existing file in place. See [ADR 0029](adr/0029-safe-defaults-1.0.md).
 
+### Changed
+
+- **Added `experimental` feature status to the capability manifest and marked `semanticSearch` and `aiDiagnostics` experimental.** Features marked `experimental` in `docs/agents/capabilities.json` are shipped and covered by automated tests, but excluded from the 1.0 semver stability promise. Added `@experimental` JSDoc to semantic search and `explainError`/`Explainer` APIs, marked `POST /files/semantic-search`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`, `FILEVORA_DIAGNOSTICS_AI_*`, and MCP tool `semantic_search_files` as experimental across OpenAPI, reference docs, `README.md`, `llms.txt`, `llms-full.txt`, `skills/filevora/SKILL.md`, and `filevora.integration.json`, removed unused duplicate legacy webhook helpers (`signWebhook`, `verifyWebhook`, `assertWebhookTarget`) from `src/diagnostics/explain.ts`, and added an automated doc test enforcing experimental labeling. See [ADR 0030](adr/0030-experimental-features.md).
+
 ## 0.5.5 - 2026-12-11
 
 ### Added

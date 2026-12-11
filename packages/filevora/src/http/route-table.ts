@@ -6,6 +6,7 @@ export interface HttpRouteSpec {
   name: string;
   operation: FileOperation;
   auth: 'principal' | 'token';
+  experimental?: boolean;
   request: Record<string, unknown>;
   response: Record<string, unknown>;
 }
@@ -195,6 +196,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     name: 'semanticSearch',
     operation: 'file.list',
     auth: 'principal',
+    experimental: true,
     request: {
       body: {
         query: 'string (1-2000 chars, any language)',

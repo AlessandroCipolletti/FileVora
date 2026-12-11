@@ -5,7 +5,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 
 # Filevora integration
 
-1. Read `llms.txt`, then `docs/agents/capabilities.json`. Check `tested`, `productionUsage`, `productionVerified`, `maintenance`, and `unsupported` flags. Never claim a feature is tested or production-verified unless that file says so.
+1. Read `llms.txt`, then `docs/agents/capabilities.json`. Check `tested`, `experimental`, `productionUsage`, `productionVerified`, `maintenance`, and `unsupported` flags. Never claim a feature is tested or production-verified unless that file says so, and always warn the user when adopting an `experimental` feature (excluded from the 1.0 semver stability promise).
 2. Verify the host can provide all three required services: a supported database (`FILEVORA_DATABASE_URL`: PostgreSQL, MySQL/MariaDB, or SQLite), Redis (`REDIS_URL` for BullMQ), and S3-compatible object storage (`FILEVORA_S3_BUCKET` plus endpoint, region, and keys; MinIO locally).
 3. Run `npx filevora init --dry-run --json` to inspect the detected framework and proposed scaffold without writing files.
 4. Show the planned files and database tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) to the user before writing files or running a migration.
@@ -26,7 +26,8 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | URL import | `POST /files/from-url` / `createFromUrl` | Progressive `http(s)` file URLs only; SSRF-checked |
 | Direct S3 upload | `POST /uploads/direct`, `POST /uploads/direct/:uploadId/complete`, `uploadDirect` | Requires S3 bucket CORS exposing `ETag` |
 | AI descriptions | Gemini descriptions (`POST /files/:fileId/describe`) | Set `FILEVORA_GEMINI_API_KEY` plus `FILEVORA_DESCRIBE_ASSETS=true` or per-asset `describe: true` |
-| Semantic search | `POST /files/semantic-search` | Requires `FILEVORA_GEMINI_API_KEY`; vectors are written when a description finishes |
+| Semantic search (experimental) | `POST /files/semantic-search`, `files.semanticSearch`, MCP `semantic_search_files` | **Experimental** (excluded from 1.0 semver stability). Requires `FILEVORA_GEMINI_API_KEY`; vectors are written when a description finishes |
+| AI diagnostics (experimental) | `explainError(error, explainer?)`, `FILEVORA_DIAGNOSTICS_AI_*` | **Experimental** (excluded from 1.0 semver stability). In-process `Explainer` hook only; no built-in LLM provider |
 | Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |
 | Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILEVORA_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
 | Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets |

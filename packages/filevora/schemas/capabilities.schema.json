@@ -45,7 +45,13 @@
     "features": {
       "type": "object",
       "additionalProperties": {
-        "enum": ["tested", "not-implemented", "unsupported", "reserved"]
+        "enum": [
+          "tested",
+          "experimental",
+          "not-implemented",
+          "unsupported",
+          "reserved"
+        ]
       }
     },
     "productionUsage": {

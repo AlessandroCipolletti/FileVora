@@ -1,4 +1,6 @@
-# Semantic search
+# Semantic search (experimental)
+
+> **Experimental:** Semantic search (`POST /files/semantic-search`, `files.semanticSearch`, `client.semanticSearch`, MCP `semantic_search_files`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`) is shipped and tested, but excluded from the 1.0 semver stability promise. Behavior, defaults (including the provisional `0.65` `minScore`), or signatures may change in minor releases. See [ADR 0030](../adr/0030-experimental-features.md).
 
 `POST /files/semantic-search` finds assets by meaning. Send a natural-language prompt in any language and get a paginated list of matching assets, each with a similarity `score`. It needs `FILEVORA_GEMINI_API_KEY`. No new service is required: vectors live in your host database and the ranking runs in your Node process.
 
