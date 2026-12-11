@@ -1,5 +1,10 @@
 name: Setup
 description: Install dependencies with the shared pnpm cache
+inputs:
+  node-version:
+    description: Node.js major version to install
+    required: false
+    default: '22'
 runs:
   using: composite
   steps:
@@ -8,7 +13,7 @@ runs:
         version: 10.32.1
     - uses: actions/setup-node@v4
       with:
-        node-version: 22
+        node-version: ${{ inputs.node-version }}
         cache: pnpm
     - run: pnpm install --frozen-lockfile
       shell: bash

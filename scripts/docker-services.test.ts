@@ -167,3 +167,21 @@ test('docker-compose.test.yml matches the CI images and credentials', () => {
   assert.ok(compose.includes(TEST_ENV.FILEVORA_S3_BUCKET ?? 'missing'));
   assert.equal(compose.match(/healthcheck:/g)?.length, 4);
 });
+
+test('CI workflow includes Node 22/24 matrix, recipes job, monthly schedule, and Dependabot', () => {
+  assert.match(workflow, /node-version:\s*\[22,\s*24\]/);
+  assert.match(workflow, /^\s+recipes:/m);
+  assert.match(workflow, /pnpm run recipes/);
+  const monthly = readFileSync(
+    path.join(repoRoot, '.github/workflows/monthly.yml'),
+    'utf8',
+  );
+  assert.match(monthly, /cron:/);
+  assert.match(monthly, /node-version:\s*\[22,\s*24\]/);
+  const dependabot = readFileSync(
+    path.join(repoRoot, '.github/dependabot.yml'),
+    'utf8',
+  );
+  assert.match(dependabot, /package-ecosystem:\s*npm/);
+  assert.match(dependabot, /package-ecosystem:\s*github-actions/);
+});
