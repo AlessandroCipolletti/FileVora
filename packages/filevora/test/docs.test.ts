@@ -212,3 +212,48 @@ test('AGENTS.md publishing claims match README.md', () => {
   assert.doesNotMatch(agents, /not published yet/i);
   assert.match(readme, /npm/i);
 });
+
+test('env vars mentioned in top-level agent docs exist in capabilities.json or source', () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(root, 'docs/agents/capabilities.json'), 'utf8'),
+  ) as { envVars: string[] };
+  const known = new Set<string>(manifest.envVars);
+
+  function collectSourceText(dir: string): string {
+    let acc = '';
+    for (const entry of readdirSync(dir)) {
+      const full = path.join(dir, entry);
+      const st = statSync(full);
+      if (st.isDirectory()) acc += collectSourceText(full);
+      else if (entry.endsWith('.ts')) acc += `\n${readFileSync(full, 'utf8')}`;
+    }
+    return acc;
+  }
+  const srcText = collectSourceText(path.join(root, 'packages/filevora/src'));
+
+  const docFiles = [
+    path.join(root, 'README.md'),
+    path.join(root, 'llms.txt'),
+    path.join(root, 'llms-full.txt'),
+    path.join(root, 'skills/filevora/SKILL.md'),
+  ];
+  const envRe = /\b((?:FILEVORA|FILES)_[A-Z0-9_]+|REDIS_URL)\b/g;
+  const unknown: string[] = [];
+
+  for (const file of docFiles) {
+    const content = readFileSync(file, 'utf8');
+    for (const match of content.matchAll(envRe)) {
+      const name = match[1] ?? '';
+      if (!name || name.endsWith('_') || name === 'FILES_S3_') continue;
+      if (!known.has(name) && !srcText.includes(name)) {
+        unknown.push(`${path.relative(root, file)}: ${name}`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    unknown,
+    [],
+    `Unknown env vars referenced in agent docs:\n${unknown.join('\n')}`,
+  );
+});
