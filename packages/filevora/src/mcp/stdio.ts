@@ -63,9 +63,9 @@ const tools = [
     },
   },
   {
-    name: 'semantic_search_assets',
+    name: 'semantic_search_files',
     description:
-      'Semantic search over described assets in natural language, any language. Runs the search live against FILEVORA_DATABASE_URL with FILEVORA_GEMINI_API_KEY from this process env (or env). Returns { items: [{ score, file }], nextCursor, meta }. Use list_files for exact tag, date, or text filters.',
+      'Semantic search over described files in natural language, any language. Runs the search live against FILEVORA_DATABASE_URL with FILEVORA_GEMINI_API_KEY from this process env (or env). Returns { items: [{ score, file }], nextCursor, meta }. Use list_files for exact tag, date, or text filters.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -108,9 +108,9 @@ const tools = [
     },
   },
   {
-    name: 'describe_asset',
+    name: 'describe_file',
     description:
-      'Say whether Gemini asset descriptions can run for this env, and the POST /files/:assetId/describe contract. Does not call Gemini or upload a file.',
+      'Say whether Gemini file descriptions can run for this env, and the POST /files/:fileId/describe contract. Does not call Gemini or upload a file.',
     inputSchema: {
       type: 'object',
       properties: { env: { type: 'object' } },
@@ -204,7 +204,7 @@ async function runTool(
       ],
     });
   }
-  if (name === 'semantic_search_assets') {
+  if (name === 'semantic_search_files') {
     const tenantId = typeof args.tenantId === 'string' ? args.tenantId : '';
     if (!tenantId) {
       throw fail('SEMANTIC_SEARCH_QUERY_INVALID', {
@@ -229,14 +229,14 @@ async function runTool(
       await files.close();
     }
   }
-  if (name === 'describe_asset') {
+  if (name === 'describe_file') {
     try {
       const config = resolveConfig({}, env);
       return JSON.stringify({
         ready: Boolean(config.descriptions.apiKey),
         model: config.descriptions.model,
         describeAssets: config.descriptions.enabled,
-        endpoint: 'POST /files/:assetId/describe',
+        endpoint: 'POST /files/:fileId/describe',
         privacy:
           'When a description runs, a smaller copy of the asset is sent to Google Gemini.',
       });

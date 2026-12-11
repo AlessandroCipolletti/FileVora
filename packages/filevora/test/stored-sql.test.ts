@@ -34,7 +34,7 @@ async function roundTrip(url: string, label: string): Promise<void> {
   });
   const files = stack.files;
   try {
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: body.byteLength },
       { principal },
     );
@@ -44,7 +44,7 @@ async function roundTrip(url: string, label: string): Promise<void> {
     await files.process(created.id, {}, { principal });
     await runWorker({ once: true, options: workerConfigOptions(files.config) });
     const loaded = await files.get(created.id, { principal });
-    assert.equal(loaded.asset?.assetId, created.id);
+    assert.equal(loaded.asset?.fileId, created.id);
     assert.equal(loaded.uploadState, 'verified');
     assert.equal(loaded.asset?.versions._original?.status, 'ready');
     assert.ok(loaded.variants.some((variant) => variant.name === 'thumbnail'));

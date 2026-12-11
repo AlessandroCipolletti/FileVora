@@ -65,7 +65,7 @@ async function store(
   body: Buffer,
   name: string,
 ) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename: name, mimeType: 'image/png', bytes: body.byteLength },
     { principal },
   );

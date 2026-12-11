@@ -96,7 +96,7 @@ test('a plugged-in scanner quarantines infected originals before encoding', asyn
       .png()
       .toBuffer();
     assert.ok(png.byteLength > 50);
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: png.byteLength },
       { principal },
     );
@@ -140,7 +140,7 @@ test('a plugged-in scanner quarantines infected originals before encoding', asyn
     })
       .png()
       .toBuffer();
-    const session = await files2.createUploadSession(
+    const session = await files2.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: png.byteLength },
       { principal },
     );
@@ -214,7 +214,7 @@ test('a failed scanner does not publish the original', async () => {
     })
       .png()
       .toBuffer();
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: png.byteLength },
       { principal },
     );

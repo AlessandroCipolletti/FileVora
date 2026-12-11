@@ -123,7 +123,7 @@ test('stored database lists ids from the host database', async () => {
     defaults: { allowedMimeTypes: ['image/png'] },
   });
   try {
-    const session = await stack.files.createUploadSession(
+    const session = await stack.files.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: PNG.byteLength },
       { principal },
     );

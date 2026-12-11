@@ -139,20 +139,20 @@
     "Video posters are image/webp. selectPosterEncoder uses FFmpeg libwebp when ffmpeg -encoders lists it, and Sharp otherwise. The doctor check ffmpeg-webp warns when libwebp is missing and does not fail the report.",
     "S3 tests use an in-process path-style emulator unless FILEVORA_S3_ENDPOINT, FILEVORA_S3_BUCKET, and the access keys are set. Those networked tests then use that endpoint, and they skip with a reason when the variables are unset. pnpm test:docker and the GitHub Actions test-s3 job set them for MinIO. filevora init --profile local-s3 writes a MinIO Compose file and does not start Docker. AWS S3 and Cloudflare R2 are not certified by CI.",
     "Filevora requires FILEVORA_DATABASE_URL, REDIS_URL, and S3 credentials (FILEVORA_S3_BUCKET plus endpoint and keys for MinIO). postgres and postgresql use PostgreSQL, mysql and mariadb use MySQL or MariaDB, and sqlite or a file path uses SQLite. Migrate creates filevora_assets, filevora_asset_versions, filevora_asset_tags, filevora_asset_favorites, and filevora_asset_embeddings. Processing jobs are BullMQ. The same Redis caches delivery URL maps under filevora:delivery:. Asset ids are not stored in Redis. Run filevora worker as a separate process.",
-    "PDF text extraction reads literal Tj strings from fixtures. pdf.text stores per-page text and document metadata. POST /pdf/merge and POST /files/:id/split create new PDF assets. Office-to-PDF uses LibreOffice soffice and is optional; doctor warns when it is missing and the job fails with PROCESSOR_UNAVAILABLE. Page thumbnails use Poppler pdftoppm (pdf.pages, presets pdf-pages and pdf-cover). When pdftoppm is on PATH, normalize stores a PNG of page 1. A missing binary leaves text extraction working. A page-image job fails with PROCESSOR_UNAVAILABLE. OCR returns OCR_NOT_CONFIGURED.",
+    "PDF text extraction reads literal Tj strings from fixtures. pdf.text stores per-page text and document metadata. POST /files/merge-pdf and POST /files/:id/split create new PDF assets. Office-to-PDF uses LibreOffice soffice and is optional; doctor warns when it is missing and the job fails with PROCESSOR_UNAVAILABLE. Page thumbnails use Poppler pdftoppm (pdf.pages, presets pdf-pages and pdf-cover). When pdftoppm is on PATH, normalize stores a PNG of page 1. A missing binary leaves text extraction working. A page-image job fails with PROCESSOR_UNAVAILABLE. OCR returns OCR_NOT_CONFIGURED.",
     "AI diagnostics were tested with an in-process explainer. No request was sent to OpenAI, Anthropic, or Gemini.",
     "Upload progress is percent plus bytes on the client task. Resume uses the existing resume store. Host env names are in .env.example. Processing progress for video and audio is SSE read with fetch so host Authorization headers still apply, with JSON polling as fallback. Image jobs emit one terminal event. History is in memory for the page load and refetches short-lived delivery URLs.",
     "catalog is generated from the route table, Zod schemas, the error catalog, and public exports. Edit docs/agents/capabilities.hand.json for feature status and notes, then run pnpm manifest.",
     "Named presets expand to transform operations. The default web-optimized preset still publishes thumbnail, optimized, and hd. media-library publishes the Boostrad HD/STD/SD ladder (PNG, WebP, MP4, optional alpha WebM, MP3). Custom presets are a presets object or FILEVORA_PRESETS JSON. See docs/presets.md.",
     "video.poster, video.thumbnails, and video.sprite publish WebP versions through the storage driver. video.sprite also writes a WebVTT file and a JSON timeline. Presets poster, thumbnails, and sprites cover the same operations.",
     "Audio tools use ffmpeg. audio.transcode writes mp3, aac, ogg, or wav. audio.loudnorm uses loudnorm at EBU R128 (-23 LUFS). audio.waveform writes a PNG and JSON peaks. audio.describe writes probe metadata. Presets audio-mp3, audio-aac, audio-loudnorm, audio-waveform, and audio-describe.",
-    "Direct S3 upload: POST /uploads/direct signs a single PUT or multipart part URLs. POST /uploads/direct/:sessionId/complete heads the object, checks size and sniffed type, applies the EXIF policy, runs the malware scanner, and queues the same preset pipeline. Only S3 can sign. filesystemStorage is unsupported. Bucket CORS must expose ETag. See docs/direct-upload.md.",
-    "Framework helpers are filevora/next, filevora/express, filevora/fastify, filevora/hono, and optional filevora/react. They do not render UI. useUpload and useAssetProgress return state. filevora/client does not import Node builtins.",
+    "Direct S3 upload: POST /uploads/direct signs a single PUT or multipart part URLs. POST /uploads/direct/:uploadId/complete heads the object, checks size and sniffed type, applies the EXIF policy, runs the malware scanner, and queues the same preset pipeline. Only S3 can sign. filesystemStorage is unsupported. Bucket CORS must expose ETag. See docs/direct-upload.md.",
+    "Framework helpers are filevora/next, filevora/express, filevora/fastify, filevora/hono, and optional filevora/react. They do not render UI. useUpload and useFileProgress return state. filevora/client does not import Node builtins.",
     "Gemini descriptions are stored mode only. FILEVORA_GEMINI_API_KEY, FILEVORA_DESCRIBE_ASSETS (default false), and describe on create. POST /files/:id/describe retriggers. Tag list filters do not need the key. q, descriptionStatus, and hasDescription do. A description replaces Gemini tags and leaves manual tags. Content is sent to Google only when a description runs. Every processing path starts a requested description once. Progress snapshots, SSE, and webhook bodies carry an optional description { status, terminal, errorCode? }, and webhooks description.completed and description.failed are sent when it finishes. See docs/descriptions.md and docs/list.md.",
     "GET /files filters by type, date, size, mime, filename, duration, dimensions, visibility, preset, and processing status. Tag filters do not need a Gemini key. q, descriptionStatus, and hasDescription need FILEVORA_GEMINI_API_KEY. document means PDF, text, CSV, and Office. type=text is a text-only asset. There is no separate search endpoint.",
     "Private assets are served with HMAC delivery URLs or S3 presigned URLs. signProxyUrl always uses HMAC /content. mintDownloadTicket returns a short-lived attachment URL. Optional Redis caches delivery maps under filevora:delivery:. Public assets use /public. FILEVORA_SIGNING_SECRET is a comma-separated key list. A missing asset card is private. See docs/access-control.md.",
     "An agent adding Filevora to another app follows docs/agents/host-integration.md: authenticate to a principal, map workspace to tenantId, pick web-optimized or media-library, and use attrs, tags, favorites, text assets, signProxyUrl, and mintDownloadTicket instead of a second file stack.",
-    "Every feature is an in-process method on the Files instance from filevora/server (README section Library methods). Each HTTP route calls that method, so validation and error codes match. POST /files/batch is getMany, the progress SSE stream is watchProgress, GET /health is doctor. ctx.policy carries UploadPolicy limits for createUploadSession. verifyWebhookSignature checks received webhooks.",
+    "Every feature is an in-process method on the Files instance from filevora/server (README section Library methods). Each HTTP route calls that method, so validation and error codes match. POST /files/batch is getMany, the progress SSE stream is watchProgress, GET /health is doctor. ctx.policy carries UploadPolicy limits for createUpload. verifyWebhookSignature checks received webhooks.",
     "The package is ESM. Node 22.13 and newer can require() the same entry points. filevora worker always uses BullMQ and requires REDIS_URL. It also reads FILEVORA_CONFIG_PATH and does not start redis-memory-server. --once, --max-jobs, and --max-idle-ms bound a run. cancelJob sends SIGTERM to the recorded FFmpeg pid."
   ],
   "catalog": {
@@ -301,9 +301,9 @@
           "StorageDriver",
           "StoredObject",
           "TransformRecipe",
+          "Upload",
           "UploadPartRecord",
           "UploadPolicy",
-          "UploadSession",
           "UploadState",
           "UploadTransport",
           "ValidationResult",
@@ -324,8 +324,8 @@
     "endpoints": [
       {
         "method": "POST",
-        "path": "/sessions",
-        "operation": "session.create",
+        "path": "/uploads",
+        "operation": "upload.create",
         "auth": "principal",
         "request": {
           "body": {
@@ -343,32 +343,61 @@
         },
         "response": {
           "status": 201,
-          "body": "UploadSession plus part URLs"
+          "body": "Upload plus part URLs"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/uploads/direct",
+        "operation": "upload.create",
+        "auth": "principal",
+        "request": {
+          "body": "{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }"
+        },
+        "response": {
+          "status": 201,
+          "body": "{ mode, uploadId, fileId, key, expiresAt, url?, headers?, multipartUploadId?, partSize?, parts? }"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/uploads/direct/:uploadId/complete",
+        "operation": "upload.complete",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "uploadId": "string"
+          },
+          "body": "{ parts?: { partNumber, etag }[] }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
         }
       },
       {
         "method": "GET",
-        "path": "/sessions/:sessionId",
-        "operation": "session.read",
+        "path": "/uploads/:uploadId",
+        "operation": "upload.read",
         "auth": "principal",
         "request": {
           "params": {
-            "sessionId": "string"
+            "uploadId": "string"
           }
         },
         "response": {
           "status": 200,
-          "body": "UploadSession"
+          "body": "Upload"
         }
       },
       {
         "method": "PUT",
-        "path": "/sessions/:sessionId/parts/:partNumber",
-        "operation": "session.write",
+        "path": "/uploads/:uploadId/parts/:partNumber",
+        "operation": "upload.write",
         "auth": "principal",
         "request": {
           "params": {
-            "sessionId": "string",
+            "uploadId": "string",
             "partNumber": "number"
           },
           "body": "raw part bytes"
@@ -380,12 +409,12 @@
       },
       {
         "method": "POST",
-        "path": "/sessions/:sessionId/complete",
-        "operation": "session.complete",
+        "path": "/uploads/:uploadId/complete",
+        "operation": "upload.complete",
         "auth": "principal",
         "request": {
           "params": {
-            "sessionId": "string"
+            "uploadId": "string"
           },
           "body": "{ checksum?: string }?"
         },
@@ -396,33 +425,17 @@
       },
       {
         "method": "POST",
-        "path": "/sessions/:sessionId/abort",
-        "operation": "session.abort",
+        "path": "/uploads/:uploadId/abort",
+        "operation": "upload.abort",
         "auth": "principal",
         "request": {
           "params": {
-            "sessionId": "string"
-          }
-        },
-        "response": {
-          "status": 204,
-          "body": null
-        }
-      },
-      {
-        "method": "GET",
-        "path": "/assets",
-        "operation": "file.list",
-        "auth": "principal",
-        "request": {
-          "query": {
-            "limit": "number?",
-            "cursor": "string?"
+            "uploadId": "string"
           }
         },
         "response": {
           "status": 200,
-          "body": "{ assetIds, nextCursor }"
+          "body": "{ aborted: true }"
         }
       },
       {
@@ -440,7 +453,7 @@
       },
       {
         "method": "POST",
-        "path": "/assets/from-url",
+        "path": "/files/from-url",
         "operation": "file.import",
         "auth": "principal",
         "request": {
@@ -477,12 +490,12 @@
         "auth": "principal",
         "request": {
           "body": {
-            "assetIds": "string[]"
+            "fileIds": "string[]"
           }
         },
         "response": {
           "status": 200,
-          "body": "{ assets: FileRecord[] }"
+          "body": "{ files: FileRecord[] }"
         }
       },
       {
@@ -613,44 +626,15 @@
       },
       {
         "method": "POST",
-        "path": "/uploads/direct",
-        "operation": "session.create",
-        "auth": "principal",
-        "request": {
-          "body": "{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }"
-        },
-        "response": {
-          "status": 201,
-          "body": "{ mode, sessionId, fileId, key, expiresAt, url?, headers?, uploadId?, partSize?, parts? }"
-        }
-      },
-      {
-        "method": "POST",
-        "path": "/uploads/direct/:sessionId/complete",
-        "operation": "session.complete",
-        "auth": "principal",
-        "request": {
-          "params": {
-            "sessionId": "string"
-          },
-          "body": "{ parts?: { partNumber, etag }[] }"
-        },
-        "response": {
-          "status": 200,
-          "body": "FileRecord"
-        }
-      },
-      {
-        "method": "POST",
-        "path": "/pdf/merge",
+        "path": "/files/merge-pdf",
         "operation": "process.request",
         "auth": "principal",
         "request": {
-          "body": "{ assetIds: string[] }"
+          "body": "{ fileIds: string[] }"
         },
         "response": {
           "status": 202,
-          "body": "{ assetId, jobId, sourceAssetIds }"
+          "body": "{ fileId, jobId, sourceFileIds }"
         }
       },
       {
@@ -666,7 +650,7 @@
         },
         "response": {
           "status": 202,
-          "body": "{ sourceAssetId, assetIds, jobId }"
+          "body": "{ sourceFileId, fileIds, jobId }"
         }
       },
       {
@@ -697,7 +681,7 @@
         },
         "response": {
           "status": 202,
-          "body": "{ launched, jobId, assetId, sourceAssetId, replace }"
+          "body": "{ launched, jobId, fileId, sourceFileId, replace }"
         }
       },
       {
@@ -906,17 +890,17 @@
         },
         "response": {
           "status": 200,
-          "body": "{ assetId, revoked: true }"
+          "body": "{ fileId, revoked: true }"
         }
       },
       {
         "method": "GET",
-        "path": "/public/:assetId/:version",
+        "path": "/public/:fileId/:version",
         "operation": "delivery.sign",
         "auth": "token",
         "request": {
           "params": {
-            "assetId": "string",
+            "fileId": "string",
             "version": "string"
           }
         },
@@ -2081,12 +2065,12 @@
         "fix": "Upload the file with a declared type that matches its contents."
       },
       {
-        "code": "UPLOAD_SESSION_EXPIRED",
+        "code": "UPLOAD_EXPIRED",
         "httpStatus": 410,
         "category": "upload",
         "retryable": false,
-        "cause": "The session TTL elapsed before completion. Parts from that session are not reusable.",
-        "fix": "Create a new upload session and send the remaining bytes under the new id."
+        "cause": "The upload TTL elapsed before completion. Parts from that upload are not reusable.",
+        "fix": "Create a new upload and send the remaining bytes under the new id."
       },
       {
         "code": "UPLOAD_PART_MISSING",
@@ -2119,14 +2103,6 @@
         "retryable": true,
         "cause": "The storage driver could not read or write the object.",
         "fix": "Check the S3 credentials, bucket, and endpoint."
-      },
-      {
-        "code": "WORKER_NOT_RUNNING",
-        "httpStatus": 503,
-        "category": "processing",
-        "retryable": true,
-        "cause": "No live worker heartbeat was found. Embedded mode starts a child on the first job only in a long-running Node process.",
-        "fix": "Start a worker with npx filevora worker, or enable on-demand spawn in a long-running process."
       },
       {
         "code": "WORKER_UNSUPPORTED_RUNTIME",
@@ -2193,20 +2169,12 @@
         "fix": "Run a retention dry-run and review filesEligible before deleting."
       },
       {
-        "code": "FEATURE_REQUIRES_STORED_MODE",
-        "httpStatus": 400,
-        "category": "config",
-        "retryable": false,
-        "cause": "Filevora always uses the host database. Set FILEVORA_DATABASE_URL before calling migrate or library methods.",
-        "fix": "Set FILEVORA_DATABASE_URL to the host database and run filevora migrate."
-      },
-      {
-        "code": "ASSET_NOT_FOUND",
+        "code": "FILE_NOT_FOUND",
         "httpStatus": 404,
         "category": "storage",
         "retryable": false,
-        "cause": "The id is missing from filevora_assets for this tenant. Redis is not an asset registry.",
-        "fix": "Use the assetId returned when the upload session was created, and confirm the original object is in this tenant prefix."
+        "cause": "The id is missing from filevora_assets for this tenant. Redis is not a file registry.",
+        "fix": "Use the fileId returned when the upload was created, and confirm the original object is in this tenant prefix."
       },
       {
         "code": "INVALID_CONFIG",
@@ -2223,14 +2191,6 @@
         "retryable": false,
         "cause": "Production SQLite metadata must set FILEVORA_SINGLE_HOST_ACK=true. Object storage is S3.",
         "fix": "Set FILEVORA_SINGLE_HOST_ACK=true only when one host uses that SQLite file. Object bytes stay in S3."
-      },
-      {
-        "code": "INVALID_STORAGE_KEY",
-        "httpStatus": 400,
-        "category": "storage",
-        "retryable": false,
-        "cause": "Object keys are opaque and must stay inside the storage root. User filenames are never used as keys.",
-        "fix": "Use the file id returned by Filevora. Do not pass paths from the browser."
       },
       {
         "code": "MALWARE_DETECTED",
@@ -2422,15 +2382,7 @@
         "category": "processing",
         "retryable": false,
         "cause": "This code appears as description.errorCode in progress snapshots and description.failed webhooks. It never replaces the processing state. description.error stores this catalog message, never the provider reply.",
-        "fix": "POST /files/:assetId/describe runs the description again. Check FILEVORA_GEMINI_API_KEY and the provider quota first."
-      },
-      {
-        "code": "DESCRIPTION_REQUIRES_DATABASE",
-        "httpStatus": 422,
-        "category": "config",
-        "retryable": false,
-        "cause": "Queries over tags stay on the host database. Object storage never holds the description text.",
-        "fix": "Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate."
+        "fix": "POST /files/:fileId/describe runs the description again. Check FILEVORA_GEMINI_API_KEY and the provider quota first."
       },
       {
         "code": "LIST_QUERY_INVALID",
@@ -2467,7 +2419,6 @@
     ],
     "progress": {
       "fileId": "string",
-      "assetId": "string",
       "jobId": "string | null",
       "phase": "upload | download | processing",
       "state": "string",

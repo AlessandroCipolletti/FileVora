@@ -62,7 +62,7 @@ export function toAssetInfo(
     };
   }
   return {
-    assetId: record.id,
+    fileId: record.id,
     kind: kindFromMime(mime),
     processingStatus: processingStatusFor(record.processingState),
     versions,

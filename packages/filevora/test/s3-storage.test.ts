@@ -54,7 +54,7 @@ test('browser upload goes to the S3 emulator and chunked HTTP still works', asyn
       return fetch(input, init);
     }
     const response = await handler(new Request(input, init));
-    if (url.endsWith('/sessions') && init?.method === 'POST')
+    if (url.endsWith('/uploads') && init?.method === 'POST')
       sessionJson = await response.clone().text();
     return response;
   };
@@ -102,7 +102,7 @@ test('browser upload goes to the S3 emulator and chunked HTTP still works', asyn
       upload: { chunkBytes: 64 * 1024 },
       processing: { mode: 'sync', spawn: 'never' },
     });
-    const session = await local.createUploadSession(
+    const session = await local.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: PNG.byteLength },
       { principal: { id: 'user-a', tenantId: 'tenant-a' } },
     );

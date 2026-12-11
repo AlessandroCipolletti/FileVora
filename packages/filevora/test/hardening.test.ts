@@ -23,7 +23,7 @@ test('corrupt bytes and a measured image variant stay within the tested limits',
   const files = stack.files;
   try {
     const junk = Buffer.from('this is not a png');
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'fake.png', mimeType: 'image/png', bytes: junk.byteLength },
       { principal },
     );
@@ -37,7 +37,7 @@ test('corrupt bytes and a measured image variant stay within the tested limits',
         );
       },
     );
-    const real = await files.createUploadSession(
+    const real = await files.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: PNG.byteLength },
       { principal },
     );

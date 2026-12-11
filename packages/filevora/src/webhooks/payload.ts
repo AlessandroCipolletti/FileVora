@@ -48,7 +48,6 @@ export async function webhookProgress(
   if (!row) {
     return {
       fileId,
-      assetId: fileId,
       jobId: null,
       phase: 'processing',
       state: 'failed',
@@ -67,7 +66,6 @@ export async function webhookProgress(
   });
   const event: ProgressEvent = {
     fileId,
-    assetId: fileId,
     jobId: meta.filevoraJobId ?? null,
     phase: 'processing',
     state: row.processing_state,

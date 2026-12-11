@@ -62,7 +62,7 @@ test('webhook targets use the URL import blocks and allow localhost only by opt-
   const blocked = blockedStack.files;
   try {
     await assert.rejects(
-      blocked.createUploadSession(
+      blocked.createUpload(
         { filename: 'a.png', mimeType: 'image/png', bytes: 8 },
         { principal },
       ),
@@ -84,7 +84,7 @@ test('webhook targets use the URL import blocks and allow localhost only by opt-
   const remote = remoteStack.files;
   try {
     await assert.rejects(
-      remote.createUploadSession(
+      remote.createUpload(
         { filename: 'a.png', mimeType: 'image/png', bytes: 8 },
         { principal },
       ),
@@ -114,7 +114,7 @@ test('completion webhooks send the signed progress payload', async () => {
   const options = workerConfigOptions(files.config);
   try {
     const png = samplePng();
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: png.byteLength },
       { principal },
     );
@@ -132,7 +132,7 @@ test('completion webhooks send the signed progress payload', async () => {
     );
     const versions = done?.body.versions as
       Record<string, { url?: string }> | undefined;
-    assert.equal(done?.body.assetId, saved.id);
+    assert.equal(done?.body.fileId, saved.id);
     assert.equal(typeof versions?._original?.url, 'string');
     assert.equal(typeof versions?.thumbnail?.url, 'string');
   } finally {

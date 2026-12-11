@@ -177,18 +177,18 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
-  UPLOAD_SESSION_EXPIRED: {
+  UPLOAD_EXPIRED: {
     httpStatus: 410,
     category: 'upload',
     retryable: false,
-    message: 'The upload session has expired.',
+    message: 'The upload has expired.',
     resolution: resolution(
-      'docs/errors/UPLOAD_SESSION_EXPIRED.md',
-      'The session TTL elapsed before completion. Parts from that session are not reusable.',
+      'docs/errors/UPLOAD_EXPIRED.md',
+      'The upload TTL elapsed before completion. Parts from that upload are not reusable.',
       [
         action(
-          'new_session',
-          'Create a new upload session and send the remaining bytes under the new id.',
+          'new_upload',
+          'Create a new upload and send the remaining bytes under the new id.',
         ),
       ],
     ),
@@ -253,24 +253,6 @@ export const ERROR_CATALOG = {
         action(
           'check_storage',
           'Check the S3 credentials, bucket, and endpoint.',
-        ),
-      ],
-      doctor,
-    ),
-  },
-  WORKER_NOT_RUNNING: {
-    httpStatus: 503,
-    category: 'processing',
-    retryable: true,
-    message: 'The processing worker is not running.',
-    resolution: resolution(
-      'docs/errors/WORKER_NOT_RUNNING.md',
-      'No live worker heartbeat was found. Embedded mode starts a child on the first job only in a long-running Node process.',
-      [
-        action(
-          'run_worker',
-          'Start a worker with npx filevora worker, or enable on-demand spawn in a long-running process.',
-          'npx filevora worker',
         ),
       ],
       doctor,
@@ -412,42 +394,19 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
-  FEATURE_REQUIRES_STORED_MODE: {
-    httpStatus: 400,
-    category: 'config',
-    retryable: false,
-    message: 'This API needs the host database. Set FILEVORA_DATABASE_URL.',
-    resolution: resolution(
-      'docs/errors/FEATURE_REQUIRES_STORED_MODE.md',
-      'Filevora always uses the host database. Set FILEVORA_DATABASE_URL before calling migrate or library methods.',
-      [
-        action(
-          'set_mode',
-          'Set FILEVORA_DATABASE_URL to the host database and run filevora migrate.',
-          'FILEVORA_DATABASE_URL',
-        ),
-        action(
-          'migrate',
-          'Apply the filevora_assets tables on that database.',
-          'npx filevora migrate',
-        ),
-      ],
-      'npx filevora doctor --json',
-    ),
-  },
-  ASSET_NOT_FOUND: {
+  FILE_NOT_FOUND: {
     httpStatus: 404,
     category: 'storage',
     retryable: false,
     message:
-      'No object matched {assetId}_original.* for this tenant. Asset ids are not listed from Redis.',
+      'No object matched {fileId}_original.* for this tenant. File ids are not listed from Redis.',
     resolution: resolution(
-      'docs/errors/ASSET_NOT_FOUND.md',
-      'The id is missing from filevora_assets for this tenant. Redis is not an asset registry.',
+      'docs/errors/FILE_NOT_FOUND.md',
+      'The id is missing from filevora_assets for this tenant. Redis is not a file registry.',
       [
         action(
           'check_id',
-          'Use the assetId returned when the upload session was created, and confirm the original object is in this tenant prefix.',
+          'Use the fileId returned when the upload was created, and confirm the original object is in this tenant prefix.',
         ),
       ],
     ),
@@ -486,22 +445,6 @@ export const ERROR_CATALOG = {
         ),
       ],
       'npx filevora config validate --json',
-    ),
-  },
-  INVALID_STORAGE_KEY: {
-    httpStatus: 400,
-    category: 'storage',
-    retryable: false,
-    message: 'The object key is not allowed.',
-    resolution: resolution(
-      'docs/errors/INVALID_STORAGE_KEY.md',
-      'Object keys are opaque and must stay inside the storage root. User filenames are never used as keys.',
-      [
-        action(
-          'use_ids',
-          'Use the file id returned by Filevora. Do not pass paths from the browser.',
-        ),
-      ],
     ),
   },
   MALWARE_DETECTED: {
@@ -870,25 +813,7 @@ export const ERROR_CATALOG = {
       [
         action(
           'retry_description',
-          'POST /files/:assetId/describe runs the description again. Check FILEVORA_GEMINI_API_KEY and the provider quota first.',
-        ),
-      ],
-    ),
-  },
-  DESCRIPTION_REQUIRES_DATABASE: {
-    httpStatus: 422,
-    category: 'config',
-    retryable: false,
-    message:
-      'Descriptions are stored in the host database. Set FILEVORA_DATABASE_URL.',
-    resolution: resolution(
-      'docs/errors/DESCRIPTION_REQUIRES_DATABASE.md',
-      'Queries over tags stay on the host database. Object storage never holds the description text.',
-      [
-        action(
-          'enable_stored_mode',
-          'Set FILEVORA_DATABASE_URL to postgres://, mysql://, or sqlite://./filevora.sqlite and run npx filevora migrate.',
-          'npx filevora migrate',
+          'POST /files/:fileId/describe runs the description again. Check FILEVORA_GEMINI_API_KEY and the provider quota first.',
         ),
       ],
     ),

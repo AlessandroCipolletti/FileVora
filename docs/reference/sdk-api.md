@@ -23,8 +23,8 @@ Creates a `Files` service instance. Configuration is validated immediately again
 
 ### Key methods on `Files`
 
-- **Uploads**: `createUploadSession(input, ctx)`, `getUploadSession(id, ctx)`, `writePart(id, partNumber, bytes, ctx)`, `completeUpload(id, input, ctx)`, `abortUpload(id, ctx)`, `createDirectUpload(input, ctx)`, `completeDirectUpload(id, input, ctx)`, `createFromUrl(input, ctx)`, `createTextAsset(input, ctx)`.
+- **Uploads**: `createUpload(input, ctx)`, `getUpload(id, ctx)`, `writePart(id, partNumber, bytes, ctx)`, `completeUpload(id, input, ctx)`, `abortUpload(id, ctx)`, `createDirectUpload(input, ctx)`, `completeDirectUpload(id, input, ctx)`, `createFromUrl(input, ctx)`, `createTextFile(input, ctx)`.
 - **Assets & search**: `get(id, ctx, opts?)`, `getMany(ids, ctx)`, `list(query, ctx)`, `listAssetIds(query, ctx)`, `delete(id, ctx)`, `patchAttrs(id, attrs, ctx, mode?)`, `addTags(id, tags, ctx)`, `removeTags(id, tags, ctx)`, `replaceTags(id, tags, ctx)`, `setFavorite(id, favorite, ctx)`, `setLibraryHidden(id, hidden, ctx)`, `semanticSearch(input, ctx)`.
-- **Delivery**: `getDeliveryUrls(id, opts, ctx)`, `signProxyUrl(id, opts, ctx)`, `mintDownloadTicket(id, opts, ctx)`, `openOriginal(token, range?, ip?)`, `openPublic(assetId, version, range?)`, `setVisibility(id, visibility, ctx)`, `revokeUrls(id, ctx)`.
-- **Processing**: `process(id, opts, ctx)`, `transform(id, request, ctx)`, `processingSnapshot(id, ctx, opts?)`, `watchProgress(id, ctx, opts?)`, `describeAsset(id, ctx)`, `mergePdfs(ids, ctx, describe?)`, `splitPdf(id, ranges, ctx, describe?)`.
+- **Delivery**: `getDeliveryUrls(id, opts, ctx)`, `signProxyUrl(id, opts, ctx)`, `mintDownloadTicket(id, opts, ctx)`, `openOriginal(token, range?, ip?)`, `openPublic(fileId, version, range?)`, `setVisibility(id, visibility, ctx)`, `revokeUrls(id, ctx)`.
+- **Processing**: `process(id, opts, ctx)`, `transform(id, request, ctx)`, `processingSnapshot(id, ctx, opts?)`, `watchProgress(id, ctx, opts?)`, `describeFile(id, ctx)`, `mergePdfs(ids, ctx, describe?)`, `splitPdf(id, ranges, ctx, describe?)`.
 - **Operations**: `migrate()`, `doctor()`, `retentionSweep(opts, ctx)`, `close()`.

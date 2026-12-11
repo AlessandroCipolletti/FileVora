@@ -25,7 +25,7 @@ async function filesFor(dir: string, spawn: 'on-demand' | 'never') {
 }
 
 async function uploaded(files: Files) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename: 'dot.png', mimeType: 'image/png', bytes: PNG.byteLength },
     { principal },
   );

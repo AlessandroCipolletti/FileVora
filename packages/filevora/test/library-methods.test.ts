@@ -43,7 +43,7 @@ test('getMany returns assets in order and skips missing ids', async () => {
       assets.map((asset) => asset.id),
       [second.id, first.id],
     );
-    assert.equal(assets[0]?.asset?.assetId, second.id);
+    assert.equal(assets[0]?.asset?.fileId, second.id);
     const missing = await harness.files.getMany(
       Array.from({ length: 21 }, (_, index) => `file_${index}`),
       ctx,
@@ -59,13 +59,13 @@ test('getMany returns assets in order and skips missing ids', async () => {
       new Request('http://files.test/files/batch', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ assetIds: [second.id, 'file_missing'] }),
+        body: JSON.stringify({ fileIds: [second.id, 'file_missing'] }),
       }),
     );
     assert.equal(response.status, 200);
-    const body = (await response.json()) as { assets: Array<{ id: string }> };
+    const body = (await response.json()) as { files: Array<{ id: string }> };
     assert.deepEqual(
-      body.assets.map((asset) => asset.id),
+      body.files.map((file) => file.id),
       [second.id],
     );
   } finally {
@@ -105,33 +105,33 @@ test('watchProgress yields the terminal event with version URLs', async () => {
           assert.fail(`unexpected event ${event.state}`);
         }
       },
-      (error) => codeOf(error) === 'ASSET_NOT_FOUND',
+      (error) => codeOf(error) === 'FILE_NOT_FOUND',
     );
   } finally {
     await harness.close();
   }
 });
 
-test('createUploadSession applies ctx.policy and rejects missing fields', async () => {
+test('createUpload applies ctx.policy and rejects missing fields', async () => {
   const harness = await createTestFiles();
   const principal = harness.principal;
   try {
     await assert.rejects(
-      harness.files.createUploadSession(
+      harness.files.createUpload(
         { filename: 'a.png', mimeType: 'image/png', bytes: 200 },
         { principal, policy: { maxFileBytes: 100 } },
       ),
       (error) => codeOf(error) === 'FILE_TOO_LARGE',
     );
     await assert.rejects(
-      harness.files.createUploadSession(
+      harness.files.createUpload(
         { filename: 'a.png', mimeType: 'image/png', bytes: 10 },
         { principal, policy: { allowedMimeTypes: ['application/pdf'] } },
       ),
       (error) => codeOf(error) === 'UNSUPPORTED_MIME',
     );
     await assert.rejects(
-      harness.files.createUploadSession(
+      harness.files.createUpload(
         { filename: '', mimeType: 'image/png', bytes: 10 },
         { principal },
       ),
@@ -141,7 +141,7 @@ test('createUploadSession applies ctx.policy and rejects missing fields', async 
         error.message === 'filename, mimeType, and bytes are required.',
     );
     const png = samplePng();
-    const session = await harness.files.createUploadSession(
+    const session = await harness.files.createUpload(
       { filename: 'a.png', mimeType: 'image/png', bytes: png.byteLength },
       { principal, policy: { ownerId: 'owner-from-policy' } },
     );
@@ -267,11 +267,11 @@ test('explainError and redactConfig are exported from filevora/server', async ()
   try {
     const redacted = JSON.stringify(redactConfig(harness.files.config));
     assert.equal(redacted.includes('super-secret-value'), false);
-    const error = fail('ASSET_NOT_FOUND');
+    const error = fail('FILE_NOT_FOUND');
     const explained = await explainError(error, {
       explain: async () => ({ suggestion: 'Check the id.' }),
     });
-    assert.equal(explained.code, 'ASSET_NOT_FOUND');
+    assert.equal(explained.code, 'FILE_NOT_FOUND');
     assert.equal(explained.suggestion, 'Check the id.');
   } finally {
     await harness.close();

@@ -1,18 +1,18 @@
 # Transform an asset
 
-`POST /files/:assetId/transform` queues one transform and returns immediately.
+`POST /files/:fileId/transform` queues one transform and returns immediately.
 
 ```json
 {
   "launched": true,
   "jobId": "job_…",
-  "assetId": "file_…",
-  "sourceAssetId": "file_…",
+  "fileId": "file_…",
+  "sourceFileId": "file_…",
   "replace": true
 }
 ```
 
-`replace` defaults to `true`: the same `assetId` is kept, the original file is replaced, and the database row is updated. `false` creates a new `assetId` and leaves the source asset in place.
+`replace` defaults to `true`: the same `fileId` is kept, the original file is replaced, and the database row is updated. `false` creates a new `fileId` and leaves the source asset in place.
 
 The config is one object. `operations` is a list of discriminated steps. Unknown keys are rejected.
 
@@ -52,7 +52,7 @@ Valid operations depend on the sniffed original, not the filename:
 
 `video.poster`, `video.thumbnails`, and `video.sprite` publish versions on the same asset. They can be sent alone, or as the `poster`, `thumbnails`, and `sprites` presets. Mixing one of them with `video.resize`, `video.crop`, or `video.trim` is `TRANSFORM_REJECTED`. `video.poster` takes `atMs` or `atPercent`. `video.thumbnails` takes `count`, `intervalMs`, `atMs`, or `atPercent`. `video.sprite` takes `columns`, `rows`, and optional `cellWidth` and `intervalMs`, and also writes `{version}-vtt` (`text/vtt`) and `{version}-json`.
 
-The source asset is read from the metadata database. A missing row is `ASSET_NOT_FOUND`.
+The source asset is read from the metadata database. A missing row is `FILE_NOT_FOUND`.
 
 A bad config is `TRANSFORM_REJECTED` before a job starts. `context.field` is the key, `context.reason` says why, `context.detectedType` is the sniffed type, and `context.validOperations` lists what that type accepts.
 
@@ -73,6 +73,6 @@ const job = await client.transform('file_…', {
 });
 ```
 
-Progress for upload, URL download, and this transform is `GET /files/:assetId/progress`. The JSON and SSE body use the same fields: `fileId`, `assetId`, `jobId`, `phase` (`upload`, `download`, or `processing`), `state`, `percentage`, `etaMs`, `quiet`, `terminal`, optional `errorCode`, and `description` when the asset asked for a description (`{ status, terminal, errorCode? }`, see `docs/agents/descriptions.md`). The terminal success event adds `versions`, including `_original.url`. For an asset with a pending description the SSE stream stays open until `description.terminal`.
+Progress for upload, URL download, and this transform is `GET /files/:fileId/progress`. The JSON and SSE body use the same fields: `fileId`, `fileId`, `jobId`, `phase` (`upload`, `download`, or `processing`), `state`, `percentage`, `etaMs`, `quiet`, `terminal`, optional `errorCode`, and `description` when the asset asked for a description (`{ status, terminal, errorCode? }`, see `docs/agents/descriptions.md`). The terminal success event adds `versions`, including `_original.url`. For an asset with a pending description the SSE stream stays open until `description.terminal`.
 
 Image resize and crop use Sharp. Video uses FFmpeg. PDF page removal uses pdf-lib. The job runs on the BullMQ queue.

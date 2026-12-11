@@ -22,9 +22,9 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Avatar or thumbnail | Presets `avatar`, `thumbnail` | Pass `preset: 'avatar'` or `preset: 'thumbnail'` on upload |
 | Media library (HD/STD/SD ladder) | Preset `media-library` | Set `FILEVORA_DEFAULT_PRESET=media-library` or `defaults.preset` |
 | Video poster, thumbnails, sprites | `video.poster`, `video.thumbnails`, `video.sprite` (presets `poster`, `thumbnails`, `sprites`) | Pass preset or transform operation; requires FFmpeg |
-| PDF pages, merge, split | `pdf.pages` (`pdf-pages`, `pdf-cover`), `POST /pdf/merge`, `POST /files/:fileId/split` | Page images require Poppler `pdftoppm`; missing binary fails with `PROCESSOR_UNAVAILABLE` |
-| URL import | `POST /assets/from-url` / `createFromUrl` | Progressive `http(s)` file URLs only; SSRF-checked |
-| Direct S3 upload | `POST /uploads/direct`, `POST /uploads/direct/:sessionId/complete`, `uploadDirect` | Requires S3 bucket CORS exposing `ETag` |
+| PDF pages, merge, split | `pdf.pages` (`pdf-pages`, `pdf-cover`), `POST /files/merge-pdf`, `POST /files/:fileId/split` | Page images require Poppler `pdftoppm`; missing binary fails with `PROCESSOR_UNAVAILABLE` |
+| URL import | `POST /files/from-url` / `createFromUrl` | Progressive `http(s)` file URLs only; SSRF-checked |
+| Direct S3 upload | `POST /uploads/direct`, `POST /uploads/direct/:uploadId/complete`, `uploadDirect` | Requires S3 bucket CORS exposing `ETag` |
 | AI descriptions | Gemini descriptions (`POST /files/:fileId/describe`) | Set `FILEVORA_GEMINI_API_KEY` plus `FILEVORA_DESCRIBE_ASSETS=true` or per-asset `describe: true` |
 | Semantic search | `POST /files/semantic-search` | Requires `FILEVORA_GEMINI_API_KEY`; vectors are written when a description finishes |
 | Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |

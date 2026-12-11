@@ -4,7 +4,7 @@ Filevora does not store users, memberships, or roles. The host application authe
 
 ## Principal contract
 
-- `tenantId`: the host workspace, organization, or team id. All asset isolation, object keys (`{tenantHash}/{assetId}_{version}.{ext}`), and queries are scoped to `tenantId`.
+- `tenantId`: the host workspace, organization, or team id. All asset isolation, object keys (`{tenantHash}/{fileId}_{version}.{ext}`), and queries are scoped to `tenantId`.
 - `id`: the signed-in user id (`ownerId` on new assets, and the principal for per-user favorites).
 
 ## Rules

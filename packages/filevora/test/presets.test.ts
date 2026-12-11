@@ -18,7 +18,7 @@ test('named presets reject unknown names and the wrong media type', async () => 
   const files = await createTestFiles();
   await assert.rejects(
     () =>
-      files.files.createUploadSession(
+      files.files.createUpload(
         {
           filename: 'a.png',
           mimeType: 'image/png',
@@ -38,7 +38,7 @@ test('named presets reject unknown names and the wrong media type', async () => 
     },
   );
   const png = samplePng();
-  const session = await files.files.createUploadSession(
+  const session = await files.files.createUpload(
     {
       filename: 'a.png',
       mimeType: 'image/png',
@@ -119,7 +119,7 @@ test('avatar and a custom preset publish versions in stored mode', async () => {
     { principal: files.principal },
   );
   assert.equal(transformed.replace, true);
-  assert.equal(transformed.assetId, badge.id);
+  assert.equal(transformed.fileId, badge.id);
   await files.close();
 });
 
@@ -166,7 +166,7 @@ test('a stored database uses the same preset versions', async () => {
   })
     .png()
     .toBuffer();
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     {
       filename: 'sq.png',
       mimeType: 'image/png',
@@ -266,7 +266,7 @@ async function upload(
   preset: string,
   mimeType = 'image/png',
 ) {
-  const session = await files.files.createUploadSession(
+  const session = await files.files.createUpload(
     { filename, mimeType, bytes: body.byteLength, preset },
     { principal: files.principal },
   );

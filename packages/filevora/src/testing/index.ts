@@ -146,7 +146,7 @@ export async function uploadBytes(
   filename: string,
   mimeType: string,
 ): Promise<FileRecord> {
-  const session = await harness.files.createUploadSession(
+  const session = await harness.files.createUpload(
     { filename, mimeType, bytes: body.byteLength },
     { principal: harness.principal },
   );

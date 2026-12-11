@@ -49,11 +49,11 @@ export type JobState =
   | 'cancelled';
 
 export type FileOperation =
-  | 'session.create'
-  | 'session.read'
-  | 'session.write'
-  | 'session.complete'
-  | 'session.abort'
+  | 'upload.create'
+  | 'upload.read'
+  | 'upload.write'
+  | 'upload.complete'
+  | 'upload.abort'
   | 'file.read'
   | 'file.list'
   | 'file.delete'
@@ -116,7 +116,7 @@ export interface AssetVersionInfo {
  * `createdAt` is the time the asset row was stored.
  */
 export interface AssetInfo {
-  assetId: string;
+  fileId: string;
   kind?: AssetKind;
   processingStatus: AssetProcessingStatus;
   versions: Record<string, AssetVersionInfo>;
@@ -174,10 +174,8 @@ export interface UploadPartRecord {
 
 export type UploadTransport = 'chunked-http' | 's3-multipart';
 
-export interface UploadSession {
+export interface Upload {
   id: string;
-  /** Stable asset id. The host stores this. Same value as `fileId`. */
-  assetId: string;
   fileId: string;
   tenantId: string;
   ownerId: string;
@@ -229,8 +227,8 @@ export interface DeliveryTarget {
 
 export interface DeliveryResult {
   id: string;
-  /** Stable asset id. Same value as `id`. */
-  assetId: string;
+  /** Stable file id. Same value as `id`. */
+  fileId: string;
   status: ProcessingState;
   original?: DeliveryTarget;
   variants: Record<string, DeliveryTarget>;

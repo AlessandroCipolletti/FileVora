@@ -181,7 +181,7 @@ async function upload(
     preset?: string;
   },
 ) {
-  const session = await env.files.createUploadSession(
+  const session = await env.files.createUpload(
     {
       filename: input.filename,
       mimeType: input.mimeType,
@@ -350,16 +350,16 @@ for (const mode of ['sync', 'inline'] as const) {
         describe: false,
       });
       const merged = await env.files.mergePdfs([a.id, b.id], ctx, true);
-      assert.equal((await settled(env, merged.assetId)).status, 'done');
+      assert.equal((await settled(env, merged.fileId)).status, 'done');
       assert.equal(env.control.attempts, 1);
       const split = await env.files.splitPdf(
-        merged.assetId,
+        merged.fileId,
         [[1, 1]],
         ctx,
         true,
       );
-      assert.equal(split.assetIds.length, 1);
-      const piece = split.assetIds[0] as string;
+      assert.equal(split.fileIds.length, 1);
+      const piece = split.fileIds[0] as string;
       assert.equal((await settled(env, piece)).status, 'done');
       assert.equal(env.control.attempts, 2);
     });
@@ -465,8 +465,8 @@ for (const mode of ['sync', 'inline'] as const) {
         });
         env.control.delayMs = 250;
         await Promise.all([
-          env.files.describeAsset(saved.id, ctx),
-          env.files.describeAsset(saved.id, ctx),
+          env.files.describeFile(saved.id, ctx),
+          env.files.describeFile(saved.id, ctx),
         ]);
         assert.equal((await settled(env, saved.id)).status, 'done');
         await sleep(400);
@@ -486,7 +486,7 @@ for (const mode of ['sync', 'inline'] as const) {
         });
         await settled(env, saved.id);
         assert.equal(env.control.attempts, 1);
-        await env.files.describeAsset(saved.id, ctx);
+        await env.files.describeFile(saved.id, ctx);
         await waitFor(
           'second run',
           async () =>
@@ -757,7 +757,7 @@ test('webhooks announce description.completed and keep the existing events', asy
       const done = hook.events.find(
         (event) => event.event === 'description.completed',
       );
-      assert.equal(done?.body.assetId, saved.id);
+      assert.equal(done?.body.fileId, saved.id);
       assert.deepEqual(done?.body.description, {
         status: 'done',
         terminal: true,
@@ -801,7 +801,7 @@ test('webhooks announce description.failed with a safe error code', async () => 
       const failed = hook.events.find(
         (event) => event.event === 'description.failed',
       );
-      assert.equal(failed?.body.assetId, saved.id);
+      assert.equal(failed?.body.fileId, saved.id);
       assert.deepEqual(failed?.body.description, {
         status: 'failed',
         terminal: true,

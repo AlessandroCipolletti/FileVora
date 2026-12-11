@@ -28,7 +28,7 @@ export async function uploadFormFile(
   }
   const filename = entry instanceof File ? entry.name : 'upload.bin';
   const bytes = new Uint8Array(await entry.arrayBuffer());
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     {
       filename,
       mimeType: entry.type || 'application/octet-stream',

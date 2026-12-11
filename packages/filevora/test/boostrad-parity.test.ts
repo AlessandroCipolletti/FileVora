@@ -22,7 +22,7 @@ async function upload(
   mimeType: string,
   extra: { metadata?: Record<string, string>; preset?: string } = {},
 ): Promise<FileRecord> {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     {
       filename,
       mimeType,
@@ -164,7 +164,7 @@ test('text assets have no encode job and are listed as text', async () => {
   const stack = await openStored(dir);
   const files = stack.files;
   try {
-    const note = await files.createTextAsset(
+    const note = await files.createTextFile(
       { text: 'hello library', name: 'note.txt', attrs: { source: 'note' } },
       { principal },
     );

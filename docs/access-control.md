@@ -7,7 +7,7 @@ Filevora does not have users, teams, or roles. Your application authenticates th
 Each asset is `private` or `public`. The default is `private` (`FILEVORA_DEFAULT_VISIBILITY`). Set it on upload or URL import, and change it later:
 
 ```json
-PUT /files/:assetId/visibility
+PUT /files/:fileId/visibility
 { "visibility": "public" }
 ```
 
@@ -21,7 +21,7 @@ PUT /files/:assetId/visibility
 
 ```ts
 const signed = await files.signUrl(
-  assetId,
+  fileId,
   { version: 'thumbnail', expiresIn: 900, download: 'thumb.webp', ip: '203.0.113.4' },
   ctx,
 );
@@ -49,14 +49,19 @@ The token is `base64url(payload).hmac`. The payload contains the asset id, versi
 
 Issuing a signed URL sets `last_accessed_at`, which retention uses as access time.
 
-`POST /files/:assetId/revoke-urls` replaces `url_salt` on `filevora_assets`. Older URLs then return `DELIVERY_REVOKED`.
+`POST /files/:fileId/revoke-urls` replaces `url_salt` on `filevora_assets`. Older URLs then return `DELIVERY_REVOKED`.
 
 ## What a client receives
 
 Private assets: progress events, webhooks, and the versions route return signed `/content` URLs. The original is an S3 presigned URL instead of a raw object URL. A URL with no signature cannot read the object. Cold `GET /content` and `GET /public` read the object through S3, including `Range`.
 
-Public assets: those same responses use `/public/:assetId/:version`. That route does not require a principal and does not expire. It still refuses private assets.
+Public assets: those same responses use `/public/:fileId/:version`. That route does not require a principal and does not expire. It still refuses private assets.
 
 Tests can mint a URL with `signTestDeliveryUrl` from `filevora/testing`. The test signing secret is `filevora-test-signing-secret`.
 
 `filevora doctor` warns with `DOCTOR_SIGNING_SECRET` when the default visibility is private and no signing secret is set. `filevora init` writes `FILEVORA_DEFAULT_VISIBILITY=private` and a placeholder `FILEVORA_SIGNING_SECRET`.
+
+## Retention cleanup route
+
+`POST /retention/cleanup` is disabled by default in `createFilesHandler` and returns `403 FORBIDDEN`. To expose it over HTTP, pass `allowRetentionCleanup: true` to `createFilesHandler` and restrict `operation === 'retention.run'` in your `authorize` callback to admin or cron principals.
+

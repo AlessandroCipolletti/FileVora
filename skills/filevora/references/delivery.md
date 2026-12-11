@@ -14,7 +14,7 @@ Assets default to `visibility: "private"` (`FILEVORA_DEFAULT_VISIBILITY`). A mis
 ## Public assets
 
 - Requires `FILEVORA_ALLOW_PUBLIC_FILES=true` (`defaults.allowPublicFiles: true`).
-- Served at `/public/:assetId/:version` with no principal and no expiry. Private assets on `/public` return HTTP 403 (`DELIVERY_PRIVATE`).
+- Served at `/public/:fileId/:version` with no principal and no expiry. Private assets on `/public` return HTTP 403 (`DELIVERY_PRIVATE`).
 
 ## Delivery URL cache
 

@@ -25,7 +25,7 @@ A multipart upload returns `uploadId`, `partSize`, and `parts`. `PUT` each part 
 
 ## Complete
 
-`POST /uploads/direct/:sessionId/complete`
+`POST /uploads/direct/:uploadId/complete`
 
 ```json
 { "parts": [{ "partNumber": 1, "etag": "\"abc\"" }] }

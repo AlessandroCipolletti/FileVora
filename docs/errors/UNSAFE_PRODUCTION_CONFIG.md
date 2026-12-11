@@ -1,7 +1,12 @@
 # UNSAFE_PRODUCTION_CONFIG
 
-Production SQLite metadata must set `FILEVORA_SINGLE_HOST_ACK=true`. Object bytes are stored in S3, not on a local disk.
+Production SQLite metadata requires an explicit single-host acknowledgement.
 
-## Fix
+Category: `config`. HTTP 500. Retryable: false.
 
-- ack_storage: Set `FILEVORA_SINGLE_HOST_ACK=true` only when a single host may use that SQLite file. Prefer Postgres for more than one machine.
+Production SQLite metadata must set FILEVORA_SINGLE_HOST_ACK=true. Object storage is S3.
+
+- ack_storage: Set FILEVORA_SINGLE_HOST_ACK=true only when one host uses that SQLite file. Object bytes stay in S3.
+
+Verify: `npx filevora config validate --json`
+

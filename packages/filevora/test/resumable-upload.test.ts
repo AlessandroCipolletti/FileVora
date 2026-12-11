@@ -148,7 +148,7 @@ test('expired and unknown sessions fail without storing the bytes', async () => 
     const fetchWithExpiry: typeof fetch = async (input, init) => {
       const response = await fetchImpl(input, init);
       if (
-        String(input).endsWith('/sessions') &&
+        String(input).endsWith('/uploads') &&
         (init?.method ?? 'GET') === 'POST'
       ) {
         const db = new DatabaseSync(sqlite);
@@ -170,7 +170,7 @@ test('expired and unknown sessions fail without storing the bytes', async () => 
       client.upload(image(64 * 1024, 'late.png')).complete(),
       (error: unknown) => {
         assert.ok(error instanceof FileSdkError);
-        assert.equal(error.code, 'UPLOAD_SESSION_EXPIRED');
+        assert.equal(error.code, 'UPLOAD_EXPIRED');
         return true;
       },
     );
@@ -185,8 +185,8 @@ test('expired and unknown sessions fail without storing the bytes', async () => 
       partCount: 1,
       uploadedParts: [],
       partUrlTemplate:
-        'http://app.local/sessions/upl_missing/parts/{partNumber}',
-      completeUrl: 'http://app.local/sessions/upl_missing/complete',
+        'http://app.local/uploads/upl_missing/parts/{partNumber}',
+      completeUrl: 'http://app.local/uploads/upl_missing/complete',
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     });
     const missing = new File([PNG.subarray(0, 4)], 'missing.png', {
@@ -205,7 +205,7 @@ test('expired and unknown sessions fail without storing the bytes', async () => 
         .complete(),
       (error: unknown) =>
         error instanceof FileSdkError &&
-        (error.code === 'NOT_FOUND' || error.code === 'UPLOAD_SESSION_EXPIRED'),
+        (error.code === 'NOT_FOUND' || error.code === 'UPLOAD_EXPIRED'),
     );
     await harnessed.close();
   } finally {

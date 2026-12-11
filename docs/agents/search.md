@@ -16,4 +16,4 @@ Body: `query` (required, 1 to 2000 characters, any language), the `GET /files` s
 
 SDK: `client.semanticSearch('animali che giocano')` or `client.semanticSearch({ query, type: 'image', minScore: 0.6 })`.
 
-MCP: `semantic_search_assets` with `tenantId` and `query`. It runs live and needs `FILEVORA_DATABASE_URL` and `FILEVORA_GEMINI_API_KEY` in the MCP process environment. More in [docs/search.md](../search.md).
+MCP: `semantic_search_files` with `tenantId` and `query`. It runs live and needs `FILEVORA_DATABASE_URL` and `FILEVORA_GEMINI_API_KEY` in the MCP process environment. More in [docs/search.md](../search.md).

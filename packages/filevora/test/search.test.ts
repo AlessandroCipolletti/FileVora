@@ -59,7 +59,7 @@ async function uploadText(
   extra: { describe?: boolean } = {},
 ) {
   const body = new TextEncoder().encode(content);
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     {
       filename,
       mimeType: 'text/csv',
@@ -883,7 +883,7 @@ withFiles(
     const rowBefore = embeddingRows(dir).find((row) => row.asset_id === dog.id);
     assert.ok(rowBefore);
 
-    await files.describeAsset(dog.id, { principal });
+    await files.describeFile(dog.id, { principal });
     const rowAfter = embeddingRows(dir).filter(
       (row) => row.asset_id === dog.id,
     );
@@ -900,7 +900,7 @@ withFiles(
     }
     const hidden = await files.semanticSearch({ query: 'dogs' }, { principal });
     assert.deepEqual(hidden.items, [], 'rows of another dimension are ignored');
-    await files.describeAsset(dog.id, { principal });
+    await files.describeFile(dog.id, { principal });
     const restored = await files.semanticSearch(
       { query: 'dogs' },
       { principal },
@@ -926,7 +926,7 @@ withFiles(
       [dog.id],
       'an asset whose embedding failed is left out of search',
     );
-    await files.describeAsset(cat.id, { principal });
+    await files.describeFile(cat.id, { principal });
     const both = await files.semanticSearch(
       { query: 'animals' },
       { principal },
@@ -955,7 +955,7 @@ withFiles(
   async ({ dir, gemini, files }) => {
     const { samplePng } = await import('../dist/testing/index.js');
     const png = samplePng();
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'hill.png', mimeType: 'image/png', bytes: png.byteLength },
       { principal },
     );
@@ -964,7 +964,7 @@ withFiles(
     assert.equal(image.processingState, 'ready');
     assert.equal(embeddingRows(dir).length, 1, 'default describe embeds');
     const calls = gemini.describeCalls.length;
-    await files.describeAsset(image.id, { principal });
+    await files.describeFile(image.id, { principal });
     assert.ok(gemini.describeCalls.length > calls, 'the describe job re-ran');
     assert.equal(embeddingRows(dir).length, 1);
   },
@@ -988,7 +988,7 @@ test('a model change leaves old rows unreachable until describe runs again', asy
       );
       assert.deepEqual(none.items, []);
       assert.equal(none.meta.dimensions, 256);
-      await second.files.describeAsset(dog.id, { principal });
+      await second.files.describeFile(dog.id, { principal });
       const rows = embeddingRows(dir);
       assert.equal(rows.length, 1);
       assert.equal(rows[0]?.dimensions, 256);
@@ -1144,21 +1144,21 @@ withFiles(
   },
 );
 
-test('the MCP semantic_search_assets tool is listed and runs live', async () => {
+test('the MCP semantic_search_files tool is listed and runs live', async () => {
   const listed = await handleMcpMessage({
     jsonrpc: '2.0',
     id: 1,
     method: 'tools/list',
   });
   const tools = (listed?.result as { tools: Array<{ name: string }> }).tools;
-  assert.ok(tools.some((tool) => tool.name === 'semantic_search_assets'));
+  assert.ok(tools.some((tool) => tool.name === 'semantic_search_files'));
 
   const call = async (args: Record<string, unknown>) => {
     const reply = await handleMcpMessage({
       jsonrpc: '2.0',
       id: 2,
       method: 'tools/call',
-      params: { name: 'semantic_search_assets', arguments: args },
+      params: { name: 'semantic_search_files', arguments: args },
     });
     return reply?.result as {
       content: Array<{ text: string }>;
@@ -1333,7 +1333,7 @@ async function uploadBinary(
   mimeType: string,
   body: Uint8Array,
 ) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename, mimeType, bytes: body.byteLength, describe: true },
     { principal },
   );

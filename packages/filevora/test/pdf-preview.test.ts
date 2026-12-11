@@ -58,7 +58,7 @@ test('normalize stores a PNG of PDF page 1 when pdftoppm is installed', async (t
   const files = stack.files;
   try {
     const body = pagePdf();
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       {
         filename: 'hello.pdf',
         mimeType: 'application/pdf',

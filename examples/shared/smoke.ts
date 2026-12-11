@@ -43,7 +43,7 @@ export async function smokeUpload(
   await expect(fetch(`${base}/files`), 401, 'unauthenticated list');
   const json = { ...headers, 'content-type': 'application/json' };
   const created = await expect(
-    fetch(`${base}/sessions`, {
+    fetch(`${base}/uploads`, {
       method: 'POST',
       headers: json,
       body: JSON.stringify({
@@ -57,7 +57,7 @@ export async function smokeUpload(
   );
   const session = (await created.json()) as { id: string; fileId: string };
   await expect(
-    fetch(`${base}/sessions/${session.id}/parts/1`, {
+    fetch(`${base}/uploads/${session.id}/parts/1`, {
       method: 'PUT',
       headers,
       body: SAMPLE_PNG,
@@ -66,7 +66,7 @@ export async function smokeUpload(
     'write part',
   );
   await expect(
-    fetch(`${base}/sessions/${session.id}/complete`, {
+    fetch(`${base}/uploads/${session.id}/complete`, {
       method: 'POST',
       headers: json,
       body: '{}',

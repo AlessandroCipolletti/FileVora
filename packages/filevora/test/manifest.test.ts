@@ -157,15 +157,15 @@ test('the MCP server lists its tools', async () => {
     'validate_config',
     'doctor',
     'list_files',
-    'semantic_search_assets',
-    'describe_asset',
+    'semantic_search_files',
+    'describe_file',
   ]);
   const describe = await handleMcpMessage({
     jsonrpc: '2.0',
     id: 4,
     method: 'tools/call',
     params: {
-      name: 'describe_asset',
+      name: 'describe_file',
       arguments: { env: { FILEVORA_ENV: 'test' } },
     },
   });

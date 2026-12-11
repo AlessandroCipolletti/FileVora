@@ -106,7 +106,7 @@ import type {
   StorageDriver,
   UploadPartRecord,
   UploadPolicy,
-  UploadSession,
+  Upload,
   Visibility,
 } from '../types/index.js';
 import type { AssetTransformInput } from '../transform/schema.js';
@@ -139,20 +139,20 @@ export interface TransformRequest {
 export interface TransformLaunch {
   launched: true;
   jobId: string;
-  assetId: string;
-  sourceAssetId: string;
+  fileId: string;
+  sourceFileId: string;
   replace: boolean;
 }
 
 export interface DirectUploadGrant {
   mode: 'single' | 'multipart';
-  sessionId: string;
+  uploadId: string;
   fileId: string;
   key: string;
   expiresAt: string;
   url?: string;
   headers?: Record<string, string>;
-  uploadId?: string;
+  multipartUploadId?: string;
   partSize?: number;
   parts?: Array<{ partNumber: number; url: string; expiresAt: string }>;
 }
@@ -346,7 +346,7 @@ export class FileService {
       [assetId, ctx.principal.tenantId],
     );
     if (!row?.original_object_key) {
-      throw fail('ASSET_NOT_FOUND', {
+      throw fail('FILE_NOT_FOUND', {
         message: 'The asset was not found in the metadata database.',
         context: { assetId },
       });
@@ -635,7 +635,7 @@ export class FileService {
       }
       return {
         mode,
-        sessionId,
+        uploadId: sessionId,
         fileId,
         key,
         expiresAt: signed.expiresAt,
@@ -678,10 +678,10 @@ export class FileService {
     }
     return {
       mode,
-      sessionId,
+      uploadId: sessionId,
       fileId,
       key,
-      uploadId: upload.uploadId,
+      multipartUploadId: upload.uploadId,
       partSize,
       parts,
       expiresAt,
@@ -804,12 +804,12 @@ export class FileService {
     assetIds: string[],
     ctx: RequestContext,
     describe?: boolean,
-  ): Promise<{ assetId: string; jobId: string; sourceAssetIds: string[] }> {
+  ): Promise<{ fileId: string; jobId: string; sourceFileIds: string[] }> {
     if (assetIds.length < 2 || assetIds.length > 20) {
       throw fail('TRANSFORM_REJECTED', {
-        message: 'Merge needs between 2 and 20 PDF assets.',
+        message: 'Merge needs between 2 and 20 PDF files.',
         context: {
-          field: 'assetIds',
+          field: 'fileIds',
           reason: 'Merge needs between 2 and 20 PDF assets.',
           detectedType: 'application/pdf',
           validOperations: ['pdf.text', 'pdf.pages', 'pdf.removePages'],
@@ -845,7 +845,7 @@ export class FileService {
       payload: { schemaVersion: 1, sourceIds: assetIds },
       maxAttempts: 1,
     });
-    return { assetId, jobId, sourceAssetIds: assetIds };
+    return { fileId: assetId, jobId, sourceFileIds: assetIds };
   }
 
   /** Split one PDF into new assets, one per page range. */
@@ -855,8 +855,8 @@ export class FileService {
     ctx: RequestContext,
     describe?: boolean,
   ): Promise<{
-    sourceAssetId: string;
-    assetIds: string[];
+    sourceFileId: string;
+    fileIds: string[];
     jobId: string;
   }> {
     const source = await this.get(assetId, ctx);
@@ -906,7 +906,7 @@ export class FileService {
       },
       maxAttempts: 1,
     });
-    return { sourceAssetId: assetId, assetIds, jobId };
+    return { sourceFileId: assetId, fileIds: assetIds, jobId };
   }
 
   private async insertQueuedPdf(
@@ -1012,8 +1012,8 @@ export class FileService {
       return {
         launched: true,
         jobId,
-        assetId,
-        sourceAssetId: assetId,
+        fileId: assetId,
+        sourceFileId: assetId,
         replace: false,
       };
     }
@@ -1102,8 +1102,8 @@ export class FileService {
     return {
       launched: true,
       jobId,
-      assetId: targetId,
-      sourceAssetId: assetId,
+      fileId: targetId,
+      sourceFileId: assetId,
       replace,
     };
   }
@@ -1299,7 +1299,7 @@ export class FileService {
     const errorCode =
       record.metadata.filevoraImportError ??
       record.metadata.filevoraSafetyError;
-    const base = { fileId: record.id, assetId: record.id, jobId };
+    const base = { fileId: record.id, jobId };
     const description = descriptionProgress({
       status: record.description?.status,
       processingState: record.processingState,
@@ -1480,10 +1480,10 @@ export class FileService {
     return listPresets(this.config.presets);
   }
 
-  async createUploadSession(
+  async createUpload(
     input: CreateSessionInput,
     ctx: RequestContext,
-  ): Promise<UploadSession> {
+  ): Promise<Upload> {
     assertUploadFields(input);
     const policy = ctx.policy ?? {};
     const maxFileBytes = Math.min(
@@ -1934,10 +1934,7 @@ export class FileService {
     return this.get(session.file_id, ctx);
   }
 
-  async getUploadSession(
-    id: string,
-    ctx: RequestContext,
-  ): Promise<UploadSession> {
+  async getUpload(id: string, ctx: RequestContext): Promise<Upload> {
     return await this.mapSession(await this.requireSession(id, ctx.principal));
   }
 
@@ -2172,7 +2169,7 @@ export class FileService {
       'SELECT * FROM files WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
       [fileId, ctx.principal.tenantId],
     );
-    if (!row || row.upload_state === 'aborted') throw fail('ASSET_NOT_FOUND');
+    if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
     const record = mapFile(row);
     record.variants = await loadVariants(await this.db(), row.id);
     await attachTags(await this.db(), record);
@@ -2205,7 +2202,7 @@ export class FileService {
       try {
         assets.push(await this.get(id, ctx, { detailed }));
       } catch (error) {
-        if (!isFileSdkError(error) || error.code !== 'ASSET_NOT_FOUND')
+        if (!isFileSdkError(error) || error.code !== 'FILE_NOT_FOUND')
           throw error;
       }
     }
@@ -2366,7 +2363,7 @@ export class FileService {
       'SELECT * FROM files WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
       [fileId, ctx.principal.tenantId],
     );
-    if (!row) throw fail('ASSET_NOT_FOUND');
+    if (!row) throw fail('FILE_NOT_FOUND');
     await this.deleteAssetObjects(
       row.tenant_id,
       row.id,
@@ -2480,7 +2477,7 @@ export class FileService {
     }
     const result = {
       id: record.id,
-      assetId: record.id,
+      fileId: record.id,
       status: record.processingState,
       original,
       variants,
@@ -2743,7 +2740,7 @@ export class FileService {
     return this.get(assetId, ctx);
   }
 
-  async createTextAsset(
+  async createTextFile(
     input: {
       text: string;
       name?: string;
@@ -2859,7 +2856,7 @@ export class FileService {
   async revokeUrls(
     assetId: string,
     ctx: RequestContext,
-  ): Promise<{ assetId: string; revoked: true }> {
+  ): Promise<{ fileId: string; revoked: true }> {
     await this.get(assetId, ctx);
     await (
       await this.db()
@@ -2869,7 +2866,7 @@ export class FileService {
       assetId,
     ]);
     await invalidateDeliveryCache(ctx.principal.tenantId, assetId);
-    return { assetId, revoked: true };
+    return { fileId: assetId, revoked: true };
   }
 
   private contentPath(
@@ -3011,7 +3008,7 @@ export class FileService {
 
   private async assertSessionOpen(session: SessionRow): Promise<void> {
     if (session.status === 'aborted' || session.status === 'expired')
-      throw fail('UPLOAD_SESSION_EXPIRED');
+      throw fail('UPLOAD_EXPIRED');
     if (Date.parse(session.expires_at) <= Date.now()) {
       await (
         await this.db()
@@ -3019,7 +3016,7 @@ export class FileService {
         'expired',
         session.id,
       ]);
-      throw fail('UPLOAD_SESSION_EXPIRED');
+      throw fail('UPLOAD_EXPIRED');
     }
   }
 
@@ -3114,10 +3111,7 @@ export class FileService {
   }
 
   /** Queue or refresh a Gemini description. Stored mode and a key are required. */
-  async describeAsset(
-    fileId: string,
-    ctx: RequestContext,
-  ): Promise<FileRecord> {
+  async describeFile(fileId: string, ctx: RequestContext): Promise<FileRecord> {
     await this.get(fileId, ctx);
     describeIntent(true, this.config);
     await this.markDescribe(fileId);
@@ -3304,7 +3298,7 @@ export class FileService {
     this.ensureWorker();
   }
 
-  private async mapSession(row: SessionRow): Promise<UploadSession> {
+  private async mapSession(row: SessionRow): Promise<Upload> {
     const parts = await (
       await this.db()
     ).all<PartRow>(
@@ -3313,11 +3307,10 @@ export class FileService {
     );
     return {
       id: row.id,
-      assetId: row.file_id,
       fileId: row.file_id,
       tenantId: row.tenant_id,
       ownerId: row.owner_id,
-      status: row.status as UploadSession['status'],
+      status: row.status as Upload['status'],
       transport:
         row.transport === 's3-multipart' ? 's3-multipart' : 'chunked-http',
       partSize: row.part_size,

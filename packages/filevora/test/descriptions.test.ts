@@ -118,7 +118,7 @@ async function upload(
   mimeType: string,
   describe?: boolean,
 ) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     {
       filename,
       mimeType,
@@ -135,7 +135,7 @@ test('describe without a Gemini key is rejected in stored mode', async () => {
   const files = await createTestFiles();
   await assert.rejects(
     () =>
-      files.files.createUploadSession(
+      files.files.createUpload(
         {
           filename: 'a.png',
           mimeType: 'image/png',
@@ -170,7 +170,7 @@ test('describe true without a key names FILEVORA_GEMINI_API_KEY', async () => {
   try {
     await assert.rejects(
       () =>
-        files.createUploadSession(
+        files.createUpload(
           {
             filename: 'a.png',
             mimeType: 'image/png',

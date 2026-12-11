@@ -1,6 +1,6 @@
 # Presets
 
-A preset is a name for a transform. Upload, URL import, and `POST /files/:assetId/transform` accept that name instead of raw width and height. Versions show up on `GET /files/:assetId/versions` and on the progress event, with the same signed URLs as any other version.
+A preset is a name for a transform. Upload, URL import, and `POST /files/:fileId/transform` accept that name instead of raw width and height. Versions show up on `GET /files/:fileId/versions` and on the progress event, with the same signed URLs as any other version.
 
 `media-library` is the Boostrad ladder. Set `FILEVORA_DEFAULT_PRESET=media-library` when a host wants those version names. Images: `HD` PNG (max long edge 5000, compression 9), `STD` and `SD` WebP (2500 and 640, quality 90). Video: `HD`/`STD`/`SD` H.264 MP4 at CRF 23 and AAC 128 kbps (max long edge 3840/1920/640, no enlargement, even dimensions). Frame thumbs are WebP at qualities 88, 80, and 65. PNG thumbs and `HD_T`/`STD_T`/`SD_T` VP9 WebM are written when the source has alpha. `AUDIO` is an AAC M4A extracted only when the video has an audio stream. Audio files: `HD` MP3 at 320 kbps and `SD` MP3 at 128 kbps. HEIC/HEIF is converted to PNG before the image ladder. A container with no picture (audio-only WebM) is encoded as audio.
 
@@ -40,7 +40,7 @@ Image versions are WebP. `contain` does not enlarge the source. `cover` crops to
 ## Upload and URL import
 
 ```ts
-await files.createUploadSession(
+await files.createUpload(
   { filename: 'face.png', mimeType: 'image/png', bytes, preset: 'avatar' },
   ctx,
 );

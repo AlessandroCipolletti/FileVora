@@ -22,7 +22,7 @@ test('retention dry-run lists candidates and pins are kept', async () => {
   });
   const files = stack.files;
   try {
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'old.png', mimeType: 'image/png', bytes: PNG.byteLength },
       { principal },
     );

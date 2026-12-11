@@ -7,4 +7,4 @@ No UI components. Copy-paste examples are in [docs/frameworks.md](../frameworks.
 - `filevora/fastify`: `fastifyPlugin(handler)` calls `reply.hijack()`.
 - `filevora/hono`: `honoHandler(handler)`.
 - `filevora/client`: `upload` (progress events), `waitForProcessing`, `uploadDirect`, `fetchSigned`. This entry does not import Node builtins.
-- `filevora/react`: `useUpload`, `useAssetProgress`. Optional peer `react`. The hooks return state only.
+- `filevora/react`: `useUpload`, `useFileProgress`. Optional peer `react`. The hooks return state only.

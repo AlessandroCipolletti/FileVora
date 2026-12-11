@@ -28,7 +28,7 @@ async function openStored(dir: string, apiKey = 'test-key') {
 }
 
 async function upload(files: ReturnType<typeof createFiles>, filename: string) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename, mimeType: 'image/png', bytes: png.byteLength },
     { principal },
   );

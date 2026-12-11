@@ -33,6 +33,6 @@ Verify every item below before serving production traffic with Filevora.
 - Keep `FILEVORA_EXIF_STRIP=gps` (default) or `all` to strip location metadata from image derivatives.
 - Enable `FILEVORA_MALWARE_SCAN=clamav` with a reachable `clamd` (`FILEVORA_CLAMAV_HOST`, `FILEVORA_CLAMAV_PORT`) if accepting untrusted public uploads.
 - Configure `FILEVORA_MAX_FILE_BYTES`, `FILEVORA_TYPE_MAX_BYTES`, and `FILEVORA_TENANT_QUOTA_BYTES` to cap storage and encode cost.
-- Enable retention (`FILEVORA_RETENTION_ENABLED=true`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS`) if temporary or unused assets should expire automatically.
+- Enable retention (`FILEVORA_RETENTION_ENABLED=true`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS`) if temporary or unused assets should expire automatically. Keep `allowRetentionCleanup` disabled (`false`) on public HTTP handlers unless `authorize` restricts `retention.run` to admin or cron principals.
 - If using webhooks, set `FILEVORA_WEBHOOK_SECRET`, keep `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=false` in production, and verify incoming signatures with `verifyWebhookSignature`.
 - If using Gemini descriptions or semantic search (`FILEVORA_GEMINI_API_KEY`), confirm user disclosure and privacy consent for sending derivatives to Google.

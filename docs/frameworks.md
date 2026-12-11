@@ -103,13 +103,13 @@ const response = await client.fetchSigned(record.variants.thumbnail.url);
 
 ```tsx
 import { createUploadClient } from 'filevora/client';
-import { useAssetProgress, useUpload } from 'filevora/react';
+import { useFileProgress, useUpload } from 'filevora/react';
 
 const client = createUploadClient({ endpoint: '/api/files' });
 
 export function UploadButton() {
   const upload = useUpload(client);
-  const progress = useAssetProgress(client, upload.fileId);
+  const progress = useFileProgress(client, upload.fileId);
   return (
     <button
       onClick={() => upload.start(fileInput.files[0], { describe: true })}

@@ -183,7 +183,7 @@ npx filevora init --framework express --dry-run --json
 | Objects | S3. `FILEVORA_S3_BUCKET` plus region, endpoint, and keys. Use MinIO locally |
 | Worker | `npx filevora worker` in a separate process |
 
-`npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Object keys are `{tenantHash}/{assetId}_{version}.{ext}`. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set. Names are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
+`npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Object keys are `{tenantHash}/{fileId}_{version}.{ext}`. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set. Names are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
 
 ## Features
 
@@ -191,9 +191,9 @@ Each line is implemented in this package. Status of what an automated test cover
 
 - **Upload.** Resumable chunked sessions, pause, retry, and resume after refresh. `complete()` means the original is stored. Pass `preset` to choose the versions. [docs/agents/install.md](docs/agents/install.md)
 - **Presets.** Named image, video, and PDF recipes (`thumbnail`, `avatar`, `og-image`, `hero`, `social-square`, `video-480p`, `video-720p`, `video-1080p`, `video-preview`, `poster`, `thumbnails`, `sprites`, `pdf-pages`, `pdf-cover`) plus the default `web-optimized` set. `FILEVORA_THUMBNAIL_WIDTH` is `320` or `480` (default `480`) for the image thumbnail and the legacy video poster. Custom presets use the same operations as transform. [docs/presets.md](docs/presets.md)
-- **URL import.** `POST /assets/from-url` returns an asset id, then the SDK downloads the URL, sniffs the bytes, and queues the same encoding jobs. Private and metadata addresses are rejected. [docs/configuration.md](docs/configuration.md)
+- **URL import.** `POST /files/from-url` returns an asset id, then the SDK downloads the URL, sniffs the bytes, and queues the same encoding jobs. Private and metadata addresses are rejected. [docs/configuration.md](docs/configuration.md)
 - **Transform.** One config object: `image.resize`, `image.crop`, `video.resize`, `video.crop`, `video.trim`, `pdf.removePages`. `replace` defaults to true. [docs/agents/transform.md](docs/agents/transform.md)
-- **Processing.** Image presets write WebP thumbnail, optimized, and HD with Sharp and do not enlarge the source. Video presets write an H.264 MP4, a WebP poster, thumbnail strips, and sprite sheets with a VTT and JSON timeline. Audio presets transcode to MP3, AAC, Opus, or WAV, normalize loudness with EBU R128, and write a waveform plus probe metadata. The default `web-optimized` audio path still writes AAC in an M4A file. PDF text extraction reads literal text, including a per-page JSON description (`pdf-text`). `POST /pdf/merge` and `POST /files/:id/split` build new PDFs. LibreOffice (`soffice`) converts Office files when it is installed (`office-pdf`); `filevora doctor` warns when it is missing. `pdftoppm` from Poppler renders page thumbnails (`pdf.pages`, presets `pdf-pages` and `pdf-cover`) and a PNG of page 1 during normalize. A missing binary leaves text extraction working and fails page images with `PROCESSOR_UNAVAILABLE`. CSV and XLSX return row counts. OCR returns `OCR_NOT_CONFIGURED`.
+- **Processing.** Image presets write WebP thumbnail, optimized, and HD with Sharp and do not enlarge the source. Video presets write an H.264 MP4, a WebP poster, thumbnail strips, and sprite sheets with a VTT and JSON timeline. Audio presets transcode to MP3, AAC, Opus, or WAV, normalize loudness with EBU R128, and write a waveform plus probe metadata. The default `web-optimized` audio path still writes AAC in an M4A file. PDF text extraction reads literal text, including a per-page JSON description (`pdf-text`). `POST /files/merge-pdf` and `POST /files/:id/split` build new PDFs. LibreOffice (`soffice`) converts Office files when it is installed (`office-pdf`); `filevora doctor` warns when it is missing. `pdftoppm` from Poppler renders page thumbnails (`pdf.pages`, presets `pdf-pages` and `pdf-cover`) and a PNG of page 1 during normalize. A missing binary leaves text extraction working and fails page images with `PROCESSOR_UNAVAILABLE`. CSV and XLSX return row counts. OCR returns `OCR_NOT_CONFIGURED`.
 - **Progress.** `GET /files/:fileId/progress` is one event shape for upload, download, and processing: `phase`, `state`, `percentage`, `etaMs`, and a terminal `versions` list. SSE is the default. JSON is the fallback. The browser client sends the host `Authorization` header.
 - **Versions and delivery.** `GET /files/:fileId/versions` returns signed URLs. `_original` is available as soon as the upload is verified, including while encoding is queued or after it fails.
 - **Webhooks.** Optional `FILEVORA_WEBHOOK_URL` or a per-request `webhook`. Events are `upload.completed`, `processing.completed`, `processing.failed`, `transform.completed`, and, for assets that asked for a description, `description.completed` and `description.failed`. The body is the terminal progress event, HMAC-signed. [docs/agents/webhooks.md](docs/agents/webhooks.md)
@@ -204,9 +204,9 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Manifest and MCP.** `filevora manifest --json` and `readManifest()` return the versioned capability document. `filevora mcp` exposes lookup, config validation, and doctor over stdio with no extra dependency. [docs/agents/manifest.md](docs/agents/manifest.md)
 - **Storage.** S3-compatible storage via `FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, and `FILEVORA_S3_SECRET_ACCESS_KEY`. Clients can PUT straight to S3 with a signed single or multipart upload; complete verifies the object and starts processing ([docs/direct-upload.md](docs/direct-upload.md)). `filevora init --profile local-s3` writes a MinIO Compose file and does not start Docker. Postgres tables use `FILEVORA_DATABASE_SCHEMA` (default `filevora`).
 - **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. `describe` overrides `FILEVORA_DESCRIBE_ASSETS` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
-- **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload` and `useAssetProgress` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
+- **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload` and `useFileProgress` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
 - **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
-- **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:assetId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
+- **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:fileId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
 - **Host fields.** String `attrs` on create and `PATCH /files/:id/attrs`. Manual tags, per-user favorites, and hide-from-library need the notes in [docs/agents/host-integration.md](docs/agents/host-integration.md). `POST /files/text` stores text with no encode job. Preset `media-library` publishes `HD`, `STD`, and `SD`.
 
 This package does not bill, issue accounts, or render a UI.
@@ -230,7 +230,7 @@ Failures throw a `FileSdkError` with a stable `code` (see [docs/errors](docs/err
 try {
   await files.get('file_missing', ctx);
 } catch (error) {
-  if (isFileSdkError(error) && error.code === 'ASSET_NOT_FOUND') {
+  if (isFileSdkError(error) && error.code === 'FILE_NOT_FOUND') {
     // 404 in your app
   }
 }
@@ -238,15 +238,15 @@ try {
 
 ### Upload
 
-**`createUploadSession(input, ctx): Promise<UploadSession>`** starts a resumable upload. `input` is `{ filename, mimeType, bytes, checksum?, idempotencyKey?, preset?, metadata?, visibility?, webhook?, describe? }`. Parts are `session.partSize` bytes, and the last part holds the rest. Errors: `INVALID_CONFIG` (missing fields), `FILE_TOO_LARGE`, `UNSUPPORTED_MIME`, `CHECKSUM_MISMATCH` (not a SHA-256 hex digest), `IDEMPOTENCY_CONFLICT`, `QUOTA_EXCEEDED`, `TRANSFORM_REJECTED` (unknown preset), `FORBIDDEN` (public files disabled).
+**`createUpload(input, ctx): Promise<Upload>`** starts a resumable upload. `input` is `{ filename, mimeType, bytes, checksum?, idempotencyKey?, preset?, metadata?, visibility?, webhook?, describe? }`. Parts are `session.partSize` bytes, and the last part holds the rest. Errors: `INVALID_CONFIG` (missing fields), `FILE_TOO_LARGE`, `UNSUPPORTED_MIME`, `CHECKSUM_MISMATCH` (not a SHA-256 hex digest), `IDEMPOTENCY_CONFLICT`, `QUOTA_EXCEEDED`, `TRANSFORM_REJECTED` (unknown preset), `FORBIDDEN` (public files disabled).
 
-**`writePart(sessionId, partNumber, body, ctx): Promise<{ partNumber, etag, bytes }>`** stores one part. `body` is a `Uint8Array`. Errors: `UPLOAD_PART_MISSING` (part number outside the session), `UPLOAD_SIZE_MISMATCH`, `UPLOAD_SESSION_EXPIRED`, `NOT_FOUND`.
+**`writePart(sessionId, partNumber, body, ctx): Promise<{ partNumber, etag, bytes }>`** stores one part. `body` is a `Uint8Array`. Errors: `UPLOAD_PART_MISSING` (part number outside the session), `UPLOAD_SIZE_MISMATCH`, `UPLOAD_EXPIRED`, `NOT_FOUND`.
 
 **`completeUpload(sessionId, { parts?, checksum? }, ctx): Promise<FileRecord>`** assembles and sniffs the original, then queues the preset. Errors: `UPLOAD_PART_MISSING`, `UPLOAD_SIZE_MISMATCH`, `MIME_MISMATCH`, `UNSUPPORTED_MIME`, `CHECKSUM_MISMATCH`, `FILE_TOO_LARGE`.
 
 ```ts
 const bytes = new Uint8Array(await readFile('photo.png'));
-const session = await files.createUploadSession(
+const session = await files.createUpload(
   { filename: 'photo.png', mimeType: 'image/png', bytes: bytes.byteLength, preset: 'avatar' },
   { ...ctx, policy: { maxFileBytes: 5_000_000 } },
 );
@@ -257,10 +257,10 @@ for (let part = 1; part <= session.partCount; part += 1) {
 const file = await files.completeUpload(session.id, {}, ctx);
 ```
 
-**`getUploadSession(sessionId, ctx): Promise<UploadSession>`** reads a session. **`abortUpload(sessionId, ctx): Promise<void>`** aborts it and removes stored parts; a verified session throws `INVALID_CONFIG`. **`partUploadUrls(sessionId, ctx): Promise<Record<string, string>>`** returns presigned part URLs for an S3 multipart session.
+**`getUpload(sessionId, ctx): Promise<Upload>`** reads a session. **`abortUpload(sessionId, ctx): Promise<void>`** aborts it and removes stored parts; a verified session throws `INVALID_CONFIG`. **`partUploadUrls(sessionId, ctx): Promise<Record<string, string>>`** returns presigned part URLs for an S3 multipart session.
 
 ```ts
-const current = await files.getUploadSession(session.id, ctx);
+const current = await files.getUpload(session.id, ctx);
 if (current.status !== 'verified') await files.abortUpload(session.id, ctx);
 ```
 
@@ -280,9 +280,9 @@ const imported = await files.createFromUrl({ url: 'https://example.com/logo.png'
 
 ### Read and list
 
-**`get(fileId, ctx, { detailed? }): Promise<FileRecord>`** reads one asset. `detailed` defaults to `true`. Error: `ASSET_NOT_FOUND`.
+**`get(fileId, ctx, { detailed? }): Promise<FileRecord>`** reads one asset. `detailed` defaults to `true`. Error: `FILE_NOT_FOUND`.
 
-**`getMany(assetIds, ctx): Promise<FileRecord[]>`** reads many assets in request order and skips missing or deleted ids. More than 20 ids return summary `asset` blocks.
+**`getMany(fileIds, ctx): Promise<FileRecord[]>`** reads many assets in request order and skips missing or deleted ids. More than 20 ids return summary `asset` blocks.
 
 ```ts
 const one = await files.get(file.id, ctx);
@@ -291,7 +291,7 @@ const many = await files.getMany([file.id, imported.id], ctx);
 
 **`list(query, ctx): Promise<Page<FileRecord>>`** lists the tenant's assets. `query` (`ListQueryInput`) takes `type`, `createdFrom`/`createdTo`, `updatedFrom`/`updatedTo`, `mime`, `filename`, `sizeMin`/`sizeMax`, `durationMin`/`durationMax`, `widthMin`/`heightMin`, `status`, `visibility`, `preset`, `sort`, `order`, `limit`, and `cursor`. `q`, `descriptionStatus`, and `hasDescription` need a Gemini key. Error: `LIST_QUERY_INVALID`. See [docs/list.md](docs/list.md).
 
-**`listAssetIds({ limit?, cursor? }, ctx): Promise<{ assetIds, nextCursor }>`** returns ids only. Stored mode only.
+**`listAssetIds({ limit?, cursor? }, ctx): Promise<{ fileIds, nextCursor }>`** returns ids only. Stored mode only.
 
 ```ts
 const page = await files.list({ type: 'image', sort: 'created', order: 'desc', limit: 20 }, ctx);
@@ -304,7 +304,7 @@ const next = page.nextCursor ? await files.list({ type: 'image', cursor: page.ne
 const hits = await files.semanticSearch({ query: 'a red bicycle at night', type: 'image', limit: 10 }, ctx);
 ```
 
-**`delete(fileId, ctx): Promise<void>`** soft-deletes the asset, its versions, and its search vector. Error: `ASSET_NOT_FOUND`.
+**`delete(fileId, ctx): Promise<void>`** soft-deletes the asset, its versions, and its search vector. Error: `FILE_NOT_FOUND`.
 
 ```ts
 await files.delete(file.id, ctx);
@@ -312,24 +312,24 @@ await files.delete(file.id, ctx);
 
 ### Processing
 
-**`transform(assetId, request, ctx): Promise<TransformLaunch>`** queues a transform and returns `{ launched, jobId, assetId, sourceAssetId, replace }`. `request` (`TransformRequest`) is `{ operations?, preset?, replace?, webhook? }`. `replace` defaults to `true`; `false` creates a new asset id. Errors: `TRANSFORM_REJECTED` (names the field, the detected type, and the valid operations), `ASSET_NOT_FOUND`. See [docs/agents/transform.md](docs/agents/transform.md).
+**`transform(fileId, request, ctx): Promise<TransformLaunch>`** queues a transform and returns `{ launched, jobId, fileId, sourceFileId, replace }`. `request` (`TransformRequest`) is `{ operations?, preset?, replace?, webhook? }`. `replace` defaults to `true`; `false` creates a new asset id. Errors: `TRANSFORM_REJECTED` (names the field, the detected type, and the valid operations), `FILE_NOT_FOUND`. See [docs/agents/transform.md](docs/agents/transform.md).
 
 ```ts
 await files.transform(file.id, { operations: [{ op: 'image.resize', width: 640 }] }, ctx);
 await files.transform(file.id, { preset: 'og-image', replace: false }, ctx);
 ```
 
-**`mergePdfs(assetIds, ctx, describe?)`** merges 2 to 20 PDFs into a new asset and returns `{ assetId, jobId, sourceAssetIds }`. **`splitPdf(assetId, ranges, ctx, describe?)`** writes one new PDF per page range (1 to 20 ranges) and returns `{ sourceAssetId, assetIds, jobId }`. Error: `TRANSFORM_REJECTED` (not a PDF, or a count out of range).
+**`mergePdfs(fileIds, ctx, describe?)`** merges 2 to 20 PDFs into a new asset and returns `{ fileId, jobId, sourceFileIds }`. **`splitPdf(fileId, ranges, ctx, describe?)`** writes one new PDF per page range (1 to 20 ranges) and returns `{ sourceFileId, fileIds, jobId }`. Error: `TRANSFORM_REJECTED` (not a PDF, or a count out of range).
 
 ```ts
 const merged = await files.mergePdfs([pdfA.id, pdfB.id], ctx);
-const split = await files.splitPdf(merged.assetId, [[1, 2], [3]], ctx);
+const split = await files.splitPdf(merged.fileId, [[1, 2], [3]], ctx);
 ```
 
-**`describeAsset(fileId, ctx): Promise<FileRecord>`** queues or refreshes a Gemini description, which also writes the search vector. Stored mode only. Errors: `DESCRIPTION_REQUIRES_DATABASE`, `DESCRIPTION_NOT_CONFIGURED`. See [docs/descriptions.md](docs/descriptions.md).
+**`describeFile(fileId, ctx): Promise<FileRecord>`** queues or refreshes a Gemini description, which also writes the search vector. Stored mode only. Errors: `DESCRIPTION_REQUIRES_DATABASE`, `DESCRIPTION_NOT_CONFIGURED`. See [docs/descriptions.md](docs/descriptions.md).
 
 ```ts
-const pending = await files.describeAsset(file.id, ctx);
+const pending = await files.describeFile(file.id, ctx);
 ```
 
 **`normalize(fileId, { kind, schema?, invalidRows?, sheet? }, ctx)`** reads a PDF (text, page count, page-1 preview) or a CSV or XLSX table (`kind: 'tabular'`, optional column `schema`), and stores the result as the `normalized` JSON version. Error: `UNSUPPORTED_MIME`.
@@ -348,7 +348,7 @@ const names = files.listPresets().map((preset) => preset.name);
 
 **`processingSnapshot(fileId, ctx, { baseUrl? }): Promise<ProgressEvent>`** returns one progress event (`phase`, `state`, `percentage`, `etaMs`, `terminal`). With `baseUrl`, a terminal success includes `versions` with URLs.
 
-**`watchProgress(fileId, ctx, { baseUrl?, intervalMs?, signal? }): AsyncGenerator<ProgressEvent>`** yields each changed snapshot until the terminal one. This is the stream `GET /files/:fileId/progress` sends as SSE. Image and document jobs yield only the terminal event. Abort `signal` to stop early. Error: `ASSET_NOT_FOUND`.
+**`watchProgress(fileId, ctx, { baseUrl?, intervalMs?, signal? }): AsyncGenerator<ProgressEvent>`** yields each changed snapshot until the terminal one. This is the stream `GET /files/:fileId/progress` sends as SSE. Image and document jobs yield only the terminal event. Abort `signal` to stop early. Error: `FILE_NOT_FOUND`.
 
 ```ts
 for await (const event of files.watchProgress(file.id, ctx, { baseUrl: 'https://app.example/api/files' })) {
@@ -367,21 +367,21 @@ if (job.state === 'queued') await files.cancelJob(job.id, ctx);
 
 **`getDeliveryUrls(fileId, { baseUrl, expiresInSeconds? }, ctx): Promise<DeliveryResult>`** signs URLs for the original and every ready version. Public assets get `/public` URLs. Private S3 originals get presigned URLs. Errors: `NOT_FOUND` (upload not verified), `INVALID_CONFIG` (TTL outside 30 to 86400 seconds).
 
-**`signUrl(assetId, { version?, expiresIn?, download?, ip?, baseUrl? }, ctx): Promise<{ url, expiresAt }>`** signs one `/content` URL. `ip` binds it to a client address. `download` sets the download file name.
+**`signUrl(fileId, { version?, expiresIn?, download?, ip?, baseUrl? }, ctx): Promise<{ url, expiresAt }>`** signs one `/content` URL. `ip` binds it to a client address. `download` sets the download file name.
 
 ```ts
 const delivery = await files.getDeliveryUrls(file.id, { baseUrl: 'https://app.example/api/files' }, ctx);
 const link = await files.signUrl(file.id, { version: 'thumbnail', expiresIn: 300 }, ctx);
 ```
 
-**`setVisibility(assetId, 'public' | 'private', ctx): Promise<FileRecord>`** changes visibility. Errors: `INVALID_CONFIG` (other values), `FORBIDDEN` (public files disabled). **`revokeUrls(assetId, ctx): Promise<{ assetId, revoked: true }>`** rotates the asset salt so every earlier signed URL fails with `DELIVERY_REVOKED`.
+**`setVisibility(fileId, 'public' | 'private', ctx): Promise<FileRecord>`** changes visibility. Errors: `INVALID_CONFIG` (other values), `FORBIDDEN` (public files disabled). **`revokeUrls(fileId, ctx): Promise<{ fileId, revoked: true }>`** rotates the asset salt so every earlier signed URL fails with `DELIVERY_REVOKED`.
 
 ```ts
 await files.setVisibility(file.id, 'public', ctx);
 await files.revokeUrls(file.id, ctx);
 ```
 
-**`openOriginal(token, range?, ip?): Promise<OpenedContent>`** reads the bytes behind a signed `/content` token. No principal is needed. **`openPublic(assetId, version, range?): Promise<OpenedContent>`** reads a public version. `range` is `{ start, end? }`, and a range read returns a `Uint8Array` body; otherwise `body` is a stream. Errors: `DELIVERY_MALFORMED`, `DELIVERY_BAD_SIGNATURE`, `DELIVERY_EXPIRED`, `DELIVERY_REVOKED`, `DELIVERY_IP_DENIED`, `DELIVERY_NOT_FOUND`, `DELIVERY_PRIVATE`.
+**`openOriginal(token, range?, ip?): Promise<OpenedContent>`** reads the bytes behind a signed `/content` token. No principal is needed. **`openPublic(fileId, version, range?): Promise<OpenedContent>`** reads a public version. `range` is `{ start, end? }`, and a range read returns a `Uint8Array` body; otherwise `body` is a stream. Errors: `DELIVERY_MALFORMED`, `DELIVERY_BAD_SIGNATURE`, `DELIVERY_EXPIRED`, `DELIVERY_REVOKED`, `DELIVERY_IP_DENIED`, `DELIVERY_NOT_FOUND`, `DELIVERY_PRIVATE`.
 
 ```ts
 const token = new URL(link.url).pathname.split('/content/')[1]!;
@@ -426,15 +426,15 @@ const ok = verifyWebhookSignature({
 
 Full steps for another application are in [docs/agents/host-integration.md](docs/agents/host-integration.md).
 
-**`patchAttrs(assetId, attrs, ctx, mode?): Promise<FileRecord>`** merges string attributes. Pass `'replace'` to drop previous host keys. Keys starting with `filevora` are rejected. `PATCH /files/:id/attrs` merges. `PUT /files/:id/attrs` replaces.
+**`patchAttrs(fileId, attrs, ctx, mode?): Promise<FileRecord>`** merges string attributes. Pass `'replace'` to drop previous host keys. Keys starting with `filevora` are rejected. `PATCH /files/:id/attrs` merges. `PUT /files/:id/attrs` replaces.
 
 **`replaceTags` / `addTags` / `removeTags`** edit manual tags. A later Gemini description does not delete manual tags.
 
-**`setFavorite(assetId, favorite, ctx)`** is per principal inside the tenant. Stored mode. **`setLibraryHidden(assetId, hidden, ctx)`** hides the asset from the default list.
+**`setFavorite(fileId, favorite, ctx)`** is per principal inside the tenant. Stored mode. **`setLibraryHidden(fileId, hidden, ctx)`** hides the asset from the default list.
 
-**`createTextAsset({ text, name?, attrs?, visibility? }, ctx)`** stores up to 200000 characters, marks the asset ready, and does not queue an encode. `POST /files/text`.
+**`createTextFile({ text, name?, attrs?, visibility? }, ctx)`** stores up to 200000 characters, marks the asset ready, and does not queue an encode. `POST /files/text`.
 
-**`signProxyUrl(assetId, { version?, expiresIn?, baseUrl? }, ctx)`** returns an inline HMAC URL that always streams through Filevora. **`mintDownloadTicket(assetId, { version?, filename?, expiresIn?, baseUrl? }, ctx)`** returns an attachment URL lasting 30–600 seconds (default 120).
+**`signProxyUrl(fileId, { version?, expiresIn?, baseUrl? }, ctx)`** returns an inline HMAC URL that always streams through Filevora. **`mintDownloadTicket(fileId, { version?, filename?, expiresIn?, baseUrl? }, ctx)`** returns an attachment URL lasting 30–600 seconds (default 120).
 
 **`explainError(error, explainer?)`** returns the redacted error report plus an optional `suggestion` from your own explainer. **`redactConfig(files.config)`** returns the resolved config with secrets removed, like `filevora config validate`. `readManifest()` from `filevora/manifest` returns the capability manifest.
 
@@ -444,35 +444,35 @@ console.log(redactConfig(files.config));
 
 ## HTTP API
 
-Routes come from `HTTP_ROUTES`. The host principal is required on every route except `GET /content/:token` and `GET /public/:assetId/:version`. Paths are relative to `basePath` (for example `/api/files`).
+Routes come from `HTTP_ROUTES`. The host principal is required on every route except `GET /content/:token` and `GET /public/:fileId/:version`. Paths are relative to `basePath` (for example `/api/files`).
 
 | Method | Path | Description | Library method |
 | --- | --- | --- | --- |
-| `POST` | `/sessions` | Start a resumable upload. Returns the session and part URLs. | `createUploadSession`, `partUploadUrls` |
-| `GET` | `/sessions/:sessionId` | Read an upload session. | `getUploadSession` |
-| `PUT` | `/sessions/:sessionId/parts/:partNumber` | Write one raw part. | `writePart` |
-| `POST` | `/sessions/:sessionId/complete` | Assemble the original and queue processing. Returns the file record. | `completeUpload` |
-| `POST` | `/sessions/:sessionId/abort` | Abort the session. | `abortUpload` |
+| `POST` | `/uploads` | Start a resumable upload. Returns the session and part URLs. | `createUpload`, `partUploadUrls` |
+| `GET` | `/uploads/:uploadId` | Read an upload session. | `getUpload` |
+| `PUT` | `/uploads/:uploadId/parts/:partNumber` | Write one raw part. | `writePart` |
+| `POST` | `/uploads/:uploadId/complete` | Assemble the original and queue processing. Returns the file record. | `completeUpload` |
+| `POST` | `/uploads/:uploadId/abort` | Abort the session. | `abortUpload` |
 | `GET` | `/assets` | List asset ids. Stored mode only. | `listAssetIds` |
 | `POST` | `/retention/cleanup` | Run retention. Body `{ dryRun?: boolean }`. | `retentionSweep` |
-| `POST` | `/assets/from-url` | Import a progressive http(s) file URL. Optional `preset` and `attrs`. Returns the file record before the download finishes. | `createFromUrl` |
-| `POST` | `/files/text` | Store a text asset. No encode job. Body `{ text, name?, visibility?, attrs? }`. | `createTextAsset` |
-| `POST` | `/files/batch` | Read many files by id. Body `{ assetIds }`. Returns `{ assets }`. | `getMany` |
+| `POST` | `/files/from-url` | Import a progressive http(s) file URL. Optional `preset` and `attrs`. Returns the file record before the download finishes. | `createFromUrl` |
+| `POST` | `/files/text` | Store a text asset. No encode job. Body `{ text, name?, visibility?, attrs? }`. | `createTextFile` |
+| `POST` | `/files/batch` | Read many files by id. Body `{ fileIds }`. Returns `{ assets }`. | `getMany` |
 | `GET` | `/files` | List files for the tenant. Filters include `type=text`, tags, `favorited`, and `includeHidden`. See [docs/list.md](docs/list.md). | `list` |
 | `POST` | `/files/semantic-search` | Semantic search. Stored mode and `FILEVORA_GEMINI_API_KEY`. See [docs/search.md](docs/search.md). | `semanticSearch` |
 | `GET` | `/files/:fileId` | Read one file. | `get` |
 | `DELETE` | `/files/:fileId` | Soft-delete the asset and its versions. | `delete` |
 | `GET` | `/files/:fileId/versions` | Signed URLs for every ready version of a private asset. Public assets use `/public` URLs. | `getDeliveryUrls` |
 | `POST` | `/uploads/direct` | Sign a direct S3 upload. | `createDirectUpload` |
-| `POST` | `/uploads/direct/:sessionId/complete` | Verify a direct S3 upload and queue processing. | `completeDirectUpload` |
-| `POST` | `/pdf/merge` | Merge PDFs into a new asset. | `mergePdfs` |
+| `POST` | `/uploads/direct/:uploadId/complete` | Verify a direct S3 upload and queue processing. | `completeDirectUpload` |
+| `POST` | `/files/merge-pdf` | Merge PDFs into a new asset. | `mergePdfs` |
 | `POST` | `/files/:fileId/split` | Split a PDF by page ranges. | `splitPdf` |
-| `POST` | `/files/:fileId/describe` | Queue a Gemini description for an existing asset. Stored mode and `FILEVORA_GEMINI_API_KEY` are required. | `describeAsset` |
-| `POST` | `/files/:fileId/transform` | Queue a transform. Body may be `operations` or `preset` (single-output presets accept extra `operations` after the preset). Returns `{ launched, jobId, assetId, sourceAssetId, replace }`. | `transform` |
+| `POST` | `/files/:fileId/describe` | Queue a Gemini description for an existing asset. Stored mode and `FILEVORA_GEMINI_API_KEY` are required. | `describeFile` |
+| `POST` | `/files/:fileId/transform` | Queue a transform. Body may be `operations` or `preset` (single-output presets accept extra `operations` after the preset). Returns `{ launched, jobId, fileId, sourceFileId, replace }`. | `transform` |
 | `GET` | `/files/:fileId/progress` | Progress event as `text/event-stream` or JSON. | `watchProgress`, `processingSnapshot` |
 | `POST` | `/files/:fileId/delivery` | Sign delivery URLs. Optional `expiresInSeconds`. | `getDeliveryUrls` |
 | `GET` | `/content/:token` | Download bytes for a signed token. No principal. 403 with a `DELIVERY_*` code when the token is bad. | `openOriginal` |
-| `GET` | `/public/:assetId/:version` | Download a public asset with no signature. Private assets return `DELIVERY_PRIVATE`. | `openPublic` |
+| `GET` | `/public/:fileId/:version` | Download a public asset with no signature. Private assets return `DELIVERY_PRIVATE`. | `openPublic` |
 | `PUT` | `/files/:fileId/visibility` | Set `public` or `private`. | `setVisibility` |
 | `PATCH` | `/files/:fileId/attrs` | Merge host string attributes. | `patchAttrs` |
 | `PUT` | `/files/:fileId/attrs` | Replace host string attributes. | `patchAttrs` with `'replace'` |
@@ -507,7 +507,7 @@ Browser-safe. It does not import Node, `sharp`, or a cloud SDK.
 
 ### Framework entries
 
-`filevora/next` (`createNextHandlers`, `uploadFormFile`), `filevora/express` (`expressMiddleware`), `filevora/fastify` (`fastifyPlugin`), `filevora/hono` (`honoHandler`), and `filevora/react` (`useUpload`, `useAssetProgress`). React is an optional peer. None of these render UI. [docs/frameworks.md](docs/frameworks.md)
+`filevora/next` (`createNextHandlers`, `uploadFormFile`), `filevora/express` (`expressMiddleware`), `filevora/fastify` (`fastifyPlugin`), `filevora/hono` (`honoHandler`), and `filevora/react` (`useUpload`, `useFileProgress`). React is an optional peer. None of these render UI. [docs/frameworks.md](docs/frameworks.md)
 
 ### `filevora/http`
 
@@ -527,7 +527,7 @@ Browser-safe. It does not import Node, `sharp`, or a cloud SDK.
 
 ### `filevora/types`
 
-Shared types, including `Principal`, `FileRecord`, `UploadSession`, and `DeliveryResult`. Progress event fields are `catalog.progress` in the manifest. The complete symbol list is `catalog.exports` for this module.
+Shared types, including `Principal`, `FileRecord`, `Upload`, and `DeliveryResult`. Progress event fields are `catalog.progress` in the manifest. The complete symbol list is `catalog.exports` for this module.
 
 ## CLI
 

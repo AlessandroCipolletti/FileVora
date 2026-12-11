@@ -40,7 +40,7 @@ async function setup(dir: string) {
 }
 
 async function upload(files: Files, name: string, mime: string, body: Buffer) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename: name, mimeType: mime, bytes: body.byteLength },
     { principal },
   );

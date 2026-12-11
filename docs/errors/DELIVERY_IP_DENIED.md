@@ -1,9 +1,10 @@
 # DELIVERY_IP_DENIED
 
-The delivery URL is bound to a different client IP.
+The delivery URL is bound to a different IP.
 
 Category: `auth`. HTTP 403. Retryable: false.
 
-`signUrl` was called with `ip`. The request IP, from `x-forwarded-for` or `x-real-ip`, does not match that claim.
+The token contains an ip claim and the request IP does not match it.
 
-- resign: Sign again for the client that will fetch the file, or omit `ip`.
+- resign: Sign again without ip, or from the client that will fetch the URL.
+

@@ -50,11 +50,11 @@
     }
   },
   "paths": {
-    "/sessions": {
+    "/uploads": {
       "post": {
-        "operationId": "create-session",
-        "summary": "POST /sessions",
-        "x-filevora-operation": "session.create",
+        "operationId": "create-upload",
+        "summary": "POST /uploads",
+        "x-filevora-operation": "upload.create",
         "x-filevora-auth": "principal",
         "requestBody": {
           "required": false,
@@ -114,15 +114,153 @@
         }
       }
     },
-    "/sessions/{sessionId}": {
-      "get": {
-        "operationId": "get-session",
-        "summary": "GET /sessions/:sessionId",
-        "x-filevora-operation": "session.read",
+    "/uploads/direct": {
+      "post": {
+        "operationId": "direct-upload",
+        "summary": "POST /uploads/direct",
+        "x-filevora-operation": "upload.create",
+        "x-filevora-auth": "principal",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/direct/{uploadId}/complete": {
+      "post": {
+        "operationId": "direct-complete",
+        "summary": "POST /uploads/direct/:uploadId/complete",
+        "x-filevora-operation": "upload.complete",
         "x-filevora-auth": "principal",
         "parameters": [
           {
-            "name": "sessionId",
+            "name": "uploadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/{uploadId}": {
+      "get": {
+        "operationId": "get-upload",
+        "summary": "GET /uploads/:uploadId",
+        "x-filevora-operation": "upload.read",
+        "x-filevora-auth": "principal",
+        "parameters": [
+          {
+            "name": "uploadId",
             "in": "path",
             "required": true,
             "schema": {
@@ -177,15 +315,15 @@
         }
       }
     },
-    "/sessions/{sessionId}/parts/{partNumber}": {
+    "/uploads/{uploadId}/parts/{partNumber}": {
       "put": {
         "operationId": "write-part",
-        "summary": "PUT /sessions/:sessionId/parts/:partNumber",
-        "x-filevora-operation": "session.write",
+        "summary": "PUT /uploads/:uploadId/parts/:partNumber",
+        "x-filevora-operation": "upload.write",
         "x-filevora-auth": "principal",
         "parameters": [
           {
-            "name": "sessionId",
+            "name": "uploadId",
             "in": "path",
             "required": true,
             "schema": {
@@ -259,15 +397,15 @@
         }
       }
     },
-    "/sessions/{sessionId}/complete": {
+    "/uploads/{uploadId}/complete": {
       "post": {
         "operationId": "complete",
-        "summary": "POST /sessions/:sessionId/complete",
-        "x-filevora-operation": "session.complete",
+        "summary": "POST /uploads/:uploadId/complete",
+        "x-filevora-operation": "upload.complete",
         "x-filevora-auth": "principal",
         "parameters": [
           {
-            "name": "sessionId",
+            "name": "uploadId",
             "in": "path",
             "required": true,
             "schema": {
@@ -333,15 +471,15 @@
         }
       }
     },
-    "/sessions/{sessionId}/abort": {
+    "/uploads/{uploadId}/abort": {
       "post": {
         "operationId": "abort",
-        "summary": "POST /sessions/:sessionId/abort",
-        "x-filevora-operation": "session.abort",
+        "summary": "POST /uploads/:uploadId/abort",
+        "x-filevora-operation": "upload.abort",
         "x-filevora-auth": "principal",
         "parameters": [
           {
-            "name": "sessionId",
+            "name": "uploadId",
             "in": "path",
             "required": true,
             "schema": {
@@ -360,59 +498,6 @@
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/assets": {
-      "get": {
-        "operationId": "assets",
-        "summary": "GET /assets",
-        "x-filevora-operation": "file.list",
-        "x-filevora-auth": "principal",
         "responses": {
           "200": {
             "description": "Success"
@@ -524,10 +609,10 @@
         }
       }
     },
-    "/assets/from-url": {
+    "/files/from-url": {
       "post": {
         "operationId": "from-url",
-        "summary": "POST /assets/from-url",
+        "summary": "POST /files/from-url",
         "x-filevora-operation": "file.import",
         "x-filevora-auth": "principal",
         "requestBody": {
@@ -1020,148 +1105,10 @@
         }
       }
     },
-    "/uploads/direct": {
-      "post": {
-        "operationId": "direct-upload",
-        "summary": "POST /uploads/direct",
-        "x-filevora-operation": "session.create",
-        "x-filevora-auth": "principal",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/uploads/direct/{sessionId}/complete": {
-      "post": {
-        "operationId": "direct-complete",
-        "summary": "POST /uploads/direct/:sessionId/complete",
-        "x-filevora-operation": "session.complete",
-        "x-filevora-auth": "principal",
-        "parameters": [
-          {
-            "name": "sessionId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileSdkError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/pdf/merge": {
+    "/files/merge-pdf": {
       "post": {
         "operationId": "pdf-merge",
-        "summary": "POST /pdf/merge",
+        "summary": "POST /files/merge-pdf",
         "x-filevora-operation": "process.request",
         "x-filevora-auth": "principal",
         "requestBody": {
@@ -2378,15 +2325,15 @@
         }
       }
     },
-    "/public/{assetId}/{version}": {
+    "/public/{fileId}/{version}": {
       "get": {
         "operationId": "public-content",
-        "summary": "GET /public/:assetId/:version",
+        "summary": "GET /public/:fileId/:version",
         "x-filevora-operation": "delivery.sign",
         "x-filevora-auth": "token",
         "parameters": [
           {
-            "name": "assetId",
+            "name": "fileId",
             "in": "path",
             "required": true,
             "schema": {

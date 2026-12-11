@@ -36,6 +36,11 @@ export interface FilesHandlerOptions {
    * `true` uses `/health`.
    */
   health?: boolean | { path?: string };
+  /**
+   * Opt-in gate for `POST /retention/cleanup`. Defaults to `false`, which returns
+   * 403 FORBIDDEN even when `authorize` would allow `retention.run`.
+   */
+  allowRetentionCleanup?: boolean;
 }
 
 /**
@@ -152,6 +157,13 @@ async function dispatch(
 ): Promise<Response> {
   const ctx = { principal };
   if (route.name === 'cleanup') {
+    if (options.allowRetentionCleanup !== true) {
+      throw fail('FORBIDDEN', {
+        message:
+          'POST /retention/cleanup is disabled. Pass allowRetentionCleanup: true to createFilesHandler to enable it.',
+        requestId,
+      });
+    }
     const body = asRecord(await readJson(request));
     return json(
       await options.files.retentionSweep({ dryRun: body.dryRun === true }, ctx),
@@ -188,7 +200,7 @@ async function dispatch(
       requestId,
     );
   }
-  if (route.name === 'direct-complete' && route.sessionId) {
+  if (route.name === 'direct-complete' && route.uploadId) {
     const body = asRecord(await readJson(request));
     const parts = Array.isArray(body.parts)
       ? body.parts.flatMap((part) => {
@@ -205,7 +217,7 @@ async function dispatch(
       : undefined;
     return json(
       await options.files.completeDirectUpload(
-        route.sessionId,
+        route.uploadId,
         {
           ...(parts ? { parts } : {}),
           ...(booleanField(body, 'describe') !== undefined
@@ -220,12 +232,12 @@ async function dispatch(
   }
   if (route.name === 'pdf-merge') {
     const body = asRecord(await readJson(request));
-    const assetIds = Array.isArray(body.assetIds)
-      ? body.assetIds.filter((item): item is string => typeof item === 'string')
+    const fileIds = Array.isArray(body.fileIds)
+      ? body.fileIds.filter((item): item is string => typeof item === 'string')
       : [];
     return json(
       await options.files.mergePdfs(
-        assetIds,
+        fileIds,
         ctx,
         booleanField(body, 'describe'),
       ),
@@ -255,7 +267,7 @@ async function dispatch(
   }
   if (route.name === 'describe' && route.fileId) {
     return json(
-      await options.files.describeAsset(route.fileId, ctx),
+      await options.files.describeFile(route.fileId, ctx),
       202,
       requestId,
     );
@@ -309,7 +321,7 @@ async function dispatch(
         ? record.visibility
         : undefined;
     return json(
-      await options.files.createTextAsset(
+      await options.files.createTextFile(
         {
           text,
           ...(name ? { name } : {}),
@@ -322,7 +334,7 @@ async function dispatch(
       requestId,
     );
   }
-  if (route.name === 'create-session') {
+  if (route.name === 'create-upload') {
     const body = await readJson(request);
     const record = asRecord(body);
     const filename = stringField(record, 'filename') ?? '';
@@ -335,7 +347,7 @@ async function dispatch(
       });
     }
     const policy = await options.policy({ principal, request });
-    const session = await options.files.createUploadSession(
+    const upload = await options.files.createUpload(
       {
         filename,
         mimeType,
@@ -365,38 +377,38 @@ async function dispatch(
     const prefix = `${origin}${basePath}`;
     return json(
       {
-        ...session,
-        partUrlTemplate: `${prefix}/sessions/${session.id}/parts/{partNumber}`,
-        completeUrl: `${prefix}/sessions/${session.id}/complete`,
-        partUrls: await options.files.partUploadUrls(session.id, { principal }),
+        ...upload,
+        partUrlTemplate: `${prefix}/uploads/${upload.id}/parts/{partNumber}`,
+        completeUrl: `${prefix}/uploads/${upload.id}/complete`,
+        partUrls: await options.files.partUploadUrls(upload.id, { principal }),
       },
       201,
       requestId,
     );
   }
-  if (route.name === 'get-session' && route.sessionId) {
+  if (route.name === 'get-upload' && route.uploadId) {
     return json(
-      await options.files.getUploadSession(route.sessionId, ctx),
+      await options.files.getUpload(route.uploadId, ctx),
       200,
       requestId,
     );
   }
-  if (route.name === 'write-part' && route.sessionId && route.partNumber) {
-    const session = await options.files.getUploadSession(route.sessionId, ctx);
-    const body = await readBytes(request, session.partSize);
+  if (route.name === 'write-part' && route.uploadId && route.partNumber) {
+    const upload = await options.files.getUpload(route.uploadId, ctx);
+    const body = await readBytes(request, upload.partSize);
     const part = await options.files.writePart(
-      route.sessionId,
+      route.uploadId,
       route.partNumber,
       body,
       ctx,
     );
     return json(part, 200, requestId, { etag: part.etag });
   }
-  if (route.name === 'complete' && route.sessionId) {
+  if (route.name === 'complete' && route.uploadId) {
     const body = await readJson(request).catch(() => ({}));
     const record = asRecord(body);
     const file = await options.files.completeUpload(
-      route.sessionId,
+      route.uploadId,
       {
         ...(Array.isArray(record.parts)
           ? {
@@ -414,22 +426,9 @@ async function dispatch(
     );
     return json({ file }, 200, requestId);
   }
-  if (route.name === 'abort' && route.sessionId) {
-    await options.files.abortUpload(route.sessionId, ctx);
+  if (route.name === 'abort' && route.uploadId) {
+    await options.files.abortUpload(route.uploadId, ctx);
     return json({ aborted: true }, 200, requestId);
-  }
-  if (route.name === 'assets') {
-    const url = new URL(request.url);
-    const limit = url.searchParams.get('limit');
-    const cursor = url.searchParams.get('cursor') ?? undefined;
-    const page = await options.files.listAssetIds(
-      {
-        ...(limit ? { limit: Number(limit) } : {}),
-        ...(cursor ? { cursor } : {}),
-      },
-      ctx,
-    );
-    return json(page, 200, requestId);
   }
   if (route.name === 'list') {
     const url = new URL(request.url);
@@ -453,11 +452,11 @@ async function dispatch(
   }
   if (route.name === 'batch') {
     const body = (await request.json().catch(() => ({}))) as {
-      assetIds?: unknown;
+      fileIds?: unknown;
     };
-    const ids = Array.isArray(body.assetIds) ? (body.assetIds as string[]) : [];
+    const ids = Array.isArray(body.fileIds) ? (body.fileIds as string[]) : [];
     return json(
-      { assets: await options.files.getMany(ids, ctx) },
+      { files: await options.files.getMany(ids, ctx) },
       200,
       requestId,
     );

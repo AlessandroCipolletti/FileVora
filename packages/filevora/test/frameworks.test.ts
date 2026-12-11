@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createFilesHandler } from '../dist/http/index.js';
 import { createNextHandlers, uploadFormFile } from '../dist/frameworks/next.js';
 import { honoHandler } from '../dist/frameworks/hono.js';
-import { useAssetProgress, useUpload } from '../dist/frameworks/react.js';
+import { useFileProgress, useUpload } from '../dist/frameworks/react.js';
 import { createTestFiles, samplePng } from '../dist/testing/index.js';
 
 const options = {
@@ -63,7 +63,7 @@ test('a server action helper stores the form file', async () => {
 
 test('React helpers are functions and render nothing', () => {
   assert.equal(typeof useUpload, 'function');
-  assert.equal(typeof useAssetProgress, 'function');
+  assert.equal(typeof useFileProgress, 'function');
   assert.equal(useUpload.length, 1);
-  assert.equal(useAssetProgress.length, 2);
+  assert.equal(useFileProgress.length, 2);
 });

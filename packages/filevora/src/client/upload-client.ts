@@ -242,7 +242,7 @@ export function createUploadClient(options: UploadClientOptions) {
         control.paused = false;
         currentAbort?.abort();
         if (session) {
-          await request(doFetch, `${endpoint}/sessions/${session.id}/abort`, {
+          await request(doFetch, `${endpoint}/uploads/${session.id}/abort`, {
             method: 'POST',
             headers: await headers(options.headers),
           }).catch(() => undefined);
@@ -464,19 +464,19 @@ export function createUploadClient(options: UploadClientOptions) {
   }
 
   async function transform(
-    assetId: string,
+    fileId: string,
     config: Record<string, unknown>,
     transformOptions: { webhook?: { url: string; secret?: string } } = {},
   ): Promise<{
     launched: true;
     jobId: string;
-    assetId: string;
-    sourceAssetId: string;
+    fileId: string;
+    sourceFileId: string;
     replace: boolean;
   }> {
     return (await request(
       doFetch,
-      `${endpoint}/files/${encodeURIComponent(assetId)}/transform`,
+      `${endpoint}/files/${encodeURIComponent(fileId)}/transform`,
       {
         method: 'POST',
         headers: {
@@ -493,8 +493,8 @@ export function createUploadClient(options: UploadClientOptions) {
     )) as {
       launched: true;
       jobId: string;
-      assetId: string;
-      sourceAssetId: string;
+      fileId: string;
+      sourceFileId: string;
       replace: boolean;
     };
   }
@@ -506,8 +506,8 @@ export function createUploadClient(options: UploadClientOptions) {
       preset?: string;
       describe?: boolean;
     } = {},
-  ): Promise<{ assetId: string; id: string }> {
-    const created = (await request(doFetch, `${endpoint}/assets/from-url`, {
+  ): Promise<{ fileId: string; id: string }> {
+    const created = (await request(doFetch, `${endpoint}/files/from-url`, {
       method: 'POST',
       headers: {
         ...(await headers(options.headers)),
@@ -521,14 +521,14 @@ export function createUploadClient(options: UploadClientOptions) {
           : {}),
         ...(importOptions.webhook ? { webhook: importOptions.webhook } : {}),
       }),
-    })) as { id?: string; asset?: { assetId?: string } };
-    const assetId = created.asset?.assetId ?? created.id;
-    if (!assetId) {
+    })) as { id?: string; asset?: { fileId?: string } };
+    const fileId = created.asset?.fileId ?? created.id;
+    if (!fileId) {
       throw fail('INVALID_CONFIG', {
-        message: 'The remote import did not return an asset id.',
+        message: 'The remote import did not return a file id.',
       });
     }
-    return { assetId, id: created.id ?? assetId };
+    return { fileId, id: created.id ?? fileId };
   }
 
   async function pending(): Promise<ResumeRecord[]> {
@@ -565,7 +565,7 @@ export function createUploadClient(options: UploadClientOptions) {
       }),
     })) as {
       mode: 'single' | 'multipart';
-      sessionId: string;
+      uploadId: string;
       fileId: string;
       url?: string;
       headers?: Record<string, string>;
@@ -600,7 +600,7 @@ export function createUploadClient(options: UploadClientOptions) {
       report(file.size);
       return request(
         doFetch,
-        `${endpoint}/uploads/direct/${created.sessionId}/complete`,
+        `${endpoint}/uploads/direct/${created.uploadId}/complete`,
         {
           method: 'POST',
           headers: {
@@ -637,7 +637,7 @@ export function createUploadClient(options: UploadClientOptions) {
     }
     return request(
       doFetch,
-      `${endpoint}/uploads/direct/${created.sessionId}/complete`,
+      `${endpoint}/uploads/direct/${created.uploadId}/complete`,
       {
         method: 'POST',
         headers: {
@@ -819,7 +819,7 @@ async function reloadSession(
 ): Promise<SessionResponse | undefined> {
   const response = await fetchRaw(
     ctx.doFetch,
-    `${ctx.endpoint}/sessions/${existing.sessionId}`,
+    `${ctx.endpoint}/uploads/${existing.sessionId}`,
     {
       headers: await headers(ctx.headers),
     },
@@ -835,7 +835,7 @@ async function reloadSession(
     session.status === 'expired' ||
     Date.parse(session.expiresAt) <= Date.now()
   ) {
-    throw fail('UPLOAD_SESSION_EXPIRED');
+    throw fail('UPLOAD_EXPIRED');
   }
   session.partUrlTemplate = existing.partUrlTemplate;
   session.completeUrl = existing.completeUrl;
@@ -852,7 +852,7 @@ async function createSession(
   previousKey: string | undefined,
 ): Promise<SessionResponse> {
   const idempotencyKey = previousKey ?? `idem_${fingerprint(file)}`;
-  const created = (await request(ctx.doFetch, `${ctx.endpoint}/sessions`, {
+  const created = (await request(ctx.doFetch, `${ctx.endpoint}/uploads`, {
     method: 'POST',
     headers: {
       ...(await headers(ctx.headers)),

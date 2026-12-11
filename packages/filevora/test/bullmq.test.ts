@@ -26,7 +26,7 @@ test('two BullMQ workers share one Redis queue and each job runs once', async ()
   try {
     const ids: string[] = [];
     for (const name of ['a.png', 'b.png']) {
-      const session = await files.createUploadSession(
+      const session = await files.createUpload(
         { filename: name, mimeType: 'image/png', bytes: png.byteLength },
         { principal: principalA },
       );

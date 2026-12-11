@@ -1,9 +1,10 @@
 # DELIVERY_MALFORMED
 
-The delivery token is not a signed payload.
+The delivery token is malformed.
 
 Category: `auth`. HTTP 403. Retryable: false.
 
-The value is not a base64 JSON body plus an HMAC, or the signed body is not the expected object.
+The token is not a base64 payload plus an HMAC. It was truncated or was not produced by signUrl.
 
-- sign_again: Call `signUrl` again and use the returned URL unchanged.
+- sign_again: Call signUrl again and use the returned URL unchanged.
+

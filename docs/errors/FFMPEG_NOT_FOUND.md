@@ -10,3 +10,4 @@ The configured FFmpeg or ffprobe path is not an executable. Filevora does not do
 - set_path: Set FILEVORA_FFMPEG_PATH and FILEVORA_FFPROBE_PATH to the executables.
 
 Verify: `npx filevora doctor --json`
+

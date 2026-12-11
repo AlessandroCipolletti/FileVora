@@ -4,6 +4,7 @@ The delivery URL has expired.
 
 Category: `auth`. HTTP 403. Retryable: false.
 
-`exp` is a unix timestamp in the past. Request a new signed URL.
+exp is in the past. Delivery URLs are short-lived. Request a new one.
 
-- renew: Call `signUrl` or read versions again.
+- renew: Call signUrl or GET the versions route again.
+

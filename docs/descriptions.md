@@ -16,7 +16,7 @@ Every processing path starts the description when it finishes: the default and c
 
 ## Progress and webhooks
 
-An asset that asked for a description gets an optional `description` object in the progress snapshot (`GET /files/:assetId/progress`, JSON and SSE) and in every webhook body:
+An asset that asked for a description gets an optional `description` object in the progress snapshot (`GET /files/:fileId/progress`, JSON and SSE) and in every webhook body:
 
 ```json
 { "state": "ready", "terminal": true, "description": { "status": "pending", "terminal": false } }
@@ -29,9 +29,9 @@ An asset that asked for a description gets an optional `description` object in t
 
 The SSE stream stays open after processing is terminal until `description.terminal` is true, then closes. Assets without a description close at the processing terminal event as before. `watchProgress` closes after `descriptionTimeoutMs` (default 600000) if a description never starts. Webhooks `description.completed` and `description.failed` are sent once when the description finishes. They can arrive before `processing.completed`, because the description starts as soon as the optimized copy exists. Read the `description` field, not the event order.
 
-Assets created before this behaviour that are still `pending` stay `pending` until a description is requested again with `POST /files/:assetId/describe`.
+Assets created before this behaviour that are still `pending` stay `pending` until a description is requested again with `POST /files/:fileId/describe`.
 
-`POST /files/:assetId/describe` runs it again for an asset that already exists. When a description finishes, its text is also embedded for [semantic search](search.md), together with a rendition of the file (a JPEG for images, for example) where Google's embedding model accepts one. This sends the rendition to Google a second time.  A failed embedding does not fail the description.
+`POST /files/:fileId/describe` runs it again for an asset that already exists. When a description finishes, its text is also embedded for [semantic search](search.md), together with a rendition of the file (a JPEG for images, for example) where Google's embedding model accepts one. This sends the rendition to Google a second time.  A failed embedding does not fail the description.
 
 ## Stored mode only
 

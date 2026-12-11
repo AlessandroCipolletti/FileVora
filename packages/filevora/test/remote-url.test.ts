@@ -190,7 +190,7 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
       { url: `${base}/dot.png` },
       { principal },
     );
-    assert.equal(created.asset?.assetId, created.id);
+    assert.equal(created.asset?.fileId, created.id);
     assert.equal(created.uploadState, 'uploading');
     const done = await waitFor(files, created.id);
     assert.equal(done.uploadState, 'verified');
@@ -226,8 +226,8 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
       fetch: (input, init) => handler(new Request(input, init)),
     });
     const viaClient = await client.fromUrl(`${base}/other.png`);
-    assert.equal(viaClient.assetId.startsWith('file_'), true);
-    await waitFor(files, viaClient.assetId);
+    assert.equal(viaClient.fileId.startsWith('file_'), true);
+    await waitFor(files, viaClient.fileId);
 
     const redirected = await files.createFromUrl(
       { url: `${base}/redirect` },

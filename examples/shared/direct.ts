@@ -15,7 +15,7 @@ export async function directSmoke(
   timeoutMs = 60_000,
 ): Promise<{ fileId: string; versions: string[] }> {
   const ctx = { principal };
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     {
       filename: 'dot.png',
       mimeType: 'image/png',

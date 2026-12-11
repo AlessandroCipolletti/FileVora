@@ -83,8 +83,8 @@ export function useUpload(client: UploadLike) {
   return { start, uploadToS3, progress, state, error, fileId };
 }
 
-/** Processing updates for one asset. Renders nothing. */
-export function useAssetProgress(client: UploadLike, fileId: string | null) {
+/** Processing updates for one file. Renders nothing. */
+export function useFileProgress(client: UploadLike, fileId: string | null) {
   const [update, setUpdate] = useState<ProcessingUpdate | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {

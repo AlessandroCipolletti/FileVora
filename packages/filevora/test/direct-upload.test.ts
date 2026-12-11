@@ -34,7 +34,7 @@ test('S3 storage signs direct uploads through the test harness', async () => {
     });
     assert.equal(put.status, 200, await put.text());
     const done = await harness.files.completeDirectUpload(
-      created.sessionId,
+      created.uploadId,
       {},
       { principal: harness.principal },
     );
@@ -110,7 +110,7 @@ test('a single presigned PUT is verified and processed', async (t) => {
       });
       assert.equal(put.status, 200, await put.text());
       const done = await files.completeDirectUpload(
-        created.sessionId,
+        created.uploadId,
         {},
         { principal },
       );
@@ -139,7 +139,7 @@ test('a single presigned PUT is verified and processed', async (t) => {
       const etag = partPut.headers.get('etag');
       assert.ok(etag);
       const finished = await files.completeDirectUpload(
-        multi.sessionId,
+        multi.uploadId,
         { parts: [{ partNumber: part.partNumber, etag }] },
         { principal },
       );

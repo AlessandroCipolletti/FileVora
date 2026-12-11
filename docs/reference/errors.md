@@ -7,7 +7,6 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 <!-- errors:start -->
 | Code | HTTP | Retryable |
 | --- | --- | --- |
-| [`ASSET_NOT_FOUND`](../errors/ASSET_NOT_FOUND.md) | 404 | no |
 | [`CANCELLED`](../errors/CANCELLED.md) | 409 | no |
 | [`CHECKSUM_MISMATCH`](../errors/CHECKSUM_MISMATCH.md) | 422 | no |
 | [`DELIVERY_BAD_SIGNATURE`](../errors/DELIVERY_BAD_SIGNATURE.md) | 403 | no |
@@ -19,17 +18,15 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`DELIVERY_REVOKED`](../errors/DELIVERY_REVOKED.md) | 403 | no |
 | [`DESCRIPTION_FAILED`](../errors/DESCRIPTION_FAILED.md) | 502 | no |
 | [`DESCRIPTION_NOT_CONFIGURED`](../errors/DESCRIPTION_NOT_CONFIGURED.md) | 422 | no |
-| [`DESCRIPTION_REQUIRES_DATABASE`](../errors/DESCRIPTION_REQUIRES_DATABASE.md) | 422 | no |
 | [`EMBEDDING_UNAVAILABLE`](../errors/EMBEDDING_UNAVAILABLE.md) | 503 | yes |
-| [`FEATURE_REQUIRES_STORED_MODE`](../errors/FEATURE_REQUIRES_STORED_MODE.md) | 400 | no |
 | [`FFMPEG_FAILED`](../errors/FFMPEG_FAILED.md) | 422 | no |
 | [`FFMPEG_NOT_FOUND`](../errors/FFMPEG_NOT_FOUND.md) | 501 | no |
+| [`FILE_NOT_FOUND`](../errors/FILE_NOT_FOUND.md) | 404 | no |
 | [`FILE_TOO_LARGE`](../errors/FILE_TOO_LARGE.md) | 413 | no |
 | [`FORBIDDEN`](../errors/FORBIDDEN.md) | 403 | no |
 | [`IDEMPOTENCY_CONFLICT`](../errors/IDEMPOTENCY_CONFLICT.md) | 409 | no |
 | [`INVALID_CONFIG`](../errors/INVALID_CONFIG.md) | 500 | no |
 | [`INVALID_RECIPE`](../errors/INVALID_RECIPE.md) | 400 | no |
-| [`INVALID_STORAGE_KEY`](../errors/INVALID_STORAGE_KEY.md) | 400 | no |
 | [`JOB_VERSION_UNSUPPORTED`](../errors/JOB_VERSION_UNSUPPORTED.md) | 409 | no |
 | [`LIST_QUERY_INVALID`](../errors/LIST_QUERY_INVALID.md) | 400 | no |
 | [`MALWARE_DETECTED`](../errors/MALWARE_DETECTED.md) | 422 | no |
@@ -56,10 +53,9 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`UNAUTHORIZED`](../errors/UNAUTHORIZED.md) | 401 | no |
 | [`UNSAFE_PRODUCTION_CONFIG`](../errors/UNSAFE_PRODUCTION_CONFIG.md) | 500 | no |
 | [`UNSUPPORTED_MIME`](../errors/UNSUPPORTED_MIME.md) | 415 | no |
+| [`UPLOAD_EXPIRED`](../errors/UPLOAD_EXPIRED.md) | 410 | no |
 | [`UPLOAD_PART_MISSING`](../errors/UPLOAD_PART_MISSING.md) | 409 | yes |
-| [`UPLOAD_SESSION_EXPIRED`](../errors/UPLOAD_SESSION_EXPIRED.md) | 410 | no |
 | [`UPLOAD_SIZE_MISMATCH`](../errors/UPLOAD_SIZE_MISMATCH.md) | 422 | no |
 | [`WEBHOOK_REJECTED`](../errors/WEBHOOK_REJECTED.md) | 400 | no |
-| [`WORKER_NOT_RUNNING`](../errors/WORKER_NOT_RUNNING.md) | 503 | yes |
 | [`WORKER_UNSUPPORTED_RUNTIME`](../errors/WORKER_UNSUPPORTED_RUNTIME.md) | 501 | no |
 <!-- errors:end -->

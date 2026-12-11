@@ -15,7 +15,7 @@ Create one `files = createFiles(...)` instance and one `handler = createFilesHan
 ## Browser client and React hooks
 
 - `filevora/client` has no Node built-ins and no React dependency. Use `createUploadClient({ endpoint: '/api/files' })`.
-- `filevora/react` exports `useUpload` and `useAssetProgress` hooks only. The host application renders all UI elements.
+- `filevora/react` exports `useUpload` and `useFileProgress` hooks only. The host application renders all UI elements.
 
 ## Worker
 

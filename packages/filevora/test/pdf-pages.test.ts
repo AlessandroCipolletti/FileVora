@@ -187,7 +187,7 @@ test('pdf page images land in the bucket in stored mode', async (t) => {
       const storage = await openStorage(files.config.storage);
       try {
         const principal = { id: 'user-a', tenantId: `tenant-${mode}` };
-        const session = await files.createUploadSession(
+        const session = await files.createUpload(
           {
             filename: 'doc.pdf',
             mimeType: 'application/pdf',
@@ -223,7 +223,7 @@ function popplerInstalled(): boolean {
 }
 
 async function upload(files: TestFiles, body: Uint8Array, preset: string) {
-  const session = await files.files.createUploadSession(
+  const session = await files.files.createUpload(
     {
       filename: 'doc.pdf',
       mimeType: 'application/pdf',

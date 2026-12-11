@@ -6,7 +6,7 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 
 - **Principal routes** require `authenticate(request)` to return `{ id, tenantId }` and `authorize({ principal, operation, request })` to return `true`. Missing auth returns `401 UNAUTHORIZED`; denied authorization returns `403 FORBIDDEN`.
 - **Token routes** (`GET /content/:token`) verify the HMAC-signed delivery token directly without calling `authenticate`.
-- **Public routes** (`GET /public/:assetId/:version`) require `defaults.allowPublicFiles: true` and `visibility: "public"` on the asset.
+- **Public routes** (`GET /public/:fileId/:version`) require `defaults.allowPublicFiles: true` and `visibility: "public"` on the asset.
 - **Health route** (`GET /health` when `health: true`) returns the `doctor()` JSON report (`200` when `ok: true`, `503` otherwise) without authentication.
 
 ## Routes
@@ -14,14 +14,15 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 <!-- routes:start -->
 | Method | Path | Operation | Auth |
 | --- | --- | --- | --- |
-| `POST` | `/sessions` | `session.create` | `principal` |
-| `GET` | `/sessions/:sessionId` | `session.read` | `principal` |
-| `PUT` | `/sessions/:sessionId/parts/:partNumber` | `session.write` | `principal` |
-| `POST` | `/sessions/:sessionId/complete` | `session.complete` | `principal` |
-| `POST` | `/sessions/:sessionId/abort` | `session.abort` | `principal` |
-| `GET` | `/assets` | `file.list` | `principal` |
+| `POST` | `/uploads` | `upload.create` | `principal` |
+| `POST` | `/uploads/direct` | `upload.create` | `principal` |
+| `POST` | `/uploads/direct/:uploadId/complete` | `upload.complete` | `principal` |
+| `GET` | `/uploads/:uploadId` | `upload.read` | `principal` |
+| `PUT` | `/uploads/:uploadId/parts/:partNumber` | `upload.write` | `principal` |
+| `POST` | `/uploads/:uploadId/complete` | `upload.complete` | `principal` |
+| `POST` | `/uploads/:uploadId/abort` | `upload.abort` | `principal` |
 | `POST` | `/retention/cleanup` | `retention.run` | `principal` |
-| `POST` | `/assets/from-url` | `file.import` | `principal` |
+| `POST` | `/files/from-url` | `file.import` | `principal` |
 | `POST` | `/files/text` | `file.import` | `principal` |
 | `POST` | `/files/batch` | `file.read` | `principal` |
 | `GET` | `/files` | `file.list` | `principal` |
@@ -29,9 +30,7 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `GET` | `/files/:fileId` | `file.read` | `principal` |
 | `DELETE` | `/files/:fileId` | `file.delete` | `principal` |
 | `GET` | `/files/:fileId/versions` | `delivery.sign` | `principal` |
-| `POST` | `/uploads/direct` | `session.create` | `principal` |
-| `POST` | `/uploads/direct/:sessionId/complete` | `session.complete` | `principal` |
-| `POST` | `/pdf/merge` | `process.request` | `principal` |
+| `POST` | `/files/merge-pdf` | `process.request` | `principal` |
 | `POST` | `/files/:fileId/split` | `process.request` | `principal` |
 | `POST` | `/files/:fileId/describe` | `process.request` | `principal` |
 | `POST` | `/files/:fileId/transform` | `process.request` | `principal` |
@@ -48,7 +47,7 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `POST` | `/files/:fileId/download-ticket` | `delivery.sign` | `principal` |
 | `PUT` | `/files/:fileId/visibility` | `file.visibility` | `principal` |
 | `POST` | `/files/:fileId/revoke-urls` | `delivery.revoke` | `principal` |
-| `GET` | `/public/:assetId/:version` | `delivery.sign` | `token` |
+| `GET` | `/public/:fileId/:version` | `delivery.sign` | `token` |
 | `GET` | `/content/:token` | `delivery.sign` | `token` |
 | `GET` | `/health` | `health` | `none` |
 <!-- routes:end -->

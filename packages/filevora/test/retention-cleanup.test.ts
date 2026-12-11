@@ -15,7 +15,7 @@ const PNG = Buffer.from(
 );
 
 async function upload(files: Files, name: string) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename: name, mimeType: 'image/png', bytes: PNG.byteLength },
     { principal },
   );

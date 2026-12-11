@@ -57,7 +57,7 @@ async function uploadPng(
   tenant = 'tenant-a',
 ) {
   const created = await handler(
-    new Request('http://app.local/sessions', {
+    new Request('http://app.local/uploads', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -82,7 +82,7 @@ async function uploadPng(
   };
   assert.equal(created.status, 201, JSON.stringify(session));
   const part = await handler(
-    new Request(`http://app.local/sessions/${session.id}/parts/1`, {
+    new Request(`http://app.local/uploads/${session.id}/parts/1`, {
       method: 'PUT',
       headers: { 'x-user': user, 'x-tenant': tenant },
       body: PNG,
@@ -90,7 +90,7 @@ async function uploadPng(
   );
   assert.equal(part.status, 200, await part.clone().text());
   const completed = await handler(
-    new Request(`http://app.local/sessions/${session.id}/complete`, {
+    new Request(`http://app.local/uploads/${session.id}/complete`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -187,7 +187,7 @@ test('S3 upload survives restart and stays inside the tenant', async () => {
       second.files.get(file.id, { principal: principal() }),
       (error: unknown) => {
         assert.ok(error instanceof FileSdkError);
-        assert.equal(error.code, 'ASSET_NOT_FOUND');
+        assert.equal(error.code, 'FILE_NOT_FOUND');
         return true;
       },
     );
@@ -218,7 +218,7 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
       },
     });
     const anon = await handler(
-      new Request('http://app.local/sessions', {
+      new Request('http://app.local/uploads', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -231,7 +231,7 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
     assert.equal(anon.status, 401);
     await uploadPng(handler);
     const quota = await handler(
-      new Request('http://app.local/sessions', {
+      new Request('http://app.local/uploads', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -247,7 +247,7 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
     );
     assert.equal(quota.status, 429);
     const jpeg = await handler(
-      new Request('http://app.local/sessions', {
+      new Request('http://app.local/uploads', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -263,7 +263,7 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
     );
     const jpegBody = (await jpeg.json()) as { code?: string };
     assert.equal(jpeg.status, 415, JSON.stringify(jpegBody));
-    const bad = await files.createUploadSession(
+    const bad = await files.createUpload(
       { filename: 'bad.png', mimeType: 'image/png', bytes: 3 },
       { principal: principal('user-f', 'tenant-f') },
     );
@@ -279,7 +279,7 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
       (error: unknown) =>
         error instanceof FileSdkError && error.code === 'MIME_MISMATCH',
     );
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       {
         filename: 'same.png',
         mimeType: 'image/png',
@@ -288,7 +288,7 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
       },
       { principal: principal('user-e', 'tenant-e') },
     );
-    const replay = await files.createUploadSession(
+    const replay = await files.createUpload(
       {
         filename: 'same.png',
         mimeType: 'image/png',
@@ -299,7 +299,7 @@ test('mime, quota, idempotency, and anonymous requests fail closed', async () =>
     );
     assert.equal(replay.id, session.id);
     await assert.rejects(
-      files.createUploadSession(
+      files.createUpload(
         {
           filename: 'same.png',
           mimeType: 'image/png',
@@ -375,7 +375,7 @@ test('node example uploads an image and reloads the same database', async (t) =>
       'x-user': 'user-a',
       'x-tenant': 'tenant-a',
     };
-    const created = await fetch(`${base}/sessions`, {
+    const created = await fetch(`${base}/uploads`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -386,13 +386,13 @@ test('node example uploads an image and reloads the same database', async (t) =>
     });
     const session = (await created.json()) as { id: string; fileId: string };
     assert.equal(created.status, 201, JSON.stringify(session));
-    const part = await fetch(`${base}/sessions/${session.id}/parts/1`, {
+    const part = await fetch(`${base}/uploads/${session.id}/parts/1`, {
       method: 'PUT',
       headers: { 'x-user': 'user-a', 'x-tenant': 'tenant-a' },
       body: PNG,
     });
     assert.equal(part.status, 200, await part.text());
-    const completed = await fetch(`${base}/sessions/${session.id}/complete`, {
+    const completed = await fetch(`${base}/uploads/${session.id}/complete`, {
       method: 'POST',
       headers,
       body: '{}',

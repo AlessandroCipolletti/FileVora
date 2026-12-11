@@ -31,7 +31,7 @@ function generate(args: string[], output: string): Buffer {
 }
 
 async function upload(files: Files, name: string, mime: string, body: Buffer) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename: name, mimeType: mime, bytes: body.byteLength },
     { principal },
   );

@@ -9,3 +9,4 @@ The spawned FFmpeg process exited with an error. Arguments come from the validat
 - inspect_media: Probe the original with ffprobe. Reject corrupt or unsupported codecs.
 
 Verify: `npx filevora doctor --json`
+

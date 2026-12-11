@@ -14,9 +14,9 @@ export interface HttpRouteSpec {
 export const HTTP_ROUTES: HttpRouteSpec[] = [
   {
     method: 'POST',
-    path: '/sessions',
-    name: 'create-session',
-    operation: 'session.create',
+    path: '/uploads',
+    name: 'create-upload',
+    operation: 'upload.create',
     auth: 'principal',
     request: {
       body: {
@@ -32,58 +32,75 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         describe: 'boolean?',
       },
     },
-    response: { status: 201, body: 'UploadSession plus part URLs' },
+    response: { status: 201, body: 'Upload plus part URLs' },
+  },
+  {
+    method: 'POST',
+    path: '/uploads/direct',
+    name: 'direct-upload',
+    operation: 'upload.create',
+    auth: 'principal',
+    request: {
+      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }',
+    },
+    response: {
+      status: 201,
+      body: '{ mode, uploadId, fileId, key, expiresAt, url?, headers?, multipartUploadId?, partSize?, parts? }',
+    },
+  },
+  {
+    method: 'POST',
+    path: '/uploads/direct/:uploadId/complete',
+    name: 'direct-complete',
+    operation: 'upload.complete',
+    auth: 'principal',
+    request: {
+      params: { uploadId: 'string' },
+      body: '{ parts?: { partNumber, etag }[] }',
+    },
+    response: { status: 200, body: 'FileRecord' },
   },
   {
     method: 'GET',
-    path: '/sessions/:sessionId',
-    name: 'get-session',
-    operation: 'session.read',
+    path: '/uploads/:uploadId',
+    name: 'get-upload',
+    operation: 'upload.read',
     auth: 'principal',
-    request: { params: { sessionId: 'string' } },
-    response: { status: 200, body: 'UploadSession' },
+    request: { params: { uploadId: 'string' } },
+    response: { status: 200, body: 'Upload' },
   },
   {
     method: 'PUT',
-    path: '/sessions/:sessionId/parts/:partNumber',
+    path: '/uploads/:uploadId/parts/:partNumber',
     name: 'write-part',
-    operation: 'session.write',
+    operation: 'upload.write',
     auth: 'principal',
     request: {
-      params: { sessionId: 'string', partNumber: 'number' },
+      params: { uploadId: 'string', partNumber: 'number' },
       body: 'raw part bytes',
     },
     response: { status: 200, body: '{ etag, partNumber }' },
   },
   {
     method: 'POST',
-    path: '/sessions/:sessionId/complete',
+    path: '/uploads/:uploadId/complete',
     name: 'complete',
-    operation: 'session.complete',
+    operation: 'upload.complete',
     auth: 'principal',
     request: {
-      params: { sessionId: 'string' },
+      params: { uploadId: 'string' },
       body: '{ checksum?: string }?',
     },
     response: { status: 200, body: 'FileRecord' },
   },
   {
     method: 'POST',
-    path: '/sessions/:sessionId/abort',
+    path: '/uploads/:uploadId/abort',
     name: 'abort',
-    operation: 'session.abort',
+    operation: 'upload.abort',
     auth: 'principal',
-    request: { params: { sessionId: 'string' } },
-    response: { status: 204, body: null },
-  },
-  {
-    method: 'GET',
-    path: '/assets',
-    name: 'assets',
-    operation: 'file.list',
-    auth: 'principal',
-    request: { query: { limit: 'number?', cursor: 'string?' } },
-    response: { status: 200, body: '{ assetIds, nextCursor }' },
+    request: { params: { uploadId: 'string' } },
+    response: { status: 200, body: '{ aborted: true }' },
   },
   {
     method: 'POST',
@@ -96,7 +113,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
   },
   {
     method: 'POST',
-    path: '/assets/from-url',
+    path: '/files/from-url',
     name: 'from-url',
     operation: 'file.import',
     auth: 'principal',
@@ -128,8 +145,8 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     name: 'batch',
     operation: 'file.read',
     auth: 'principal',
-    request: { body: { assetIds: 'string[]' } },
-    response: { status: 200, body: '{ assets: FileRecord[] }' },
+    request: { body: { fileIds: 'string[]' } },
+    response: { status: 200, body: '{ files: FileRecord[] }' },
   },
   {
     method: 'GET',
@@ -240,38 +257,12 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
   },
   {
     method: 'POST',
-    path: '/uploads/direct',
-    name: 'direct-upload',
-    operation: 'session.create',
-    auth: 'principal',
-    request: {
-      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }',
-    },
-    response: {
-      status: 201,
-      body: '{ mode, sessionId, fileId, key, expiresAt, url?, headers?, uploadId?, partSize?, parts? }',
-    },
-  },
-  {
-    method: 'POST',
-    path: '/uploads/direct/:sessionId/complete',
-    name: 'direct-complete',
-    operation: 'session.complete',
-    auth: 'principal',
-    request: {
-      params: { sessionId: 'string' },
-      body: '{ parts?: { partNumber, etag }[] }',
-    },
-    response: { status: 200, body: 'FileRecord' },
-  },
-  {
-    method: 'POST',
-    path: '/pdf/merge',
+    path: '/files/merge-pdf',
     name: 'pdf-merge',
     operation: 'process.request',
     auth: 'principal',
-    request: { body: '{ assetIds: string[] }' },
-    response: { status: 202, body: '{ assetId, jobId, sourceAssetIds }' },
+    request: { body: '{ fileIds: string[] }' },
+    response: { status: 202, body: '{ fileId, jobId, sourceFileIds }' },
   },
   {
     method: 'POST',
@@ -283,7 +274,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
       params: { fileId: 'string' },
       body: '{ ranges: number[][] }',
     },
-    response: { status: 202, body: '{ sourceAssetId, assetIds, jobId }' },
+    response: { status: 202, body: '{ sourceFileId, fileIds, jobId }' },
   },
   {
     method: 'POST',
@@ -306,7 +297,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     },
     response: {
       status: 202,
-      body: '{ launched, jobId, assetId, sourceAssetId, replace }',
+      body: '{ launched, jobId, fileId, sourceFileId, replace }',
     },
   },
   {
@@ -460,15 +451,15 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     operation: 'delivery.revoke',
     auth: 'principal',
     request: { params: { fileId: 'string' } },
-    response: { status: 200, body: '{ assetId, revoked: true }' },
+    response: { status: 200, body: '{ fileId, revoked: true }' },
   },
   {
     method: 'GET',
-    path: '/public/:assetId/:version',
+    path: '/public/:fileId/:version',
     name: 'public-content',
     operation: 'delivery.sign',
     auth: 'token',
-    request: { params: { assetId: 'string', version: 'string' } },
+    request: { params: { fileId: 'string', version: 'string' } },
     response: { status: 200, body: 'file bytes' },
   },
   {
@@ -485,7 +476,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
 export interface MatchedRoute {
   operation: FileOperation;
   name: string;
-  sessionId?: string;
+  uploadId?: string;
   fileId?: string;
   partNumber?: number;
 }
@@ -502,7 +493,7 @@ export function matchRoute(
       operation: spec.operation,
       name: spec.name,
     };
-    if (params.sessionId) route.sessionId = params.sessionId;
+    if (params.uploadId) route.uploadId = params.uploadId;
     if (params.fileId) route.fileId = params.fileId;
     if (params.partNumber) route.partNumber = Number(params.partNumber);
     return route;

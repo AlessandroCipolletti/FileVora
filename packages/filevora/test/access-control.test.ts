@@ -63,7 +63,7 @@ test('stored mode signs private URLs and serves public URLs without a signature'
   const handler = handlerFor(harness.files);
   try {
     const png = samplePng();
-    const session = await harness.files.createUploadSession(
+    const session = await harness.files.createUpload(
       {
         filename: 'dot.png',
         mimeType: 'image/png',
@@ -201,7 +201,7 @@ test('stored mode keeps visibility and the url salt on filevora_assets', async (
   const handler = handlerFor(files);
   try {
     const png = samplePng();
-    const session = await files.createUploadSession(
+    const session = await files.createUpload(
       { filename: 'dot.png', mimeType: 'image/png', bytes: png.byteLength },
       { principal },
     );

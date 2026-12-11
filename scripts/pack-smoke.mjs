@@ -113,7 +113,7 @@ try {
       if (uploadedDirect.uploadState !== 'verified')
         fail('S3 buffered upload did not verify');
 
-      const session = await remote.createUploadSession(
+      const session = await remote.createUpload(
         { filename: 'dot.png', mimeType: 'image/png', bytes: png.length },
         { principal },
       );
@@ -140,7 +140,7 @@ try {
 }
 
 async function upload(files) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename: 'dot.png', mimeType: 'image/png', bytes: png.length },
     { principal },
   );

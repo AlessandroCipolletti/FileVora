@@ -168,7 +168,7 @@ test('sprite versions land in the bucket in stored mode', async (t) => {
       const storage = await openStorage(files.config.storage);
       try {
         const principal = { id: 'user-a', tenantId: `tenant-${mode}` };
-        const session = await files.createUploadSession(
+        const session = await files.createUpload(
           {
             filename: 'clip.mp4',
             mimeType: 'video/mp4',
@@ -212,7 +212,7 @@ async function sampleOrSkip(t: {
 }
 
 async function upload(files: TestFiles, body: Uint8Array, preset: string) {
-  const session = await files.files.createUploadSession(
+  const session = await files.files.createUpload(
     {
       filename: 'clip.mp4',
       mimeType: 'video/mp4',

@@ -32,7 +32,7 @@ test('pdf-text, merge, and split keep the bytes in storage', async () => {
   const pdf = await samplePdf();
   const files = await createTestFiles();
   try {
-    const session = await files.files.createUploadSession(
+    const session = await files.files.createUpload(
       {
         filename: 'doc.pdf',
         mimeType: 'application/pdf',
@@ -75,7 +75,7 @@ test('pdf-text, merge, and split keep the bytes in storage', async () => {
     const merged = await files.files.mergePdfs([left.id, right.id], {
       principal: files.principal,
     });
-    const mergedRecord = await files.files.get(merged.assetId, {
+    const mergedRecord = await files.files.get(merged.fileId, {
       principal: files.principal,
     });
     assert.equal(mergedRecord.processingState, 'ready');
@@ -85,8 +85,8 @@ test('pdf-text, merge, and split keep the bytes in storage', async () => {
     const split = await files.files.splitPdf(left.id, [[1], [2]], {
       principal: files.principal,
     });
-    assert.equal(split.assetIds.length, 2);
-    for (const id of split.assetIds) {
+    assert.equal(split.fileIds.length, 2);
+    for (const id of split.fileIds) {
       const part = await files.files.get(id, { principal: files.principal });
       assert.equal(part.processingState, 'ready');
       assert.equal(part.detectedMime, 'application/pdf');
@@ -192,12 +192,11 @@ test('a merged PDF is stored in the bucket', async (t) => {
       const left = await uploadS3(files, pdf, principal);
       const right = await uploadS3(files, pdf, principal);
       const merged = await files.mergePdfs([left, right], { principal });
-      const record = await files.get(merged.assetId, { principal });
+      const record = await files.get(merged.fileId, { principal });
       assert.equal(record.processingState, 'ready');
       const listed = await storage.list('');
       const object = listed.find(
-        (item) =>
-          item.key.includes(merged.assetId) && item.key.endsWith('.pdf'),
+        (item) => item.key.includes(merged.fileId) && item.key.endsWith('.pdf'),
       );
       assert.ok(object);
       const bytes = Buffer.from(
@@ -219,7 +218,7 @@ async function uploadS3(
   body: Uint8Array,
   principal: { id: string; tenantId: string },
 ) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     {
       filename: 'doc.pdf',
       mimeType: 'application/pdf',
@@ -246,7 +245,7 @@ async function uploadPlain(
   body: Uint8Array,
   filename: string,
 ) {
-  const session = await files.files.createUploadSession(
+  const session = await files.files.createUpload(
     {
       filename,
       mimeType: 'application/pdf',

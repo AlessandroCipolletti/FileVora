@@ -8,7 +8,7 @@ Filevora is a library. The host authenticates. Filevora stores library items (bi
 
 Your domain tables should store Filevora asset ids. Do not copy encode paths or a second asset table for the same bytes.
 
-Confirm a feature in `docs/agents/capabilities.json` before you tell a user it works. `tested` means a test in this repo asserts it. `npx filevora manifest --json` and `import { readManifest } from 'filevora/manifest'` return the same document, including every HTTP route and error code. `npx filevora doctor --json` checks the host machine. `npx filevora mcp` exposes `manifest_lookup`, `validate_config`, `doctor`, `list_files`, `semantic_search_assets`, and `describe_asset` on stdio.
+Confirm a feature in `docs/agents/capabilities.json` before you tell a user it works. `tested` means a test in this repo asserts it. `npx filevora manifest --json` and `import { readManifest } from 'filevora/manifest'` return the same document, including every HTTP route and error code. `npx filevora doctor --json` checks the host machine. `npx filevora mcp` exposes `manifest_lookup`, `validate_config`, `doctor`, `list_files`, `semantic_search_files`, and `describe_file` on stdio.
 
 ## Wire the host
 
@@ -82,7 +82,7 @@ Request those names in `signUrl`, `signProxyUrl`, and `mintDownloadTicket`. An u
 
 | Action | Method | HTTP |
 | --- | --- | --- |
-| Set on create | `metadata` or `attrs` on `createUploadSession`, `createDirectUpload`, `createFromUrl`, `createTextAsset` | same bodies |
+| Set on create | `metadata` or `attrs` on `createUpload`, `createDirectUpload`, `createFromUrl`, `createTextFile` | same bodies |
 | Merge | `patchAttrs(id, attrs, ctx)` | `PATCH /files/:id/attrs` body `{ attrs }` |
 | Replace host keys | `patchAttrs(id, attrs, ctx, 'replace')` | `PUT /files/:id/attrs` body `{ attrs }` |
 
@@ -96,7 +96,7 @@ Category defaults to `custom`. Allowed categories: `subject`, `action`, `style`,
 
 A Gemini description deletes only tags it wrote (`origin` gemini) and leaves manual tags. List with `tags`, `tagsAll`, or `tagCategory` without a Gemini key. `q`, `descriptionStatus`, and `hasDescription` still need `FILEVORA_GEMINI_API_KEY` or the response is `DESCRIPTION_NOT_CONFIGURED`.
 
-`createTextAsset({ text, name?, attrs?, visibility? }, ctx)` stores text and does not enqueue an encode. `text` is required and at most 200000 characters. `GET` returns `textContent`. List with `type=text`.
+`createTextFile({ text, name?, attrs?, visibility? }, ctx)` stores text and does not enqueue an encode. `text` is required and at most 200000 characters. `GET` returns `textContent`. List with `type=text`.
 
 `setFavorite(id, true, ctx)` is per user inside the tenant. List with `favorited=true`. `setLibraryHidden(id, true, ctx)` hides the asset from `GET /files` until `includeHidden=true`. `pinned` is retention only. Do not use it as a favorite.
 

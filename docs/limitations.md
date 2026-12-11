@@ -12,14 +12,14 @@ Everything unsupported or out of scope in `filevora` is listed here. Trust [docs
 ## Product boundaries
 
 - **No hosted account, cloud, or control plane:** `managedProvider`, `billing`, `accounts`, and `hostedControlPlane` are `unsupported`. Filevora is a self-hosted library.
-- **No UI components:** `filevora/react` ships `useUpload` and `useAssetProgress` hooks only. The host app renders all controls.
+- **No UI components:** `filevora/react` ships `useUpload` and `useFileProgress` hooks only. The host app renders all controls.
 - **No auth or RBAC:** Filevora does not store users, memberships, or roles. The host supplies `authenticate`, `authorize`, and `policy`, and maps workspaces to `tenantId`.
 - **No CDN:** Filevora signs S3 presigned URLs and HMAC `/content/:token` delivery URLs; it does not provision or configure a CDN.
 
 ## Processing and import limits
 
 - **No OCR:** `ocr` is `unsupported` and returns `OCR_NOT_CONFIGURED`.
-- **No YouTube, HLS, or DASH import:** `POST /assets/from-url` imports progressive `http(s)` file URLs only. Resolve streaming manifests to a progressive file URL in the host first.
+- **No YouTube, HLS, or DASH import:** `POST /files/from-url` imports progressive `http(s)` file URLs only. Resolve streaming manifests to a progressive file URL in the host first.
 - **No video editing graphs:** Concatenation, speed changes, and timeline renders are out of scope.
 - **No raw shell or FFmpeg arguments:** Requests may only select built-in presets or allowlisted catalog transform operations.
 - **No bulk semantic reindex command:** Changing `FILEVORA_EMBEDDING_MODEL` requires re-running describe (`POST /files/:fileId/describe`) on existing assets.

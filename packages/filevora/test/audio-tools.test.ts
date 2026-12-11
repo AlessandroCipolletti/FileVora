@@ -160,7 +160,7 @@ test('an audio description is stored in the bucket', async (t) => {
     );
     try {
       const principal = { id: 'user-a', tenantId: 'tenant-audio' };
-      const session = await files.createUploadSession(
+      const session = await files.createUpload(
         {
           filename: 'tone.wav',
           mimeType: 'audio/wav',
@@ -221,7 +221,7 @@ function sampleWav(): Buffer | undefined {
 }
 
 async function upload(files: TestFiles, body: Buffer, preset: string) {
-  const session = await files.files.createUploadSession(
+  const session = await files.files.createUpload(
     {
       filename: 'tone.wav',
       mimeType: 'audio/wav',

@@ -27,7 +27,7 @@ async function filesFor(dir: string) {
 }
 
 async function upload(files: Files, name: string, mime: string, body: Buffer) {
-  const session = await files.createUploadSession(
+  const session = await files.createUpload(
     { filename: name, mimeType: mime, bytes: body.byteLength },
     { principal },
   );
@@ -120,7 +120,7 @@ test('transform config errors name the field, the type, and the valid operations
         transformOf(files, 'file_missing', {
           operations: [{ op: 'image.resize', width: 8 }],
         }),
-      (error: unknown) => code(error).code === 'ASSET_NOT_FOUND',
+      (error: unknown) => code(error).code === 'FILE_NOT_FOUND',
     );
     await files.delete(image.id, { principal });
     await assert.rejects(
@@ -128,7 +128,7 @@ test('transform config errors name the field, the type, and the valid operations
         transformOf(files, image.id, {
           operations: [{ op: 'image.resize', width: 8 }],
         }),
-      (error: unknown) => code(error).code === 'ASSET_NOT_FOUND',
+      (error: unknown) => code(error).code === 'FILE_NOT_FOUND',
     );
   } finally {
     await stack.files.close();
@@ -164,7 +164,7 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
     });
     assert.equal(launched.launched, true);
     assert.equal(launched.replace, true);
-    assert.equal(launched.assetId, image.id);
+    assert.equal(launched.fileId, image.id);
     assert.equal(launched.jobId.startsWith('job_'), true);
     await runWorker({ once: true, options: workerConfigOptions(files.config) });
     const replaced = await files.get(image.id, { principal });
@@ -181,7 +181,7 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
     );
     assert.equal(snap.terminal, true);
     assert.equal(snap.phase, 'processing');
-    assert.equal(snap.assetId, image.id);
+    assert.equal(snap.fileId, image.id);
     assert.match(
       snap.versions?._original?.url ?? '',
       /\/content\/|X-Amz-Algorithm/,
@@ -191,9 +191,9 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
       replace: false,
       operations: [{ op: 'image.resize', width: 8, height: 8 }],
     });
-    assert.notEqual(copy.assetId, image.id);
+    assert.notEqual(copy.fileId, image.id);
     await runWorker({ once: true, options: workerConfigOptions(files.config) });
-    const created = await files.get(copy.assetId, { principal });
+    const created = await files.get(copy.fileId, { principal });
     assert.equal(created.processingState, 'ready');
     const source = await files.get(image.id, { principal });
     assert.equal(source.bytes, replaced.bytes);
@@ -248,7 +248,7 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
     const pdfJob = await transformOf(stored, document.id, {
       operations: [{ op: 'pdf.removePages', pages: [2] }],
     });
-    assert.equal(pdfJob.assetId, document.id);
+    assert.equal(pdfJob.fileId, document.id);
     await runWorker({
       once: true,
       options: workerConfigOptions(stored.config),
@@ -278,7 +278,7 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
       operations: [{ op: 'image.resize', width: 6, height: 6 }],
     });
     assert.equal(viaClient.launched, true);
-    assert.notEqual(viaClient.assetId, image.id);
+    assert.notEqual(viaClient.fileId, image.id);
   } finally {
     await stack.files.close();
     await stack.closeEmulator();

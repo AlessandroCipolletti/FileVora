@@ -12,7 +12,7 @@ Filevora is one npm package. Public imports:
 | `filevora/testing` | Node | SQLite, an in-process S3 emulator, and synchronous processing for tests |
 | `filevora/manifest` | Node | The capability manifest |
 | `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono` | Node | Framework adapters. No UI |
-| `filevora/react` | Browser | `useUpload` and `useAssetProgress`. No UI components |
+| `filevora/react` | Browser | `useUpload` and `useFileProgress`. No UI components |
 
 The host application owns identity and business records. Filevora owns bytes, upload sessions, versions, and jobs.
 
