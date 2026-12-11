@@ -111,12 +111,12 @@
       "project": "Boostrad",
       "url": "https://boostrad.ai",
       "relationship": "maintainer",
-      "since": "YYYY-MM-DD",
-      "filevoraVersion": "TBD",
+      "since": "2026-12-11",
+      "filevoraVersion": "1.0.0",
       "features": [],
       "verification": {
         "method": "manual",
-        "lastVerified": null
+        "lastVerified": "2026-12-11"
       }
     }
   ],

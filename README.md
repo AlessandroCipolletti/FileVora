@@ -42,7 +42,7 @@ npm install filevora
 <!-- production-usage:start -->
 ## In production
 
-[Boostrad](https://boostrad.ai) is maintained by the same author, running Filevora TBD since YYYY-MM-DD, with confirmed features pending update in `capabilities.hand.json`.
+[Boostrad](https://boostrad.ai) is maintained by the same author, running Filevora 1.0.0 since 2026-12-11, with confirmed features pending update in `capabilities.hand.json`. Verified on 2026-12-11.
 
 Filevora was extracted from Boostrad's file code ([ADR 0022](adr/0022-boostrad-file-parity.md)). Policy: [ADR 0024](adr/0024-production-usage-evidence.md).
 
