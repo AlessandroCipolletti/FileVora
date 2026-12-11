@@ -150,7 +150,7 @@ const handler = createFilesHandler({
 });
 ```
 
-`handler` is `(request: Request) => Promise<Response>`. In Node, pass it through `handleNodeRequest` from `filevora/http`. `health: true` serves `GET /health` with no principal. A working host is in [examples/node-minimal](examples/node-minimal).
+`handler` is `(request: Request) => Promise<Response>`. In Node, pass it through `handleNodeRequest` from `filevora/http`. `health: true` serves `GET /health` with no principal. A working host is in [examples/node-minimal](examples/node-minimal). Runnable recipes for [Express](examples/express-minimal), [Nest-style controllers](examples/nestjs-minimal), [Next.js App Router](examples/nextjs-minimal), [S3](examples/s3-compatible), and [Postgres with a worker](examples/distributed-postgres) live in `examples/`. `pnpm run recipes` runs them, and the machine-readable list is [filevora.integration.json](filevora.integration.json).
 
 **3. Upload from the browser.** `complete()` resolves when the original is stored. Encoding may still be running.
 

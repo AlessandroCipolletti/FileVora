@@ -1,0 +1,8 @@
+{
+  "name": "nextjs-minimal",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "filevora": "workspace:*"
+  }
+}

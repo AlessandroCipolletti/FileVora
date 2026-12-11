@@ -1,0 +1,8 @@
+{
+  "name": "s3-compatible",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "filevora": "workspace:*"
+  }
+}

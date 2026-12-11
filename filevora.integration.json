@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "package": "filevora",
+  "package_version": "0.5.4",
+  "needs_account": false,
+  "capabilities": [
+    "resumable_uploads",
+    "image_processing",
+    "video_processing",
+    "audio_processing",
+    "pdf_processing",
+    "tabular_extraction",
+    "signed_delivery",
+    "retention",
+    "diagnostics"
+  ],
+  "required_services": ["database", "redis", "s3"],
+  "optional_binaries": ["ffmpeg", "pdftoppm", "soffice"],
+  "recipes": [
+    {
+      "id": "fixture-app",
+      "path": "examples/fixture-app",
+      "status": "supported"
+    },
+    {
+      "id": "node-minimal",
+      "path": "examples/node-minimal",
+      "status": "supported"
+    },
+    {
+      "id": "express-minimal",
+      "path": "examples/express-minimal",
+      "status": "supported"
+    },
+    {
+      "id": "nestjs-minimal",
+      "path": "examples/nestjs-minimal",
+      "status": "supported"
+    },
+    {
+      "id": "nextjs-minimal",
+      "path": "examples/nextjs-minimal",
+      "status": "supported"
+    },
+    {
+      "id": "s3-compatible",
+      "path": "examples/s3-compatible",
+      "status": "supported"
+    },
+    {
+      "id": "distributed-postgres",
+      "path": "examples/distributed-postgres",
+      "status": "supported"
+    }
+  ],
+  "manual_steps": [
+    "bucket_and_cors",
+    "redis",
+    "signing_secret",
+    "gemini_api_key_optional"
+  ],
+  "validation": { "command": "pnpm run recipes" }
+}

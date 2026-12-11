@@ -15,6 +15,7 @@ pnpm dev:client
 pnpm run ci
 pnpm run verify
 pnpm test:docker
+pnpm run recipes
 pnpm services:up
 pnpm services:down
 ```

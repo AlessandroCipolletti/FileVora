@@ -3,8 +3,8 @@
   "ignoreBinaries": ["ffmpeg", "ffprobe", "pdftoppm", "soffice"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/**/*.ts"],
-      "project": ["scripts/**/*.ts"]
+      "entry": ["scripts/**/*.ts", "examples/shared/**/*.ts"],
+      "project": ["scripts/**/*.ts", "examples/shared/**/*.ts"]
     },
     "packages/filevora": {
       "entry": ["test/**/*.test.ts"],
@@ -15,6 +15,21 @@
     },
     "examples/node-minimal": {
       "entry": ["server.ts"]
+    },
+    "examples/express-minimal": {
+      "entry": ["server.ts"]
+    },
+    "examples/nestjs-minimal": {
+      "entry": ["main.ts"]
+    },
+    "examples/nextjs-minimal": {
+      "entry": ["server.ts", "app/**/route.ts", "lib/*.ts"]
+    },
+    "examples/s3-compatible": {
+      "entry": ["run.ts"]
+    },
+    "examples/distributed-postgres": {
+      "entry": ["run.ts"]
     }
   }
 }

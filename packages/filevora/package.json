@@ -35,6 +35,7 @@
     "dist",
     "bin",
     "capabilities.json",
+    "filevora.integration.json",
     "README.md",
     "LICENSE"
   ],
@@ -118,7 +119,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && vite build && cp ../../README.md ./README.md && cp ../../LICENSE ./LICENSE",
+    "build": "rm -rf dist && vite build && cp ../../README.md ./README.md && cp ../../LICENSE ./LICENSE && cp ../../filevora.integration.json ./filevora.integration.json",
     "dev": "vite build --watch",
     "dev:client": "vite",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.vite.json --noEmit",

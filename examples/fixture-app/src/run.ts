@@ -18,3 +18,6 @@ void runWorker;
 
 process.stdout.write(`provider=${files.config.provider}\n`);
 await files.close();
+process.stdout.write(
+  `${JSON.stringify({ ok: true, recipe: 'fixture-app' })}\n`,
+);

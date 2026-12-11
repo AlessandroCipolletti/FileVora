@@ -1,0 +1,8 @@
+{
+  "name": "distributed-postgres",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "filevora": "workspace:*"
+  }
+}
