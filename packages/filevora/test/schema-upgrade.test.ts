@@ -1,0 +1,485 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runCli } from '../dist/cli/main.js';
+import type { HostDialect } from '../dist/metadata/host-schema.js';
+import { openMysql } from '../dist/metadata/mysql-sql.js';
+import { openPostgres } from '../dist/metadata/postgres-sql.js';
+import { openSqlite, type Sql } from '../dist/metadata/sqlite.js';
+import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
+import { createMockGemini } from './search-helpers.ts';
+
+/**
+ * 0.5.x -> 1.0 schema upgrade tests.
+ *
+ * Fixture provenance (`packages/filevora/test/fixtures/schema-0.5.x.json`):
+ * - Never installs an old package at test time.
+ * - The `ddl` arrays for `sqlite`, `postgres`, and `mysql` were extracted verbatim
+ *   from `hostStatements(dialect)` and `postMigrateStatements(dialect)` at git tag
+ *   `v0.5.5` (`packages/filevora/src/metadata/host-schema.ts` and `migrate.ts`).
+ * - The `seed` object provides representative rows across all five tables:
+ *   `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`,
+ *   `filevora_asset_favorites`, and `filevora_asset_embeddings`.
+ * - `scripts/check-schema-drift.ts` (wired into `pnpm run ci`) fails if
+ *   `host-schema.ts` or `migrate.ts` changes without updating `currentSchemaSha256`
+ *   in the fixture and verifying these upgrade tests.
+ */
+
+interface SeedAssetRow {
+  id: string;
+  tenant_id: string;
+  owner_id: string;
+  original_name: string;
+  declared_mime: string;
+  detected_mime: string | null;
+  bytes: number;
+  checksum: string | null;
+  original_object_key: string | null;
+  visibility: string;
+  upload_state: string;
+  processing_state: string;
+  preset: string | null;
+  metadata_json: string;
+  pinned: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  grace_until: string | null;
+  last_touch_at: string | null;
+  last_accessed_at: string | null;
+  url_salt: string | null;
+  session_id: string | null;
+  session_status: string | null;
+  transport: string | null;
+  part_size: number | null;
+  declared_bytes: number | null;
+  part_count: number | null;
+  expires_at: string | null;
+  idempotency_key: string | null;
+  session_owner_id: string | null;
+  storage_upload_id: string | null;
+  session_object_key: string | null;
+  session_checksum: string | null;
+  session_metadata_json: string | null;
+  session_created_at: string | null;
+  parts_json: string | null;
+  description_long: string | null;
+  description_short: string | null;
+  description_status: string | null;
+  description_error: string | null;
+  described_at: string | null;
+  description_model: string | null;
+  describe_requested: number;
+  library_hidden: number;
+  text_content: string | null;
+}
+
+interface SeedVersionRow {
+  id: string;
+  file_id: string;
+  name: string;
+  recipe_id: string;
+  recipe_version: number;
+  storage_key: string;
+  mime: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  duration_ms: number | null;
+  checksum: string;
+  status: string;
+  created_at: string;
+}
+
+interface SeedTagRow {
+  asset_id: string;
+  tag: string;
+  category: string;
+  origin: string;
+}
+
+interface SeedFavoriteRow {
+  tenant_id: string;
+  principal_id: string;
+  asset_id: string;
+  created_at: string;
+}
+
+interface SeedEmbeddingRow {
+  asset_id: string;
+  tenant_id: string;
+  model: string;
+  dimensions: number;
+  embeddingBase64: string;
+  source: string;
+  content_hash: string;
+  embedded_at: string;
+}
+
+interface Schema05xFixture {
+  sourceVersion: string;
+  sourceTag: string;
+  generatedFrom: string;
+  currentSchemaSha256: string;
+  ddl: Record<HostDialect, string[]>;
+  seed: {
+    tenantId: string;
+    principalId: string;
+    assets: SeedAssetRow[];
+    versions: SeedVersionRow[];
+    tags: SeedTagRow[];
+    favorites: SeedFavoriteRow[];
+    embeddings: SeedEmbeddingRow[];
+  };
+}
+
+const fixturePath = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'fixtures/schema-0.5.x.json',
+);
+const FIXTURE = JSON.parse(
+  readFileSync(fixturePath, 'utf8'),
+) as Schema05xFixture;
+
+async function insertRow(
+  sql: Sql,
+  table: string,
+  row: Record<string, unknown>,
+): Promise<void> {
+  const columns = Object.keys(row);
+  const placeholders = columns.map(() => '?').join(', ');
+  const values = columns.map((column) => row[column]);
+  await sql.run(
+    `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`,
+    values,
+  );
+}
+
+async function seed05xDatabase(sql: Sql, dialect: HostDialect): Promise<void> {
+  for (const statement of FIXTURE.ddl[dialect]) {
+    await sql.exec(statement);
+  }
+  for (const asset of FIXTURE.seed.assets) {
+    await insertRow(
+      sql,
+      'filevora_assets',
+      asset as unknown as Record<string, unknown>,
+    );
+  }
+  for (const version of FIXTURE.seed.versions) {
+    await insertRow(
+      sql,
+      'filevora_asset_versions',
+      version as unknown as Record<string, unknown>,
+    );
+  }
+  for (const tag of FIXTURE.seed.tags) {
+    await insertRow(
+      sql,
+      'filevora_asset_tags',
+      tag as unknown as Record<string, unknown>,
+    );
+  }
+  for (const favorite of FIXTURE.seed.favorites) {
+    await insertRow(
+      sql,
+      'filevora_asset_favorites',
+      favorite as unknown as Record<string, unknown>,
+    );
+  }
+  for (const embedding of FIXTURE.seed.embeddings) {
+    await insertRow(sql, 'filevora_asset_embeddings', {
+      asset_id: embedding.asset_id,
+      tenant_id: embedding.tenant_id,
+      model: embedding.model,
+      dimensions: embedding.dimensions,
+      embedding: Buffer.from(embedding.embeddingBase64, 'base64'),
+      source: embedding.source,
+      content_hash: embedding.content_hash,
+      embedded_at: embedding.embedded_at,
+    });
+  }
+}
+
+async function runMigrateCli(
+  databaseUrl: string,
+  expectedDriver: HostDialect,
+  schema?: string,
+): Promise<void> {
+  let stdout = '';
+  let stderr = '';
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: 'test',
+    FILEVORA_DATABASE_URL: databaseUrl,
+    ...(schema ? { FILEVORA_DATABASE_SCHEMA: schema } : {}),
+    FILEVORA_S3_BUCKET: 'filevora-upgrade-test',
+    FILEVORA_S3_REGION: 'us-east-1',
+    FILEVORA_S3_ACCESS_KEY_ID: 'test',
+    FILEVORA_S3_SECRET_ACCESS_KEY: 'test-secret',
+    REDIS_URL: TEST_REDIS_URL,
+  };
+  const code = await runCli(['migrate'], env, {
+    stdout: (line) => {
+      stdout += line;
+    },
+    stderr: (line) => {
+      stderr += line;
+    },
+  });
+  assert.equal(code, 0, `filevora migrate failed: ${stderr || stdout}`);
+  const parsed = JSON.parse(stdout.trim()) as { ok: boolean; driver: string };
+  assert.deepEqual(parsed, { ok: true, driver: expectedDriver });
+}
+
+async function countTableRows(sql: Sql): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const table of [
+    'filevora_assets',
+    'filevora_asset_versions',
+    'filevora_asset_tags',
+    'filevora_asset_favorites',
+    'filevora_asset_embeddings',
+  ]) {
+    const row = await sql.get<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM ${table}`,
+    );
+    counts[table] = Number(row?.count ?? 0);
+  }
+  return counts;
+}
+
+async function verifyUpgrade(options: {
+  dialect: HostDialect;
+  databaseUrl: string;
+  schema?: string;
+  openRawSql: () => Promise<Sql>;
+}): Promise<void> {
+  const { dialect, databaseUrl, schema, openRawSql } = options;
+  const principal = {
+    id: FIXTURE.seed.principalId,
+    tenantId: FIXTURE.seed.tenantId,
+  };
+
+  // 1. Initialize database strictly with the static 0.5.x DDL and seeded rows.
+  const seedSql = await openRawSql();
+  try {
+    await seed05xDatabase(seedSql, dialect);
+  } finally {
+    await seedSql.close();
+  }
+
+  // 2. Run `filevora migrate` against the 0.5.x database.
+  await runMigrateCli(databaseUrl, dialect, schema);
+
+  // 3. Verify every seeded row across all 5 tables is readable via the current SDK.
+  const dir = mkdtempSync(path.join(tmpdir(), `filevora-upgrade-${dialect}-`));
+  const gemini = createMockGemini();
+  const stack = await startLocalStack(dir, {
+    database: {
+      url: databaseUrl,
+      ...(schema ? { schema } : {}),
+      autoMigrate: false,
+    },
+    descriptions: {
+      apiKey: 'test-key',
+      fetchImpl: gemini.fetchImpl,
+    },
+  });
+  try {
+    const { files } = stack;
+
+    // filevora_assets + filevora_asset_versions + filevora_asset_tags + filevora_asset_favorites
+    const photo = await files.get('file_05x_photo_01', { principal });
+    assert.equal(photo.id, 'file_05x_photo_01');
+    assert.equal(photo.originalName, 'sunset-beach.jpg');
+    assert.equal(photo.detectedMime, 'image/jpeg');
+    assert.equal(photo.bytes, 245760);
+    assert.equal(photo.visibility, 'public');
+    assert.equal(photo.pinned, true);
+    assert.deepEqual(photo.metadata, { album: 'summer-2026', camera: 'fuji' });
+    assert.equal(photo.description?.short, 'Golden beach sunset over calm sea');
+    assert.equal(
+      photo.description?.long,
+      'A wide golden sunset over a calm Mediterranean beach with warm reflections on the sea.',
+    );
+    assert.equal(photo.description?.status, 'done');
+    assert.equal(photo.favorited, true);
+
+    // Versions on asset 1
+    assert.equal(photo.variants.length, 2);
+    const thumb = photo.variants.find((v) => v.name === 'thumbnail');
+    const card = photo.variants.find((v) => v.name === 'card');
+    assert.ok(thumb, 'thumbnail version preserved');
+    assert.equal(thumb.id, 'ver_05x_photo_01_thumb');
+    assert.equal(thumb.width, 320);
+    assert.equal(thumb.height, 240);
+    assert.equal(thumb.bytes, 12345);
+    assert.equal(thumb.mimeType, 'image/webp');
+    assert.equal(thumb.status, 'ready');
+    assert.ok(card, 'card version preserved');
+    assert.equal(card.id, 'ver_05x_photo_01_card');
+    assert.equal(card.width, 800);
+    assert.equal(card.height, 600);
+
+    // Tags on asset 1 (manual + ai tags)
+    assert.deepEqual(
+      photo.tags
+        .map((t) => ({ tag: t.tag, category: t.category }))
+        .sort((a, b) => a.tag.localeCompare(b.tag)),
+      [
+        { tag: 'sunset', category: 'subject' },
+        { tag: 'vacation', category: 'custom' },
+      ],
+    );
+
+    // Asset 2 (document with text_content, preview version, manual tag, not favorited)
+    const doc = await files.get('file_05x_doc_02', { principal });
+    assert.equal(doc.id, 'file_05x_doc_02');
+    assert.equal(doc.originalName, 'invoice-2026-q1.pdf');
+    assert.equal(doc.detectedMime, 'application/pdf');
+    assert.equal(doc.visibility, 'private');
+    assert.equal(doc.pinned, false);
+    assert.deepEqual(doc.metadata, { department: 'finance', quarter: 'Q1' });
+    assert.equal(
+      doc.textContent,
+      'Quarterly invoice for consulting services. Total due: 4,200 EUR.',
+    );
+    assert.equal(doc.favorited, false);
+    assert.equal(doc.variants.length, 1);
+    assert.equal(doc.variants[0]?.name, 'preview');
+    assert.equal(doc.variants[0]?.id, 'ver_05x_doc_02_preview');
+    assert.deepEqual(
+      doc.tags.map((t) => ({ tag: t.tag, category: t.category })),
+      [{ tag: 'invoice', category: 'purpose' }],
+    );
+
+    // List queries exercising tags and favorites tables
+    const allAssets = await files.list({}, { principal });
+    assert.equal(allAssets.items.length, 2);
+
+    const favorited = await files.list({ favorited: true }, { principal });
+    assert.deepEqual(
+      favorited.items.map((item) => item.id),
+      ['file_05x_photo_01'],
+    );
+
+    const tagged = await files.list({ tag: 'custom:vacation' }, { principal });
+    assert.deepEqual(
+      tagged.items.map((item) => item.id),
+      ['file_05x_photo_01'],
+    );
+
+    // filevora_asset_embeddings via semanticSearch
+    const search = await files.semanticSearch(
+      { query: 'beach sunset', minScore: 0.4 },
+      { principal },
+    );
+    assert.ok(search.items.length >= 1, 'semantic search returned hits');
+    assert.equal(search.items[0]?.file.id, 'file_05x_photo_01');
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 4. Rerunning `filevora migrate` must be a clean no-op with identical row counts.
+  const beforeSql = await openRawSql();
+  let countsBefore: Record<string, number>;
+  try {
+    countsBefore = await countTableRows(beforeSql);
+  } finally {
+    await beforeSql.close();
+  }
+
+  await runMigrateCli(databaseUrl, dialect, schema);
+
+  const afterSql = await openRawSql();
+  try {
+    const countsAfter = await countTableRows(afterSql);
+    assert.deepEqual(countsAfter, countsBefore);
+    assert.deepEqual(countsAfter, {
+      filevora_assets: FIXTURE.seed.assets.length,
+      filevora_asset_versions: FIXTURE.seed.versions.length,
+      filevora_asset_tags: FIXTURE.seed.tags.length,
+      filevora_asset_favorites: FIXTURE.seed.favorites.length,
+      filevora_asset_embeddings: FIXTURE.seed.embeddings.length,
+    });
+  } finally {
+    await afterSql.close();
+  }
+}
+
+test('0.5.x schema upgrades cleanly on SQLite without data loss and migrate is idempotent', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-upgrade-sqlite-db-'));
+  const dbPath = path.join(dir, 'legacy-05x.sqlite');
+  try {
+    await verifyUpgrade({
+      dialect: 'sqlite',
+      databaseUrl: `sqlite://${dbPath}`,
+      openRawSql: async () => openSqlite(dbPath),
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('0.5.x schema upgrades cleanly on PostgreSQL without data loss and migrate is idempotent', async (t) => {
+  const url = process.env.FILEVORA_POSTGRES_URL;
+  if (!url) {
+    t.skip('FILEVORA_POSTGRES_URL is not set');
+    return;
+  }
+  const schema = `filevora_upgrade_${Date.now()}_${process.pid}`;
+  try {
+    await verifyUpgrade({
+      dialect: 'postgres',
+      databaseUrl: url,
+      schema,
+      openRawSql: () => openPostgres(url, schema),
+    });
+  } finally {
+    const cleanup = await openPostgres(url, 'public');
+    try {
+      await cleanup.exec(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    } finally {
+      await cleanup.close();
+    }
+  }
+});
+
+test('0.5.x schema upgrades cleanly on MySQL without data loss and migrate is idempotent', async (t) => {
+  const baseUrl = process.env.FILEVORA_MYSQL_URL;
+  if (!baseUrl) {
+    t.skip('FILEVORA_MYSQL_URL is not set');
+    return;
+  }
+  const dbName = `filevora_upgrade_${Date.now()}_${process.pid}`;
+  const parsed = new URL(baseUrl);
+  parsed.pathname = `/${dbName}`;
+  const isolatedUrl = parsed.toString();
+
+  const admin = await openMysql(baseUrl);
+  try {
+    await admin.exec(`CREATE DATABASE \`${dbName}\``);
+  } finally {
+    await admin.close();
+  }
+
+  try {
+    await verifyUpgrade({
+      dialect: 'mysql',
+      databaseUrl: isolatedUrl,
+      openRawSql: () => openMysql(isolatedUrl),
+    });
+  } finally {
+    const cleanup = await openMysql(baseUrl);
+    try {
+      await cleanup.exec(`DROP DATABASE IF EXISTS \`${dbName}\``);
+    } finally {
+      await cleanup.close();
+    }
+  }
+});

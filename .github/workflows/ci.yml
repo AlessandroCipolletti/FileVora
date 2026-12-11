@@ -45,6 +45,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm build
       - run: pnpm manifest:check
+      - run: pnpm schema:check
 
   test:
     name: test (Node ${{ matrix.node-version }})
@@ -171,7 +172,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: pnpm build
-      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec --test-timeout=120000 --test-force-exit test/stored-sql.test.ts test/postgres-metadata.test.ts
+      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec --test-timeout=120000 --test-force-exit test/stored-sql.test.ts test/postgres-metadata.test.ts test/schema-upgrade.test.ts
 
   test-mysql:
     name: test-mysql
@@ -205,7 +206,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: pnpm build
-      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec --test-timeout=120000 --test-force-exit test/stored-sql.test.ts
+      - run: pnpm --filter filevora exec node --experimental-strip-types --test --test-reporter=spec --test-timeout=120000 --test-force-exit test/stored-sql.test.ts test/schema-upgrade.test.ts
 
   test-pack:
     name: test-pack
