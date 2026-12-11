@@ -26,6 +26,24 @@
       "items": { "type": "string", "pattern": "^[a-z_]+$" },
       "uniqueItems": true
     },
+    "capability_requirements": {
+      "type": "object",
+      "description": "External services or binaries a capability needs, beyond the npm package. Keys are capability ids.",
+      "propertyNames": { "pattern": "^[a-z_]+$" },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "ffmpeg",
+            "pdftoppm",
+            "soffice",
+            "clamav",
+            "gemini_api_key"
+          ]
+        },
+        "uniqueItems": true
+      }
+    },
     "required_services": {
       "type": "array",
       "items": { "enum": ["database", "redis", "s3"] },

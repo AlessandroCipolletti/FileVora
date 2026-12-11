@@ -152,3 +152,123 @@ test('capabilities.json and filevora.integration.json satisfy their schema contr
     'packages/filevora/filevora.integration.json differs from root',
   );
 });
+
+/**
+ * Each integration capability id lists the tested features it covers. A feature can cover several ids.
+ * Keep this table in sync with filevora.integration.json. The test below fails on any gap.
+ */
+const CAPABILITY_FEATURES: Record<string, string[]> = {
+  resumable_uploads: ['resumableUpload', 'uploadHistory'],
+  direct_upload: ['directUpload'],
+  upload_progress: ['uploadProgress'],
+  processing_progress: ['processingProgress'],
+  http_api: ['httpUpload'],
+  framework_helpers: ['frameworkHelpers'],
+  background_worker: ['durableQueue', 'embeddedWorker'],
+  image_processing: ['imageProcessing', 'heicIngest'],
+  video_processing: ['videoProcessing', 'videoThumbnails', 'audioOnlyWebm'],
+  audio_processing: ['audioProcessing', 'audioTools'],
+  pdf_processing: ['pdfExtraction', 'pdfPageThumbnails', 'pdfTools'],
+  tabular_extraction: ['tabularNormalization'],
+  transform: ['transform'],
+  presets: ['namedPresets', 'mediaLibraryPreset'],
+  url_import: ['urlImport'],
+  malware_scan: ['malwareScan'],
+  exif_strip: ['exifStrip'],
+  s3_storage: ['s3Storage'],
+  metadata_databases: ['sqliteMetadata', 'postgresMetadata', 'metadataModes'],
+  signed_delivery: ['signedDelivery', 'deliveryUrlCache'],
+  access_control: ['storageProxy', 'downloadTickets'],
+  retention: ['retention'],
+  webhooks: ['webhooks'],
+  diagnostics: ['doctor', 'aiDiagnostics'],
+  asset_descriptions: ['assetDescriptions'],
+  semantic_search: ['semanticSearch'],
+  list_filters: ['assetListFilters'],
+  host_fields: [
+    'hostAttrs',
+    'manualTags',
+    'textAssets',
+    'favorites',
+    'libraryHidden',
+  ],
+  library_methods: ['libraryMethods'],
+  test_helpers: ['testHelpers'],
+  mcp: ['mcpServer'],
+};
+
+/** Tested features that describe the package's own behavior, not a capability an agent chooses. Keep this short. */
+const INTERNAL_FEATURES = new Set([
+  'configValidation',
+  'errorCatalog',
+  'browserServerSplit',
+  'managedProviderRejected',
+]);
+
+test('integration capabilities and tested features map to each other', () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(root, 'docs/agents/capabilities.json'), 'utf8'),
+  ) as { features: Record<string, string> };
+  const integration = JSON.parse(
+    readFileSync(path.join(root, 'filevora.integration.json'), 'utf8'),
+  ) as {
+    capabilities: string[];
+    capability_requirements?: Record<string, string[]>;
+  };
+
+  assert.deepEqual(
+    [...integration.capabilities].sort(),
+    Object.keys(CAPABILITY_FEATURES).sort(),
+    'every integration capability needs a feature mapping, and the mapping may not list extras',
+  );
+
+  for (const [id, features] of Object.entries(CAPABILITY_FEATURES)) {
+    assert.ok(features.length > 0, `${id} maps to no features`);
+    for (const feature of features) {
+      assert.equal(
+        manifest.features[feature],
+        'tested',
+        `${id} maps to ${feature}, which is not tested in capabilities.json`,
+      );
+    }
+  }
+
+  const mapped = new Set(Object.values(CAPABILITY_FEATURES).flat());
+  for (const [feature, status] of Object.entries(manifest.features)) {
+    if (status !== 'tested') continue;
+    assert.ok(
+      mapped.has(feature) || INTERNAL_FEATURES.has(feature),
+      `tested feature ${feature} is neither an integration capability nor internal`,
+    );
+  }
+  for (const feature of INTERNAL_FEATURES) {
+    assert.equal(
+      manifest.features[feature],
+      'tested',
+      `${feature} is internal but not tested`,
+    );
+  }
+  assert.ok(INTERNAL_FEATURES.size <= 5, 'keep the internal allowlist short');
+
+  const allowedRequirements = new Set([
+    'ffmpeg',
+    'pdftoppm',
+    'soffice',
+    'clamav',
+    'gemini_api_key',
+  ]);
+  for (const [id, requirements] of Object.entries(
+    integration.capability_requirements ?? {},
+  )) {
+    assert.ok(
+      integration.capabilities.includes(id),
+      `capability_requirements key ${id} is not an integration capability`,
+    );
+    for (const requirement of requirements) {
+      assert.ok(
+        allowedRequirements.has(requirement),
+        `${id} requires unknown ${requirement}`,
+      );
+    }
+  }
+});

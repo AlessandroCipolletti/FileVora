@@ -99,6 +99,12 @@
     "deliveryUrlCache": "tested",
     "storageProxy": "tested",
     "downloadTickets": "tested",
+    "malwareScan": "tested",
+    "exifStrip": "tested",
+    "urlImport": "tested",
+    "transform": "tested",
+    "mcpServer": "tested",
+    "testHelpers": "tested",
     "ocr": "unsupported"
   },
   "productionUsage": [
