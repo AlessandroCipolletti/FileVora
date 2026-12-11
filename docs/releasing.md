@@ -9,10 +9,10 @@ pnpm release minor              # 0.1.1 -> 0.2.0
 pnpm release major              # 0.2.0 -> 1.0.0
 pnpm release prerelease         # 0.2.0 -> 0.2.1-beta.0, then beta.1, ... published with --tag next
 pnpm release rc                 # 0.2.0 -> 0.2.1-rc.0, then rc.1, ... published with --tag next
-pnpm release 0.1.0              # explicit version: the first publish of the version already in package.json
+pnpm release 1.0.0              # explicit version: publish a specific X.Y.Z, X.Y.Z-beta.N, or X.Y.Z-rc.N
 ```
 
-An explicit version must parse as `X.Y.Z`, `X.Y.Z-beta.N`, or `X.Y.Z-rc.N` and must not be lower than the current one. The first release uses it, because `0.1.0` is already in `packages/filevora/package.json` and `CHANGELOG.md` has its entry as the undated top heading.
+An explicit version must parse as `X.Y.Z`, `X.Y.Z-beta.N`, or `X.Y.Z-rc.N` and must not be lower than the current one in `packages/filevora/package.json`.
 
 `prerelease` and `rc` increment when the current version already uses that id. Otherwise they start at `.0`. From a stable version that is the next patch (`0.2.0` becomes `0.2.1-rc.0`). From the other prerelease id it stays on the same patch (`0.2.1-beta.2` becomes `0.2.1-rc.0`). `patch`, `minor`, or `major` from a prerelease drops the suffix and publishes the stable version (`0.2.1-rc.2` with `patch` becomes `0.2.1`).
 

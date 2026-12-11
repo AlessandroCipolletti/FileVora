@@ -55,10 +55,10 @@ test('two BullMQ workers share one Redis queue and each job runs once', async ()
       runWorker({ once: true, options: opts }),
       runWorker({ once: true, options: opts }),
     ]);
-    const listed = await files.listAssetIds({}, { principal: principalA });
-    assert.deepEqual(listed.assetIds.sort(), ids.sort());
-    const other = await files.listAssetIds({}, { principal: principalB });
-    assert.deepEqual(other.assetIds, []);
+    const listed = await files.listFileIds({}, { principal: principalA });
+    assert.deepEqual(listed.fileIds.sort(), ids.sort());
+    const other = await files.listFileIds({}, { principal: principalB });
+    assert.deepEqual(other.fileIds, []);
     const sql = openSqlite(path.join(dir, 'meta.sqlite'));
     const stored = await sql.get<{ original_object_key: string }>(
       'SELECT original_object_key FROM filevora_assets WHERE id = ?',

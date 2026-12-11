@@ -293,7 +293,7 @@ const many = await files.getMany([file.id, imported.id], ctx);
 
 **`list(query, ctx): Promise<Page<FileRecord>>`** lists the tenant's assets. `query` (`ListQueryInput`) takes `type`, `createdFrom`/`createdTo`, `updatedFrom`/`updatedTo`, `mime`, `filename`, `sizeMin`/`sizeMax`, `durationMin`/`durationMax`, `widthMin`/`heightMin`, `status`, `visibility`, `preset`, `sort`, `order`, `limit`, and `cursor`. `q`, `descriptionStatus`, and `hasDescription` need a Gemini key. Error: `LIST_QUERY_INVALID`. See [docs/list.md](docs/list.md).
 
-**`listAssetIds({ limit?, cursor? }, ctx): Promise<{ fileIds, nextCursor }>`** returns ids only. Stored mode only.
+**`listFileIds({ limit?, cursor? }, ctx): Promise<{ fileIds, nextCursor }>`** returns ids only.
 
 ```ts
 const page = await files.list({ type: 'image', sort: 'created', order: 'desc', limit: 20 }, ctx);

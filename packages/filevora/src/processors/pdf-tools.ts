@@ -56,10 +56,10 @@ export async function describePdf(bytes: Uint8Array): Promise<PdfDescription> {
 export async function mergePdfBuffers(parts: Uint8Array[]): Promise<Buffer> {
   if (parts.length < 2) {
     throw fail('TRANSFORM_REJECTED', {
-      message: 'Merge needs at least two PDF assets.',
+      message: 'Merge needs at least two PDF files.',
       context: {
-        field: 'assetIds',
-        reason: 'Merge needs at least two PDF assets.',
+        field: 'fileIds',
+        reason: 'Merge needs at least two PDF files.',
         detectedType: 'application/pdf',
         validOperations: ['pdf.text', 'pdf.pages', 'pdf.removePages'],
       },

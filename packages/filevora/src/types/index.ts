@@ -144,7 +144,7 @@ export interface FileRecord {
   libraryHidden: boolean;
   /** Set for text-only assets that have no object bytes. */
   textContent: string | null;
-  /** True when the current principal has favorited this asset. Stored mode only. */
+  /** True when the current principal has favorited this file. */
   favorited?: boolean;
   pinned: boolean;
   createdAt: string;
@@ -443,7 +443,7 @@ export interface ProcessRequest {
 }
 
 export interface StorageCapabilities {
-  driver: 's3' | 'managed';
+  driver: 's3';
   multipart: boolean;
   presignedUpload: boolean;
   presignedDownload: boolean;
@@ -512,8 +512,7 @@ export interface SignedUrl {
 }
 
 /**
- * Object storage. Filesystem and S3 implement this. `managed` is reserved and
- * must not be constructed in this package.
+ * S3-compatible object storage driver.
  */
 export interface StorageDriver {
   capabilities(): StorageCapabilities;
@@ -542,7 +541,7 @@ export interface StorageDriver {
   ): Promise<Array<{ key: string; bytes: number; modifiedAt: string | null }>>;
   /** Absolute path when the object is already a local file. */
   localPath?(key: string): string;
-  /** Release sockets. Filesystem storage has nothing to close. */
+  /** Release sockets and underlying client resources. */
   close?(): Promise<void>;
 }
 

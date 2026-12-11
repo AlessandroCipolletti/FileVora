@@ -821,10 +821,10 @@ export class FileService {
       const record = await this.get(assetId, ctx);
       if (record.detectedMime !== 'application/pdf') {
         throw fail('TRANSFORM_REJECTED', {
-          message: `Asset ${assetId} is not a PDF.`,
+          message: `File ${assetId} is not a PDF.`,
           context: {
-            field: 'assetIds',
-            reason: `Asset ${assetId} is ${record.detectedMime ?? 'unknown'}.`,
+            field: 'fileIds',
+            reason: `File ${assetId} is ${record.detectedMime ?? 'unknown'}.`,
             detectedType: record.detectedMime,
             validOperations: ['pdf.text', 'pdf.pages', 'pdf.removePages'],
           },
@@ -2211,13 +2211,13 @@ export class FileService {
     return assets;
   }
 
-  async listAssetIds(
+  async listFileIds(
     query: { limit?: number; cursor?: string },
     ctx: RequestContext,
-  ): Promise<{ assetIds: string[]; nextCursor: string | null }> {
+  ): Promise<{ fileIds: string[]; nextCursor: string | null }> {
     const page = await this.list(query, ctx);
     return {
-      assetIds: page.items.map((item) => item.id),
+      fileIds: page.items.map((item) => item.id),
       nextCursor: page.nextCursor,
     };
   }

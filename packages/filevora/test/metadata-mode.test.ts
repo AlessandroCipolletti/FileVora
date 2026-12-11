@@ -135,8 +135,8 @@ test('stored database lists ids from the host database', async () => {
     );
     const page = await stack.files.list({ kind: 'image' }, { principal });
     assert.equal(page.items[0]?.id, file.id);
-    const ids = await stack.files.listAssetIds({}, { principal });
-    assert.deepEqual(ids.assetIds, [file.id]);
+    const ids = await stack.files.listFileIds({}, { principal });
+    assert.deepEqual(ids.fileIds, [file.id]);
     const database = path.join(dir, 'meta.sqlite');
     const db = new DatabaseSync(database);
     db.prepare(

@@ -156,7 +156,7 @@ All upload routes live under `/uploads/*`, all file routes live under `/files/*`
 | `Upload` (was `UploadSession`) | `assetId`, `fileId` | `fileId` only (`assetId` removed) |
 | `AssetInfo` | `assetId` | `fileId` |
 | `DeliveryResult` | `assetId` | `fileId` |
-| `files.listAssetIds()` response | `{ assetIds, nextCursor }` | `{ fileIds, nextCursor }` |
+| `files.listFileIds()` (was `listAssetIds()`) response | `{ assetIds, nextCursor }` | `{ fileIds, nextCursor }` |
 
 ### Progress events and webhooks
 
@@ -178,6 +178,7 @@ All upload routes live under `/uploads/*`, all file routes live under `/files/*`
 | `filevora/server` method | `files.getUploadSession(...)` | `files.getUpload(...)` |
 | `filevora/server` method | `files.describeAsset(...)` | `files.describeFile(...)` |
 | `filevora/server` method | `files.createTextAsset(...)` | `files.createTextFile(...)` |
+| `filevora/server` method | `files.listAssetIds(...)` | `files.listFileIds(...)` (returns `{ fileIds, nextCursor }`) |
 | `filevora/types` type | `UploadSession` | `Upload` |
 | `filevora/types` `FileOperation` | `'session.create'`, `'session.read'`, `'session.write'`, `'session.complete'`, `'session.abort'` | `'upload.create'`, `'upload.read'`, `'upload.write'`, `'upload.complete'`, `'upload.abort'` |
 | `filevora/http` `MatchedRoute` | `route.sessionId` | `route.uploadId` |
@@ -219,7 +220,7 @@ See [docs/stability.md](stability.md#audited-safe-defaults) for the complete aud
 
 - **Managed / cloud mode (`provider`, `cloud`, `FILES_PROVIDER`, `FILES_CLOUD_*`, `ManagedProvider`, `FEATURE_NOT_AVAILABLE`)**: removed. Filevora is a self-hosted SDK using your database, Redis, and S3-compatible bucket.
 - **Dead driver/mode switches (`storage.driver`, `storage.root`, `metadata.mode`, `metadata.driver`, `metadata.filename`, `queue.driver`, `queue.pollIntervalMs`, `processing.mode: 'inline' | 'cloud'`)**: removed. Configure `database.url` (scheme picks PostgreSQL, MySQL/MariaDB, or SQLite), `queue.redisUrl`, `storage.s3`, and `processing.tempDir`.
-- **`GET /assets`**: removed. Use `GET /files` (or `files.listAssetIds()` in process).
+- **`GET /assets`**: removed. Use `GET /files` (or `files.listFileIds()` in process).
 - **Unused legacy webhook helpers (`signWebhook`, `verifyWebhook`, `assertWebhookTarget`)**: removed from internal diagnostics. Use `verifyWebhookSignature` from `filevora/server`.
 
 ---
