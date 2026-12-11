@@ -11,29 +11,13 @@ export const PROCESSING_QUEUE = 'filevora-processing';
 export type { ProcessingJobData } from './job-data.js';
 
 const queues = new Map<string, Queue<ProcessingJobData>>();
-let queueRoot: string | undefined;
-
-/** Remember the storage root so progress and runner PIDs can live on disk. */
-export function bindProcessingQueueRoot(root: string): void {
-  queueRoot = path.resolve(root);
-}
-
-export function processingQueueRoot(scope?: string): string {
-  return path.resolve(
-    scope || queueRoot || process.env.FILES_STORAGE_ROOT || './.files/objects',
-  );
-}
 
 /** Redis URL. Processing always uses BullMQ. */
 export async function optionalRedisUrl(input: {
   env: string;
   redisUrl?: string;
 }): Promise<string> {
-  const configured =
-    input.redisUrl ||
-    process.env.REDIS_URL ||
-    process.env.FILES_REDIS_URL ||
-    '';
+  const configured = input.redisUrl || process.env.REDIS_URL || '';
   if (!configured) {
     throw fail('INVALID_CONFIG', {
       message:
@@ -47,22 +31,22 @@ export async function optionalRedisUrl(input: {
 
 /**
  * Test processes share one Redis. Scope them by the metadata database.
- * Object storage is one bucket, so the storage root is not unique per test.
+ * Object storage is one bucket, so the bucket name is not unique per test.
  */
 export function queueScope(config: {
   env: string;
-  storage: { root: string };
-  metadata?: { filename?: string; url?: string; schema?: string };
+  database?: { filename?: string; url?: string; schema?: string };
+  processing?: { tempDir?: string };
 }): string {
   if (config.env === 'test') {
-    const database = config.metadata?.filename || config.metadata?.url;
+    const database = config.database?.filename || config.database?.url;
     if (database) {
-      return config.metadata?.schema
-        ? `${database}#${config.metadata.schema}`
+      return config.database?.schema
+        ? `${database}#${config.database.schema}`
         : database;
     }
   }
-  return config.storage.root;
+  return config.processing?.tempDir ?? '';
 }
 
 /** Test processes share one Redis. Isolate their queues by metadata file. */
@@ -261,7 +245,7 @@ export async function closeProcessingQueue(input: {
   env: string;
   scope?: string;
 }): Promise<void> {
-  const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
+  const url = process.env.REDIS_URL;
   if (!url) return;
   const cacheKey = `${processingQueueName(input.env, input.scope)}|${url}`;
   const queue = queues.get(cacheKey);
@@ -289,7 +273,7 @@ export async function recordRunnerPid(
   jobId: string,
   pid: number | null,
 ): Promise<void> {
-  const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
+  const url = process.env.REDIS_URL;
   if (!url) return;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
@@ -301,7 +285,7 @@ export async function recordRunnerPid(
 }
 
 export async function readRunnerPid(jobId: string): Promise<number | null> {
-  const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
+  const url = process.env.REDIS_URL;
   if (!url) return null;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
@@ -334,7 +318,7 @@ export async function recordProcessingProgress(
 ): Promise<void> {
   const bounded = Math.min(1, Math.max(0, ratio));
   const eta = estimateRemainingMs(startedAtMs, bounded, Date.now());
-  const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
+  const url = process.env.REDIS_URL;
   if (!url) return;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
@@ -356,7 +340,7 @@ export async function readProcessingProgress(fileId: string): Promise<{
   total: number | null;
 }> {
   const empty = { ratio: null, etaMs: null, received: null, total: null };
-  const url = process.env.REDIS_URL || process.env.FILES_REDIS_URL;
+  const url = process.env.REDIS_URL;
   if (!url) return empty;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {

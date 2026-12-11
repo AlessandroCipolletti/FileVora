@@ -1,8 +1,13 @@
+import {
+  ENV_OPTION_MAP,
+  type EnvVarKey,
+} from '../packages/filevora/dist/config/schema.js';
 import { ERROR_CATALOG } from '../packages/filevora/dist/errors/catalog.js';
 import { HTTP_ROUTES } from '../packages/filevora/dist/http/route-table.js';
-import type { Manifest } from '../packages/filevora/dist/manifest/build.js';
 
-export function buildOpenApi(manifest: Manifest): Record<string, unknown> {
+export function buildOpenApi(
+  manifest: Record<string, unknown>,
+): Record<string, unknown> {
   const paths: Record<string, Record<string, unknown>> = {};
   for (const route of HTTP_ROUTES) {
     const openApiPath = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
@@ -88,7 +93,7 @@ export function buildOpenApi(manifest: Manifest): Record<string, unknown> {
     openapi: '3.1.0',
     info: {
       title: 'Filevora HTTP API',
-      version: manifest.packageVersion,
+      version: String(manifest.version ?? '1.0.0'),
       description:
         'Framework-neutral HTTP routes served by createFilesHandler() from filevora/http.',
     },
@@ -151,6 +156,20 @@ export function renderErrorsTable(): string {
   );
 }
 
+export function renderEnvTable(): string {
+  const keys = Object.keys(ENV_OPTION_MAP) as EnvVarKey[];
+  const rows = keys.map((key) => {
+    const entry = ENV_OPTION_MAP[key];
+    const def = entry.default === null ? '—' : `\`${String(entry.default)}\``;
+    return `| \`${key}\` | \`${entry.option}\` | ${def} |`;
+  });
+  return [
+    '| Environment variable | `FilesOptions` path | Default |',
+    '| --- | --- | --- |',
+    ...rows,
+  ].join('\n');
+}
+
 export function buildConfigSchema(): Record<string, unknown> {
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -159,34 +178,50 @@ export function buildConfigSchema(): Record<string, unknown> {
     type: 'object',
     additionalProperties: false,
     properties: {
-      provider: {
-        type: 'string',
-        enum: ['embedded', 'distributed'],
-        default: 'embedded',
-      },
       env: {
         type: 'string',
         enum: ['development', 'test', 'production'],
       },
       runtime: {
         type: 'string',
-        enum: ['node', 'serverless', 'edge'],
+        enum: ['long-running', 'serverless', 'edge'],
       },
       singleHostAcknowledged: { type: 'boolean' },
+      strict: { type: 'boolean' },
+      publicBaseUrl: { type: 'string' },
       signingSecret: { type: 'string', minLength: 16 },
       signingSecrets: {
         type: 'array',
         items: { type: 'string', minLength: 16 },
-        minItems: 1,
+        maxItems: 8,
+      },
+      database: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          url: { type: 'string', minLength: 1 },
+          schema: { type: 'string', minLength: 1 },
+          autoMigrate: { type: 'boolean' },
+        },
+      },
+      queue: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          redisUrl: { type: 'string', minLength: 1 },
+          maxAttempts: { type: 'integer', minimum: 1, maximum: 20 },
+          leaseSeconds: { type: 'integer', minimum: 1, maximum: 3600 },
+          timeoutSeconds: { type: 'integer', minimum: 1, maximum: 86400 },
+          backoffBaseMs: { type: 'integer', minimum: 100, maximum: 60000 },
+        },
       },
       storage: {
         type: 'object',
-        required: ['driver', 's3'],
+        additionalProperties: false,
         properties: {
-          driver: { const: 's3' },
           s3: {
             type: 'object',
-            required: ['bucket'],
+            additionalProperties: false,
             properties: {
               endpoint: { type: 'string' },
               region: { type: 'string' },
@@ -197,40 +232,27 @@ export function buildConfigSchema(): Record<string, unknown> {
               forcePathStyle: { type: 'boolean' },
               multipartThresholdBytes: { type: 'integer', minimum: 1 },
               partSizeBytes: { type: 'integer', minimum: 1 },
-              signedUrlTtlSeconds: { type: 'integer', minimum: 1 },
-              uploadGrantTtlSeconds: { type: 'integer', minimum: 1 },
+              signedUrlTtlSeconds: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 86400,
+              },
+              uploadGrantTtlSeconds: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 86400,
+              },
             },
           },
         },
       },
-      metadata: {
-        type: 'object',
-        properties: {
-          mode: { const: 'stored' },
-          url: { type: 'string', minLength: 1 },
-          filename: { type: 'string', minLength: 1 },
-          schema: { type: 'string', minLength: 1 },
-          autoMigrate: { type: 'boolean' },
-        },
-      },
-      queue: {
-        type: 'object',
-        properties: {
-          driver: { const: 'bullmq' },
-          redisUrl: { type: 'string', minLength: 1 },
-          pollIntervalMs: { type: 'integer', minimum: 1 },
-          maxAttempts: { type: 'integer', minimum: 1, maximum: 20 },
-          leaseSeconds: { type: 'integer', minimum: 1, maximum: 3600 },
-          timeoutSeconds: { type: 'integer', minimum: 1, maximum: 86400 },
-          backoffBaseMs: { type: 'integer', minimum: 100, maximum: 60000 },
-        },
-      },
       processing: {
         type: 'object',
+        additionalProperties: false,
         properties: {
           mode: {
             type: 'string',
-            enum: ['worker', 'inline', 'distributed', 'sync'],
+            enum: ['worker', 'distributed', 'sync'],
           },
           spawn: { type: 'string', enum: ['on-demand', 'never'] },
           concurrency: { type: 'integer', minimum: 1, maximum: 32 },
@@ -241,33 +263,149 @@ export function buildConfigSchema(): Record<string, unknown> {
           ffprobePath: { type: 'string', minLength: 1 },
           videoMaxDurationSeconds: { type: 'integer', minimum: 1 },
           videoMaxOutputHeight: { type: 'integer', minimum: 16, maximum: 4320 },
+          imageMaxPixels: { type: 'integer', minimum: 1 },
         },
       },
       upload: {
         type: 'object',
+        additionalProperties: false,
         properties: {
-          chunkBytes: { type: 'integer', minimum: 1 },
-          maxFileBytes: { type: 'integer', minimum: 1 },
-          sessionTtlSeconds: { type: 'integer', minimum: 1 },
+          chunkBytes: { type: 'integer', minimum: 65536 },
+          partConcurrency: { type: 'integer', minimum: 1, maximum: 16 },
+          fileConcurrency: { type: 'integer', minimum: 1, maximum: 16 },
+          retryMaxAttempts: { type: 'integer', minimum: 1, maximum: 10 },
+          sessionTtlSeconds: { type: 'integer', minimum: 60, maximum: 604800 },
         },
       },
-      defaults: {
+      delivery: {
         type: 'object',
+        additionalProperties: false,
         properties: {
-          preset: { type: 'string' },
-          visibility: { type: 'string', enum: ['private', 'public'] },
-          allowPublicFiles: { type: 'boolean' },
-          allowedMimeTypes: { type: 'array', items: { type: 'string' } },
+          urlTtlSeconds: { type: 'integer', minimum: 30, maximum: 86400 },
+          accessLoggingEnabled: { type: 'boolean' },
+          cacheEnabled: { type: 'boolean' },
+          cacheTtlSeconds: { type: 'integer', minimum: 30, maximum: 86400 },
         },
       },
       retention: {
         type: 'object',
+        additionalProperties: false,
         properties: {
           enabled: { type: 'boolean' },
-          maxAgeDays: { type: 'integer', minimum: 1 },
-          unusedAfterDays: { type: 'integer', minimum: 1 },
-          cleanupIntervalMinutes: { type: 'integer', minimum: 1 },
+          maxAgeDays: { type: ['integer', 'null'], minimum: 1 },
+          unusedAfterDays: { type: ['integer', 'null'], minimum: 1 },
+          inactivityEvidence: {
+            type: 'string',
+            enum: ['application-touch', 'url-issued', 'proxy-access'],
+          },
+          gracePeriodDays: { type: 'integer', minimum: 0, maximum: 3650 },
+          keepOriginal: { type: 'boolean' },
+          cleanupIntervalMinutes: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 10080,
+          },
         },
+      },
+      descriptions: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          enabled: { type: 'boolean' },
+          apiKey: { type: 'string', minLength: 1 },
+          model: { type: 'string', minLength: 1 },
+          videoHeight: { type: 'integer', minimum: 144, maximum: 2160 },
+          retryDelayMs: { type: 'integer', minimum: 0, maximum: 60000 },
+        },
+      },
+      search: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          embeddingModel: { type: 'string', minLength: 1 },
+          embeddingDimensions: { type: 'integer', minimum: 128, maximum: 3072 },
+          minScore: { type: 'number', minimum: 0, maximum: 1 },
+          maxResults: { type: 'integer', minimum: 1, maximum: 1000 },
+        },
+      },
+      diagnostics: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          aiEnabled: { type: 'boolean' },
+          aiProvider: {
+            type: 'string',
+            enum: ['openai', 'anthropic', 'gemini', 'custom'],
+          },
+          aiModel: { type: 'string', minLength: 1 },
+          aiMaxCostUsd: { type: 'number', minimum: 0, maximum: 100 },
+          aiRedact: { type: 'boolean' },
+        },
+      },
+      safety: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          exif: { type: 'string', enum: ['gps', 'all', 'none'] },
+          typeMaxBytes: {
+            type: 'object',
+            additionalProperties: { type: 'integer', minimum: 1 },
+          },
+          malwareScan: { type: 'string', enum: ['off', 'clamav'] },
+          clamavHost: { type: 'string', minLength: 1 },
+          clamavPort: { type: 'integer', minimum: 1, maximum: 65535 },
+        },
+      },
+      remote: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          maxBytes: { type: 'integer', minimum: 1 },
+          connectTimeoutMs: { type: 'integer', minimum: 100, maximum: 120000 },
+          timeoutMs: { type: 'integer', minimum: 100, maximum: 3600000 },
+          maxRedirects: { type: 'integer', minimum: 0, maximum: 10 },
+          allowedPorts: {
+            type: 'array',
+            items: { type: 'integer', minimum: 1, maximum: 65535 },
+          },
+          allowPrivate: { type: 'boolean' },
+          allowHosts: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+          },
+          denyHosts: { type: 'array', items: { type: 'string', minLength: 1 } },
+        },
+      },
+      webhooks: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          allowLoopback: { type: 'boolean' },
+          url: { type: 'string' },
+          secret: { type: 'string', minLength: 1 },
+        },
+      },
+      defaults: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          visibility: { type: 'string', enum: ['private', 'public'] },
+          preserveOriginal: { type: 'boolean' },
+          preset: { type: 'string', minLength: 1 },
+          thumbnailWidth: { type: 'integer', enum: [320, 480] },
+          maxFileBytes: { type: 'integer', minimum: 1 },
+          allowedMimeTypes: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+          },
+          maxFilesPerBatch: { type: 'integer', minimum: 1, maximum: 100 },
+          tenantQuotaBytes: { type: 'integer', minimum: 1 },
+          allowPublicFiles: { type: 'boolean' },
+        },
+      },
+      presets: {
+        type: 'object',
+        additionalProperties: true,
       },
     },
   };

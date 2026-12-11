@@ -16,6 +16,6 @@ Filevora is one npm package. Public imports:
 
 The host application owns identity and business records. Filevora owns bytes, upload sessions, versions, and jobs.
 
-Object bytes are S3 or MinIO. There is no filesystem object store. Metadata is the host database: PostgreSQL, MySQL or MariaDB, or SQLite. Processing jobs are BullMQ on `REDIS_URL`. `provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+Object bytes are S3 or MinIO. There is no filesystem object store. Metadata is the host database: PostgreSQL, MySQL or MariaDB, or SQLite. Processing jobs are BullMQ on `REDIS_URL`.
 
 Importing the SDK does not spawn a worker. `createFiles` validates configuration and opens the database on the first call. Run `filevora worker` as a separate process. See `adr/0023-stored-s3-redis.md`.

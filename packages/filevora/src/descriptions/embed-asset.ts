@@ -97,8 +97,8 @@ export async function embedAsset(
         [
           row.id,
           row.tenant_id,
-          config.gemini.embeddingModel,
-          config.gemini.embeddingDimensions,
+          config.search.embeddingModel,
+          config.search.embeddingDimensions,
           embedding,
           source,
           canonical.contentHash,

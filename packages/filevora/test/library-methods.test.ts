@@ -204,7 +204,7 @@ test('doctor, migrate, and listPresets run in process', async () => {
   });
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-library-'));
   const storedStack = await startLocalStack(dir, {
-    metadata: { mode: 'stored', url: `sqlite://${path.join(dir, 'h.sqlite')}` },
+    database: { url: `sqlite://${path.join(dir, 'h.sqlite')}` },
     processing: { mode: 'sync', spawn: 'never' },
   });
   const stored = storedStack.files;

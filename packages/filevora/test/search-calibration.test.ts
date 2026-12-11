@@ -374,7 +374,7 @@ async function loadFilesFixture(
       MIME_BY_EXTENSION[path.extname(file).toLowerCase()] ??
       'application/octet-stream';
     const override = overrides.get(file);
-    const ffprobePath = process.env.FILES_FFPROBE_PATH ?? 'ffprobe';
+    const ffprobePath = process.env.FILEVORA_FFPROBE_PATH ?? 'ffprobe';
     let prepared = await prepareEmbeddingFile({
       bytes: raw,
       mime,
@@ -384,7 +384,7 @@ async function loadFilesFixture(
     if ('reason' in prepared && mime.startsWith('audio/')) {
       const converted = await convertAudioToMp3({
         sourcePath: path.join(dir, file),
-        ffmpegPath: process.env.FILES_FFMPEG_PATH ?? 'ffmpeg',
+        ffmpegPath: process.env.FILEVORA_FFMPEG_PATH ?? 'ffmpeg',
       });
       prepared =
         'file' in converted

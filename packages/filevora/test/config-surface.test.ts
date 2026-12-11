@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { resolveConfig } from '../dist/config/load.js';
+import {
+  ENV_OPTION_MAP,
+  envSchema,
+  type EnvVarKey,
+} from '../dist/config/schema.js';
+import { runDoctor } from '../dist/diagnostics/doctor.js';
+import { readManifest } from '../dist/manifest/index.js';
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(testDir, '..', '..', '..');
+
+const LEGACY_PREFIX = ['FILES', ''].join('_');
+
+type ManifestCatalog = {
+  env: Array<{ key: string; option: string }>;
+  config: Array<{ key: string; type: string }>;
+};
+
+function readPath(obj: unknown, dottedPath: string): unknown {
+  let current: unknown = obj;
+  for (const segment of dottedPath.split('.')) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
+  FILEVORA_ENV: 'test',
+  FILEVORA_RUNTIME: 'long-running',
+  FILEVORA_SINGLE_HOST_ACK: 'true',
+  FILEVORA_CONFIG_STRICT: 'true',
+  FILEVORA_PUBLIC_BASE_URL: 'https://files.example.test',
+  FILEVORA_SIGNING_SECRET: 'sample-signing-secret-0123456789',
+  FILEVORA_DATABASE_URL: 'sqlite://./sample-config-surface.sqlite',
+  FILEVORA_DATABASE_SCHEMA: 'custom_schema',
+  FILEVORA_AUTO_MIGRATE: 'false',
+  REDIS_URL: 'redis://127.0.0.1:16379',
+  FILEVORA_JOB_MAX_ATTEMPTS: '5',
+  FILEVORA_JOB_LEASE_SECONDS: '90',
+  FILEVORA_JOB_TIMEOUT_SECONDS: '120',
+  FILEVORA_JOB_BACKOFF_BASE_MS: '500',
+  FILEVORA_S3_BUCKET: 'sample-bucket',
+  FILEVORA_S3_REGION: 'eu-west-1',
+  FILEVORA_S3_ENDPOINT: 'http://127.0.0.1:19000',
+  FILEVORA_S3_ACCESS_KEY_ID: 'sample-access-key',
+  FILEVORA_S3_SECRET_ACCESS_KEY: 'sample-secret-key',
+  FILEVORA_S3_SESSION_TOKEN: 'sample-session-token',
+  FILEVORA_S3_FORCE_PATH_STYLE: 'true',
+  FILEVORA_S3_MULTIPART_THRESHOLD_BYTES: '8388608',
+  FILEVORA_S3_PART_SIZE_BYTES: '5242880',
+  FILEVORA_S3_UPLOAD_GRANT_TTL_SECONDS: '600',
+  FILEVORA_S3_SIGNED_URL_TTL_SECONDS: '300',
+  FILEVORA_PROCESSING_MODE: 'sync',
+  FILEVORA_WORKER_AUTOSPAWN: 'false',
+  FILEVORA_WORKER_CONCURRENCY: '3',
+  FILEVORA_WORKER_TEMP_DIR: '/tmp/filevora-sample',
+  FILEVORA_WORKER_TEMP_MAX_BYTES: '104857600',
+  FILEVORA_WORKER_SHUTDOWN_GRACE_MS: '1500',
+  FILEVORA_FFMPEG_PATH: '/usr/local/bin/ffmpeg',
+  FILEVORA_FFPROBE_PATH: '/usr/local/bin/ffprobe',
+  FILEVORA_VIDEO_MAX_DURATION_SECONDS: '600',
+  FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT: '720',
+  FILEVORA_IMAGE_MAX_PIXELS: '10000000',
+  FILEVORA_UPLOAD_CHUNK_BYTES: '1048576',
+  FILEVORA_UPLOAD_SESSION_TTL_SECONDS: '7200',
+  FILEVORA_DELIVERY_URL_TTL_SECONDS: '600',
+  FILEVORA_ACCESS_LOGGING_ENABLED: 'true',
+  FILEVORA_DELIVERY_URL_CACHE_ENABLED: 'false',
+  FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS: '120',
+  FILEVORA_RETENTION_ENABLED: 'true',
+  FILEVORA_RETENTION_MAX_AGE_DAYS: '30',
+  FILEVORA_UNUSED_RETENTION_DAYS: '14',
+  FILEVORA_INACTIVITY_EVIDENCE: 'url-issued',
+  FILEVORA_RETENTION_GRACE_DAYS: '3',
+  FILEVORA_CLEANUP_INTERVAL_MINUTES: '30',
+  FILEVORA_DIAGNOSTICS_AI_ENABLED: 'true',
+  FILEVORA_DIAGNOSTICS_AI_PROVIDER: 'gemini',
+  FILEVORA_DIAGNOSTICS_AI_MODEL: 'gemini-2.5-flash',
+  FILEVORA_DIAGNOSTICS_AI_REDACT: 'true',
+  FILEVORA_DIAGNOSTICS_AI_MAX_COST_USD: '0.25',
+  FILEVORA_EXIF_STRIP: 'all',
+  FILEVORA_TYPE_MAX_BYTES: '{"image/*":10485760}',
+  FILEVORA_MALWARE_SCAN: 'clamav',
+  FILEVORA_CLAMAV_HOST: '127.0.0.1',
+  FILEVORA_CLAMAV_PORT: '3311',
+  FILEVORA_REMOTE_ALLOW_PRIVATE: 'true',
+  FILEVORA_REMOTE_HOST_ALLOW: 'example.com',
+  FILEVORA_REMOTE_HOST_DENY: 'blocked.example.com',
+  FILEVORA_REMOTE_ALLOWED_PORTS: '80,443',
+  FILEVORA_REMOTE_MAX_BYTES: '10485760',
+  FILEVORA_REMOTE_MAX_REDIRECTS: '2',
+  FILEVORA_REMOTE_TIMEOUT_MS: '15000',
+  FILEVORA_REMOTE_CONNECT_TIMEOUT_MS: '5000',
+  FILEVORA_WEBHOOK_URL: 'https://hooks.example.test/filevora',
+  FILEVORA_WEBHOOK_SECRET: 'sample-webhook-secret-0123456789',
+  FILEVORA_WEBHOOKS_ALLOW_LOOPBACK: 'false',
+  FILEVORA_MAX_FILE_BYTES: '52428800',
+  FILEVORA_MAX_FILES_PER_BATCH: '5',
+  FILEVORA_TENANT_QUOTA_BYTES: '1073741824',
+  FILEVORA_ALLOWED_MIME_TYPES: 'image/png,image/jpeg',
+  FILEVORA_KEEP_ORIGINAL: 'false',
+  FILEVORA_ALLOW_PUBLIC_FILES: 'true',
+  FILEVORA_DEFAULT_VISIBILITY: 'public',
+  FILEVORA_DEFAULT_PRESET: 'media-library',
+  FILEVORA_THUMBNAIL_WIDTH: '320',
+  FILEVORA_PRESETS:
+    '{"square-100":{"family":"image","operations":[{"op":"image.resize","width":100,"height":100}]}}',
+  FILEVORA_DESCRIBE_ASSETS: 'true',
+  FILEVORA_GEMINI_API_KEY: 'sample-gemini-api-key',
+  FILEVORA_GEMINI_MODEL: 'gemini-2.5-flash',
+  FILEVORA_DESCRIBE_VIDEO_HEIGHT: '360',
+  FILEVORA_EMBEDDING_MODEL: 'gemini-embedding-2',
+  FILEVORA_EMBEDDING_DIMENSIONS: '1536',
+  FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: '0.7',
+  FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '50',
+};
+
+test('every manifest env var is in ENV_OPTION_MAP and read by resolveConfig', () => {
+  const manifest = readManifest();
+  const catalog = manifest.catalog as ManifestCatalog;
+  const schemaKeys = (Object.keys(envSchema.shape) as EnvVarKey[]).sort();
+  const mapKeys = (Object.keys(ENV_OPTION_MAP) as EnvVarKey[]).sort();
+  const manifestKeys = catalog.env.map((entry) => entry.key).sort();
+
+  assert.deepEqual(mapKeys, schemaKeys);
+  assert.deepEqual(manifestKeys, schemaKeys);
+
+  for (const key of schemaKeys) {
+    assert.ok(
+      key === 'REDIS_URL' || key.startsWith('FILEVORA_'),
+      `unexpected env var prefix: ${key}`,
+    );
+    assert.ok(
+      SAMPLE_ENV_VALUES[key] !== undefined,
+      `missing sample value for ${key}`,
+    );
+  }
+
+  const baseEnv: Record<string, string> = {
+    FILEVORA_ENV: 'test',
+    FILEVORA_DATABASE_URL: 'sqlite://./base-config-surface.sqlite',
+    REDIS_URL: 'redis://127.0.0.1:6379',
+    FILEVORA_S3_BUCKET: 'base-bucket',
+    FILEVORA_PROCESSING_MODE: 'sync',
+  };
+
+  for (const key of schemaKeys) {
+    const entry = ENV_OPTION_MAP[key];
+    const env: Record<string, string> = {
+      ...baseEnv,
+      [key]: SAMPLE_ENV_VALUES[key],
+    };
+    if (key === 'FILEVORA_RETENTION_ENABLED') {
+      env.FILEVORA_RETENTION_MAX_AGE_DAYS = '30';
+    }
+    if (key === 'FILEVORA_DEFAULT_VISIBILITY') {
+      env.FILEVORA_ALLOW_PUBLIC_FILES = 'true';
+    }
+    if (key === 'FILEVORA_DESCRIBE_ASSETS') {
+      env.FILEVORA_GEMINI_API_KEY = SAMPLE_ENV_VALUES.FILEVORA_GEMINI_API_KEY;
+    }
+    if (key === 'FILEVORA_DIAGNOSTICS_AI_ENABLED') {
+      env.FILEVORA_DIAGNOSTICS_AI_MAX_COST_USD = '0.25';
+    }
+    const resolved = resolveConfig({}, env);
+    if (entry.option === 'signingSecrets') {
+      assert.equal(resolved.signingSecrets[0], SAMPLE_ENV_VALUES[key]);
+      continue;
+    }
+    const value = readPath(resolved, entry.option);
+    assert.notEqual(
+      value,
+      undefined,
+      `resolveConfig did not populate ${entry.option} from ${key}`,
+    );
+  }
+});
+
+test('every FilesOptions leaf and env var is documented in docs/configuration.md', () => {
+  const manifest = readManifest();
+  const catalog = manifest.catalog as ManifestCatalog;
+  const doc = readFileSync(
+    path.join(repoRoot, 'docs', 'configuration.md'),
+    'utf8',
+  );
+  for (const envEntry of catalog.env) {
+    assert.ok(
+      doc.includes(`\`${envEntry.key}\``),
+      `docs/configuration.md does not document env var ${envEntry.key}`,
+    );
+  }
+  for (const optEntry of catalog.config) {
+    assert.ok(
+      doc.includes(`\`${optEntry.key}\``),
+      `docs/configuration.md does not document option ${optEntry.key}`,
+    );
+  }
+});
+
+test('zero legacy FILES_* env var names remain outside CHANGELOG.md and adr/', () => {
+  const skippedDirs = new Set([
+    '.git',
+    'node_modules',
+    'dist',
+    'graphify-out',
+    '.turbo',
+    'coverage',
+  ]);
+  const pattern = new RegExp(`\\b${LEGACY_PREFIX}[A-Z0-9_]+`, 'g');
+  const hits: string[] = [];
+
+  function walk(dir: string): void {
+    for (const entry of readdirSync(dir)) {
+      if (skippedDirs.has(entry)) continue;
+      const full = path.join(dir, entry);
+      const rel = path.relative(repoRoot, full);
+      const stats = statSync(full);
+      if (stats.isDirectory()) {
+        if (rel === 'adr') continue;
+        walk(full);
+        continue;
+      }
+      if (rel === 'CHANGELOG.md') continue;
+      if (
+        /\.(png|jpg|jpeg|webp|gif|pdf|mp4|mp3|m4a|wav|sqlite|zip|gz|tgz|woff2?)$/i.test(
+          entry,
+        )
+      ) {
+        continue;
+      }
+      const text = readFileSync(full, 'utf8');
+      const matches = text.match(pattern);
+      if (matches) {
+        hits.push(`${rel}: ${[...new Set(matches)].join(', ')}`);
+      }
+    }
+  }
+
+  walk(repoRoot);
+  assert.deepEqual(hits, []);
+});
+
+test('doctor warns on legacy FILES_* and unknown FILEVORA_* env vars with suggestions', async () => {
+  const legacyKey = `${LEGACY_PREFIX}S3_BUCKET`;
+  const report = await runDoctor(
+    {
+      env: 'test',
+      database: {
+        url: `sqlite://${path.join(tmpdir(), 'filevora-doctor-env.sqlite')}`,
+      },
+      queue: { redisUrl: 'redis://127.0.0.1:1' },
+      storage: { s3: { bucket: 'test-bucket' } },
+    },
+    {
+      [legacyKey]: 'old-bucket',
+      FILEVORA_S3_BUKCET: 'typo-bucket',
+    },
+  );
+  const envCheck = report.checks.find((check) => check.id === 'env');
+  assert.ok(envCheck, 'expected doctor env check');
+  assert.equal(envCheck.status, 'warn');
+  assert.equal(envCheck.code, 'DOCTOR_UNKNOWN_ENV');
+  const combined = `${envCheck.message} ${envCheck.fix ?? ''}`;
+  assert.match(combined, /FILEVORA_S3_BUCKET/);
+  assert.match(combined, /FILEVORA_S3_BUKCET/);
+});

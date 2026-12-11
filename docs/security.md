@@ -7,7 +7,7 @@ Current:
 - No default-open HTTP handler. `authenticate`, `authorize`, and `policy` are required.
 - Managed credentials and cloud mode cannot be selected.
 - Error payloads redact secret-like keys and credential patterns and omit stacks.
-- Production SQLite metadata requires `FILES_SINGLE_HOST_ACK=true`. Object bytes are S3.
+- Production SQLite metadata requires `FILEVORA_SINGLE_HOST_ACK=true`. Object bytes are S3.
 - The browser entry is built without Node modules.
 - Private assets are not served from a bare storage path. Downloads use an HMAC `/content` token or, on S3, a presigned URL. Public assets use `/public` and a missing asset card stays private. See [access-control.md](access-control.md).
 

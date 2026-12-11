@@ -4,7 +4,7 @@ Stop and tell the user when the request requires any of these:
 
 - **No Redis or no worker process (serverless or edge only):** Filevora requires BullMQ on `REDIS_URL` and a separate `filevora worker` process. Auto-spawning a worker on serverless/edge fails with `WORKER_UNSUPPORTED_RUNTIME`.
 - **No S3-compatible storage:** `filesystemStorage` is `unsupported`. `createFiles` throws `INVALID_CONFIG` without an S3 or MinIO bucket.
-- **UI components, hosted account, billing, or CDN:** Filevora is a headless self-hosted SDK. `provider: "managed"`, `provider: "hybrid"`, `storage.driver: "managed"`, and `processing.mode: "cloud"` throw `FEATURE_NOT_AVAILABLE`.
+- **UI components, hosted account, billing, or CDN:** Filevora is a headless self-hosted SDK and does not ship hosted accounts, billing, or a managed cloud provider.
 - **YouTube, HLS, or DASH import:** `POST /assets/from-url` only imports progressive `http(s)` file URLs. The host must resolve streams to a progressive file first.
 - **Video editing jobs:** Concatenation, timelines, and non-catalog editing graphs are unsupported.
 - **OCR:** `ocr` is `unsupported` and fails with `OCR_NOT_CONFIGURED`.

@@ -21,7 +21,7 @@ Generated files:
 
 - `filevora/handler.ts` wires `createFilesHandler` for the detected framework, including the health route.
 - `filevora/upload-snippet.ts` is a `createUploadClient` example.
-- `.env.filevora.example` lists `FILEVORA_DATABASE_URL`, `REDIS_URL`, and the `FILES_S3_*` settings.
+- `.env.filevora.example` lists `FILEVORA_DATABASE_URL`, `REDIS_URL`, and the `FILEVORA_S3_*` settings.
 
 The plan prints the migrate command for the detected package manager. Run `npx filevora migrate`, then `npx filevora worker`.
 

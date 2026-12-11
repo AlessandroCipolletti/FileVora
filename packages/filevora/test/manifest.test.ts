@@ -38,7 +38,7 @@ test('the committed manifest matches the generator', () => {
   const catalog = manifest.catalog as {
     endpoints: Array<{ method: string; path: string }>;
     errors: Array<{ code: string; cause: string; fix: string }>;
-    env: Array<{ key: string; type: string; appliesTo: string }>;
+    env: Array<{ key: string; option: string; type: string }>;
     progress: { fileId: string };
   };
   for (const route of HTTP_ROUTES) {
@@ -58,8 +58,8 @@ test('the committed manifest matches the generator', () => {
   }
   assert.ok(catalog.env.some((item) => item.key === 'FILEVORA_DATABASE_URL'));
   assert.equal(
-    catalog.env.find((item) => item.key === 'FILEVORA_DATABASE_URL')?.appliesTo,
-    'stored',
+    catalog.env.find((item) => item.key === 'FILEVORA_DATABASE_URL')?.option,
+    'database.url',
   );
   assert.equal(catalog.progress.fileId, 'string');
   assert.ok(Array.isArray(manifest.productionUsage));
@@ -166,7 +166,7 @@ test('the MCP server lists its tools', async () => {
     method: 'tools/call',
     params: {
       name: 'describe_asset',
-      arguments: { env: { FILES_ENV: 'test' } },
+      arguments: { env: { FILEVORA_ENV: 'test' } },
     },
   });
   const describeText = (
@@ -198,12 +198,11 @@ test('the MCP server lists its tools', async () => {
         name: 'validate_config',
         arguments: {
           env: {
-            FILES_ENV: 'test',
-            FILES_RUNTIME: 'long-running',
+            FILEVORA_ENV: 'test',
+            FILEVORA_RUNTIME: 'long-running',
             FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
             REDIS_URL: 'redis://127.0.0.1:6379',
-            FILES_STORAGE_DRIVER: 's3',
-            FILES_S3_BUCKET: 'filevora-test',
+            FILEVORA_S3_BUCKET: 'filevora-test',
           },
         },
       },

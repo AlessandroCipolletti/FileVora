@@ -46,12 +46,12 @@ Copy the required variables from `.env.example`:
 ```bash
 FILEVORA_DATABASE_URL=postgres://filevora:filevora@127.0.0.1:5432/filevora
 REDIS_URL=redis://127.0.0.1:6379
-FILES_S3_ENDPOINT=http://127.0.0.1:9000
-FILES_S3_REGION=us-east-1
-FILES_S3_BUCKET=filevora
-FILES_S3_ACCESS_KEY_ID=minio
-FILES_S3_SECRET_ACCESS_KEY=minio-secret
-FILES_S3_FORCE_PATH_STYLE=true
+FILEVORA_S3_ENDPOINT=http://127.0.0.1:9000
+FILEVORA_S3_REGION=us-east-1
+FILEVORA_S3_BUCKET=filevora
+FILEVORA_S3_ACCESS_KEY_ID=minio
+FILEVORA_S3_SECRET_ACCESS_KEY=minio-secret
+FILEVORA_S3_FORCE_PATH_STYLE=true
 FILEVORA_SIGNING_SECRET=replace-with-a-random-32-byte-secret
 ```
 
@@ -72,16 +72,15 @@ import { createFiles } from 'filevora/server';
 import { createFilesHandler } from 'filevora/http';
 
 const files = createFiles({
-  metadata: { url: process.env.FILEVORA_DATABASE_URL },
+  database: { url: process.env.FILEVORA_DATABASE_URL },
   queue: { redisUrl: process.env.REDIS_URL },
   storage: {
-    driver: 's3',
     s3: {
-      endpoint: process.env.FILES_S3_ENDPOINT,
-      region: process.env.FILES_S3_REGION ?? 'us-east-1',
-      bucket: process.env.FILES_S3_BUCKET,
-      accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID,
-      secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY,
+      endpoint: process.env.FILEVORA_S3_ENDPOINT,
+      region: process.env.FILEVORA_S3_REGION ?? 'us-east-1',
+      bucket: process.env.FILEVORA_S3_BUCKET,
+      accessKeyId: process.env.FILEVORA_S3_ACCESS_KEY_ID,
+      secretAccessKey: process.env.FILEVORA_S3_SECRET_ACCESS_KEY,
       forcePathStyle: true,
     },
   },

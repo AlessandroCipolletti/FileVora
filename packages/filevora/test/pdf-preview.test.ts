@@ -96,9 +96,8 @@ test('normalize stores a PNG of PDF page 1 when pdftoppm is installed', async (t
     assert.equal(page?.height, 200);
     const report = await runDoctor({
       env: 'test',
-      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
       storage: {
-        driver: 's3',
         s3: {
           endpoint: stack.emulatorUrl,
           region: 'us-east-1',

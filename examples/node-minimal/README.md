@@ -17,10 +17,10 @@ node --experimental-strip-types examples/node-minimal/server.ts --check
 ```bash
 FILEVORA_DATABASE_URL=sqlite://./.files/host.sqlite \
 REDIS_URL=redis://127.0.0.1:6379 \
-FILES_S3_ENDPOINT=http://127.0.0.1:9000 \
-FILES_S3_BUCKET=filevora \
-FILES_S3_ACCESS_KEY_ID=minio \
-FILES_S3_SECRET_ACCESS_KEY=minio-secret \
+FILEVORA_S3_ENDPOINT=http://127.0.0.1:9000 \
+FILEVORA_S3_BUCKET=filevora \
+FILEVORA_S3_ACCESS_KEY_ID=minio \
+FILEVORA_S3_SECRET_ACCESS_KEY=minio-secret \
 node --experimental-strip-types examples/node-minimal/server.ts
 ```
 

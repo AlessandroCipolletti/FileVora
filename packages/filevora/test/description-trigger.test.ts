@@ -117,7 +117,7 @@ async function withEnv(
     upload: { chunkBytes: 64 * 1024 },
     signingSecrets: ['signing-secret-value'],
     publicBaseUrl: 'http://files.test',
-    gemini: { apiKey: 'test-key', fetchImpl, retryDelayMs: 0 },
+    descriptions: { apiKey: 'test-key', fetchImpl, retryDelayMs: 0 },
     ...(hook
       ? { webhooks: { allowLoopback: true, url: hook.url, secret } }
       : {}),

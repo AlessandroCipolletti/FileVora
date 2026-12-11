@@ -48,16 +48,15 @@ try {
   const workerEnv = {
     ...process.env,
     FILEVORA_DATABASE_URL: `sqlite://${path.join(root, 'worker.sqlite')}`,
-    FILES_S3_ENDPOINT:
+    FILEVORA_S3_ENDPOINT:
       process.env.FILEVORA_S3_ENDPOINT || 'http://127.0.0.1:9000',
-    FILES_S3_BUCKET: process.env.FILEVORA_S3_BUCKET || 'filevora-pack',
-    FILES_S3_REGION: process.env.FILEVORA_S3_REGION || 'us-east-1',
-    FILES_S3_ACCESS_KEY_ID: process.env.FILEVORA_S3_ACCESS_KEY_ID || 'local',
-    FILES_S3_SECRET_ACCESS_KEY:
+    FILEVORA_S3_BUCKET: process.env.FILEVORA_S3_BUCKET || 'filevora-pack',
+    FILEVORA_S3_REGION: process.env.FILEVORA_S3_REGION || 'us-east-1',
+    FILEVORA_S3_ACCESS_KEY_ID: process.env.FILEVORA_S3_ACCESS_KEY_ID || 'local',
+    FILEVORA_S3_SECRET_ACCESS_KEY:
       process.env.FILEVORA_S3_SECRET_ACCESS_KEY || 'localpassword',
   };
   delete workerEnv.REDIS_URL;
-  delete workerEnv.FILES_REDIS_URL;
   delete workerEnv.FILEVORA_CONFIG_PATH;
   const worker = spawnSync(bin, ['worker'], {
     encoding: 'utf8',
@@ -93,8 +92,6 @@ try {
     const remote = createFiles({
       env: 'test',
       storage: {
-        driver: 's3',
-        root: path.join(root, 's3-meta'),
         s3: {
           endpoint: process.env.FILEVORA_S3_ENDPOINT,
           region: process.env.FILEVORA_S3_REGION || 'us-east-1',
@@ -105,7 +102,7 @@ try {
           forcePathStyle: true,
         },
       },
-      metadata: { filename: path.join(root, 's3-meta.sqlite') },
+      database: { url: `sqlite://${path.join(root, 's3-meta.sqlite')}` },
       queue: { redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379' },
       processing: { mode: 'sync', spawn: 'never' },
       signingSecrets: [secret],

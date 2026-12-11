@@ -23,7 +23,7 @@ const png = samplePng();
 async function openStored(dir: string, apiKey = 'test-key') {
   return startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    ...(apiKey ? { gemini: { apiKey, describeAssets: false } } : {}),
+    ...(apiKey ? { descriptions: { apiKey, enabled: false } } : {}),
   });
 }
 
@@ -356,8 +356,7 @@ test('stored list SQL stays a LIKE query on every dialect', () => {
       order: 'asc',
     },
     {
-      metadata: { mode: 'stored' },
-      gemini: { apiKey: 'test-key' },
+      descriptions: { apiKey: 'test-key' },
     },
   );
   const compiled = storedListSql(parsed, 'tenant-a');
@@ -407,11 +406,10 @@ test('the client and MCP tool expose the list query', async () => {
       name: 'list_files',
       arguments: {
         env: {
-          FILES_ENV: 'test',
+          FILEVORA_ENV: 'test',
           FILEVORA_DATABASE_URL: 'sqlite://./meta.sqlite',
           REDIS_URL: 'redis://127.0.0.1:6379',
-          FILES_STORAGE_DRIVER: 's3',
-          FILES_S3_BUCKET: 'filevora-test',
+          FILEVORA_S3_BUCKET: 'filevora-test',
         },
         query: { q: 'joyful' },
       },

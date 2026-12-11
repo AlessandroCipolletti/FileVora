@@ -195,20 +195,17 @@ export async function runCli(
     }
     if (command === 'cleanup') {
       const { createFiles } = await import('../server/index.js');
-      const maxAge = Number(env.FILES_RETENTION_MAX_AGE_DAYS || '');
-      const unused = Number(env.FILES_UNUSED_RETENTION_DAYS || '');
+      const maxAge = Number(env.FILEVORA_RETENTION_MAX_AGE_DAYS || '');
+      const unused = Number(env.FILEVORA_UNUSED_RETENTION_DAYS || '');
       const files = createFiles(
         {
-          ...(env.FILES_ENV === 'production' ||
-          env.FILES_ENV === 'development' ||
-          env.FILES_ENV === 'test'
-            ? { env: env.FILES_ENV }
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
             : { env: 'test' as const }),
-          storage: {
-            root: env.FILES_STORAGE_ROOT || './.files/objects',
-          },
           retention: {
-            enabled: env.FILES_RETENTION_ENABLED === 'true',
+            enabled: env.FILEVORA_RETENTION_ENABLED === 'true',
             ...(Number.isFinite(maxAge) && maxAge > 0
               ? { maxAgeDays: maxAge }
               : {}),
@@ -240,7 +237,7 @@ export async function runCli(
       const config = resolveConfig({}, env);
       await migrateHost(config);
       out.stdout(
-        `${JSON.stringify({ ok: true, mode: config.metadata.mode })}\n`,
+        `${JSON.stringify({ ok: true, driver: config.database.driver })}\n`,
       );
       return 0;
     }

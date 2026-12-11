@@ -8,7 +8,6 @@ import { optionsFromEnv } from '../shared/env.ts';
 import { directSmoke } from '../shared/direct.ts';
 
 const options = optionsFromEnv({
-  provider: 'distributed',
   processing: { mode: 'distributed', spawn: 'never' },
 });
 const files = createFiles(options);

@@ -107,7 +107,7 @@ test('completion webhooks send the signed progress payload', async () => {
     publicBaseUrl: 'http://files.test',
     upload: { chunkBytes: 64 * 1024 },
     processing: { mode: 'worker', spawn: 'never' },
-    gemini: { describeAssets: false },
+    descriptions: { enabled: false },
     webhooks: { allowLoopback: true, url: hook.url, secret },
   });
   const files = stack.files;

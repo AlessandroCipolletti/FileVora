@@ -2,7 +2,7 @@
 
 No users, teams, or roles. The host authenticates. Filevora only distinguishes `public` and `private` assets.
 
-- Default visibility is `private` via `FILEVORA_DEFAULT_VISIBILITY`. Upload and `POST /assets/from-url` accept `visibility`. `PUT /files/:assetId/visibility` changes it. Public requires `FILES_ALLOW_PUBLIC_FILES=true`.
+- Default visibility is `private` via `FILEVORA_DEFAULT_VISIBILITY`. Upload and `POST /assets/from-url` accept `visibility`. `PUT /files/:assetId/visibility` changes it. Public requires `FILEVORA_ALLOW_PUBLIC_FILES=true`.
 - `visibility` and `url_salt` are columns on `filevora_assets`. Migrations add `url_salt` on Postgres, MySQL, and SQLite.
 - `FILEVORA_SIGNING_SECRET` is one secret or a comma-separated list. Index 0 signs. All entries verify.
 - `files.signUrl(assetId, { version, expiresIn, download?, ip?, baseUrl? }, ctx)` returns `{ url, expiresAt }` and sets `last_accessed_at`.

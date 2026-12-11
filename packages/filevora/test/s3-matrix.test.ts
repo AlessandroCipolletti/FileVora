@@ -21,13 +21,11 @@ test('embedded worker options keep S3 settings', () => {
   const resolved = resolveConfig(
     {
       env: 'test',
-      metadata: {
-        filename: path.join(tmpdir(), 'filevora-worker-options.sqlite'),
+      database: {
+        url: `sqlite://${path.join(tmpdir(), 'filevora-worker-options.sqlite')}`,
       },
       queue: { redisUrl: 'redis://127.0.0.1:6379' },
       storage: {
-        driver: 's3',
-        root: path.join(tmpdir(), 'filevora-worker-options'),
         s3: {
           endpoint: 'http://127.0.0.1:9000',
           region: 'us-east-1',
@@ -43,11 +41,10 @@ test('embedded worker options keep S3 settings', () => {
     {},
   );
   const options = workerConfigOptions(resolved);
-  assert.equal(options.storage?.driver, 's3');
   assert.equal(options.storage?.s3?.bucket, 'uploads');
   assert.equal(options.storage?.s3?.endpoint, 'http://127.0.0.1:9000');
   assert.equal(options.storage?.s3?.accessKeyId, 'local');
-  assert.equal(options.processing?.mode, 'inline');
+  assert.equal(options.processing?.mode, 'worker');
   assert.equal(options.processing?.spawn, 'never');
 });
 
@@ -100,8 +97,6 @@ async function runMode(
   const options = {
     env: 'test' as const,
     storage: {
-      driver: 's3' as const,
-      root: dir,
       s3: {
         endpoint: target.endpoint,
         region: target.region,
@@ -111,12 +106,9 @@ async function runMode(
         forcePathStyle: true,
       },
     },
-    metadata: { filename: path.join(dir, 'meta.sqlite') },
+    database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
     queue: {
-      redisUrl:
-        process.env.REDIS_URL ||
-        process.env.FILES_REDIS_URL ||
-        'redis://127.0.0.1:6379',
+      redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
     },
     processing: { mode: 'sync' as const, spawn: 'never' as const },
     upload: { chunkBytes: 64 * 1024 },

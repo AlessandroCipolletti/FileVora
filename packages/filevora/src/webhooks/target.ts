@@ -31,7 +31,7 @@ export async function assertWebhookUrl(
     if (!config.webhooks.allowLoopback) {
       throw fail('WEBHOOK_REJECTED', {
         message:
-          'Localhost webhooks require FILES_WEBHOOKS_ALLOW_LOOPBACK=true.',
+          'Localhost webhooks require FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true.',
       });
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {

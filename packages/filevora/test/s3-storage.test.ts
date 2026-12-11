@@ -21,7 +21,6 @@ test('browser upload goes to the S3 emulator and chunked HTTP still works', asyn
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m6-'));
   const files = reopenLocalFiles(dir, emulator.url, {
     storage: {
-      driver: 's3',
       s3: {
         endpoint: emulator.url,
         region: 'us-east-1',
@@ -99,7 +98,7 @@ test('browser upload goes to the S3 emulator and chunked HTTP still works', asyn
     );
 
     const local = reopenLocalFiles(dir, emulator.url, {
-      metadata: { filename: path.join(dir, 'local.sqlite'), mode: 'stored' },
+      database: { url: `sqlite://${path.join(dir, 'local.sqlite')}` },
       upload: { chunkBytes: 64 * 1024 },
       processing: { mode: 'sync', spawn: 'never' },
     });

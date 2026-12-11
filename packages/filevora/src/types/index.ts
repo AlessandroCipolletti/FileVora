@@ -592,12 +592,6 @@ export interface ProcessorPlugin {
   ): Promise<ProducedArtifact[]>;
 }
 
-/** Reserved. Calling a managed provider throws FEATURE_NOT_AVAILABLE. */
-export interface ManagedProvider {
-  readonly kind: 'managed';
-  readonly unsupported: true;
-}
-
 export interface FileSdkErrorShape {
   code: string;
   message: string;

@@ -2,9 +2,9 @@
 
 A preset is a name for a transform. Upload, URL import, and `POST /files/:assetId/transform` accept that name instead of raw width and height. Versions show up on `GET /files/:assetId/versions` and on the progress event, with the same signed URLs as any other version.
 
-`media-library` is the Boostrad ladder. Set `FILES_DEFAULT_PRESET=media-library` when a host wants those version names. Images: `HD` PNG (max long edge 5000, compression 9), `STD` and `SD` WebP (2500 and 640, quality 90). Video: `HD`/`STD`/`SD` H.264 MP4 at CRF 23 and AAC 128 kbps (max long edge 3840/1920/640, no enlargement, even dimensions). Frame thumbs are WebP at qualities 88, 80, and 65. PNG thumbs and `HD_T`/`STD_T`/`SD_T` VP9 WebM are written when the source has alpha. `AUDIO` is an AAC M4A extracted only when the video has an audio stream. Audio files: `HD` MP3 at 320 kbps and `SD` MP3 at 128 kbps. HEIC/HEIF is converted to PNG before the image ladder. A container with no picture (audio-only WebM) is encoded as audio.
+`media-library` is the Boostrad ladder. Set `FILEVORA_DEFAULT_PRESET=media-library` when a host wants those version names. Images: `HD` PNG (max long edge 5000, compression 9), `STD` and `SD` WebP (2500 and 640, quality 90). Video: `HD`/`STD`/`SD` H.264 MP4 at CRF 23 and AAC 128 kbps (max long edge 3840/1920/640, no enlargement, even dimensions). Frame thumbs are WebP at qualities 88, 80, and 65. PNG thumbs and `HD_T`/`STD_T`/`SD_T` VP9 WebM are written when the source has alpha. `AUDIO` is an AAC M4A extracted only when the video has an audio stream. Audio files: `HD` MP3 at 320 kbps and `SD` MP3 at 128 kbps. HEIC/HEIF is converted to PNG before the image ladder. A container with no picture (audio-only WebM) is encoded as audio.
 
-`web-optimized` remains the default (`FILES_DEFAULT_PRESET`). It is the existing image and video pipeline: WebP thumbnail, optimized, and HD for images, a poster plus H.264 renditions for video, and AAC for audio. The thumbnail width and the legacy video poster width are `FILES_THUMBNAIL_WIDTH` or `defaults.thumbnailWidth`: `320` or `480`, default `480`. Any other value is `INVALID_CONFIG`. Optimized 1280, HD 1920, and video 720/1080 stay fixed.
+`web-optimized` remains the default (`FILEVORA_DEFAULT_PRESET`). It is the existing image and video pipeline: WebP thumbnail, optimized, and HD for images, a poster plus H.264 renditions for video, and AAC for audio. The thumbnail width and the legacy video poster width are `FILEVORA_THUMBNAIL_WIDTH` or `defaults.thumbnailWidth`: `320` or `480`, default `480`. Any other value is `INVALID_CONFIG`. Optimized 1280, HD 1920, and video 720/1080 stay fixed.
 
 ## Built-in presets
 
@@ -12,8 +12,8 @@ Image versions are WebP. `contain` does not enlarge the source. `cover` crops to
 
 | Preset | Media | Versions | What it produces |
 | --- | --- | --- | --- |
-| `web-optimized` | image, video, audio | `thumbnail`, `optimized`, `hd` (audio: `optimized` only) | Image WebP at `FILES_THUMBNAIL_WIDTH` (default 480), 1280, and 1920 wide, without enlargement. Video poster uses the same thumbnail width, plus 720p, and 1080p when the source is taller than 720. Audio AAC in an M4A file. |
-| `thumbnail` | image | `thumbnail` | WebP, `FILES_THUMBNAIL_WIDTH` wide (default 480), contain. |
+| `web-optimized` | image, video, audio | `thumbnail`, `optimized`, `hd` (audio: `optimized` only) | Image WebP at `FILEVORA_THUMBNAIL_WIDTH` (default 480), 1280, and 1920 wide, without enlargement. Video poster uses the same thumbnail width, plus 720p, and 1080p when the source is taller than 720. Audio AAC in an M4A file. |
+| `thumbnail` | image | `thumbnail` | WebP, `FILEVORA_THUMBNAIL_WIDTH` wide (default 480), contain. |
 | `avatar` | image | `avatar` | WebP, 512×512, cover. |
 | `og-image` | image | `og` | WebP, 1200×630, cover. |
 | `hero` | image | `hero` | WebP, 1920 wide, contain. |
@@ -35,7 +35,7 @@ Image versions are WebP. `contain` does not enlarge the source. `cover` crops to
 | `audio-waveform` | audio | `waveform`, `waveform-json` | A PNG waveform and a JSON peak map. |
 | `audio-describe` | audio | `describe` | JSON duration, codec, sample rate, channels, and bitrate. |
 
-`video-1080p` fails when `FILES_VIDEO_MAX_OUTPUT_HEIGHT` is below 1080.
+`video-1080p` fails when `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` is below 1080.
 
 ## Upload and URL import
 
@@ -101,6 +101,6 @@ createFiles({
 
 Or `FILEVORA_PRESETS` as the same JSON object. Explicit `presets` in code wins over the environment variable. Names must be lowercase and must not reuse a built-in name. Each operation must match `family` (`image`, `video`, or `pdf`) and the transform schema (`image.resize`, `image.crop`, `video.resize`, `video.crop`, `video.trim`, `video.poster`, `video.thumbnails`, `video.sprite`, `pdf.removePages`, `pdf.pages`). `video.resize` may omit `width`; height is scaled and the width stays even. Poster, thumbnail, and sprite operations are stored as versions and cannot be mixed with a resize, crop, or trim in the same custom preset.
 
-`filevora doctor` reports the default preset, the thumbnail width, and any custom names. `filevora init` writes `FILES_DEFAULT_PRESET=web-optimized` and `FILES_THUMBNAIL_WIDTH=480` into the env template.
+`filevora doctor` reports the default preset, the thumbnail width, and any custom names. `filevora init` writes `FILEVORA_DEFAULT_PRESET=web-optimized` and `FILEVORA_THUMBNAIL_WIDTH=480` into the env template.
 
 `listPresets()` from `filevora/server` returns the built-in and custom summaries.

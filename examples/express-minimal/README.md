@@ -14,7 +14,7 @@ node --experimental-strip-types examples/express-minimal/server.ts --check
 
 ## Run the server
 
-Set the same variables as `examples/node-minimal` (database, `REDIS_URL`, `FILES_S3_*`), then:
+Set the same variables as `examples/node-minimal` (database, `REDIS_URL`, `FILEVORA_S3_*`), then:
 
 ```bash
 node --experimental-strip-types examples/express-minimal/server.ts

@@ -115,7 +115,7 @@ test(
     const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m5-'));
     const stack = await startLocalStack(dir, {
       upload: { chunkBytes: 64 * 1024 },
-      queue: { leaseSeconds: 30, pollIntervalMs: 50, timeoutSeconds: 60 },
+      queue: { leaseSeconds: 30, timeoutSeconds: 60 },
       processing: {
         mode: 'worker',
         spawn: 'on-demand',

@@ -1,6 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import path from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import { enqueueAssetDescription } from '../descriptions/queue.js';
 import {
@@ -64,7 +63,6 @@ import {
   readProcessingJob,
   readProcessingProgress,
   recordProcessingProgress,
-  bindProcessingQueueRoot,
   removeProcessingJob,
   stopRunner,
 } from '../queue/processing-queue.js';
@@ -302,9 +300,7 @@ export class FileService {
   >();
   private remoteStops = new Set<AbortController>();
 
-  constructor(readonly config: ResolvedConfig) {
-    bindProcessingQueueRoot(config.storage.root);
-  }
+  constructor(readonly config: ResolvedConfig) {}
 
   private async db(): Promise<Sql> {
     if (this.sql) return this.sql;
@@ -434,11 +430,6 @@ export class FileService {
     );
   }
 
-  private root(): string {
-    this.ensureStorage();
-    return path.resolve(this.config.storage.root);
-  }
-
   async close(): Promise<void> {
     for (const stop of this.remoteStops) stop.abort();
     if (this.worker && !this.worker.killed) this.worker.kill('SIGTERM');
@@ -536,11 +527,6 @@ export class FileService {
     ctx: RequestContext,
   ): Promise<DirectUploadGrant> {
     assertUploadFields(input);
-    if (this.config.storage.driver !== 's3') {
-      throw fail('INVALID_CONFIG', {
-        message: 'Direct upload needs S3 credentials and FILES_S3_BUCKET.',
-      });
-    }
     if (!Number.isInteger(input.bytes) || input.bytes < 1) {
       throw fail('FILE_TOO_LARGE', {
         message: 'bytes must be a positive integer.',
@@ -1138,7 +1124,6 @@ export class FileService {
     const storage = await this.driver();
     return runCleanup({
       sql: await this.db(),
-      root: this.root(),
       storage,
       retention: this.config.retention,
       sessionTtlSeconds: this.config.upload.sessionTtlSeconds,
@@ -1658,7 +1643,7 @@ export class FileService {
     const wanted = describeIntent(input.describe, this.config);
     const visibility = this.resolveVisibility(input.visibility);
     const sql = await this.db();
-    if (this.config.storage.driver === 's3') await this.s3();
+    await this.s3();
     const now = nowIso();
     const fileId = createId('file');
     const filename = sanitizeFilename(remoteFilename(input.url));
@@ -1742,9 +1727,7 @@ export class FileService {
         'original',
         extensionForMime(remote.mime),
       );
-      const storage =
-        this.storage ??
-        (this.config.storage.driver === 's3' ? await this.s3() : undefined);
+      const storage = this.storage ?? (await this.s3());
       if (!storage) throw fail('STORAGE_UNAVAILABLE');
       const stored = await storage.putObject({
         key,
@@ -2269,21 +2252,21 @@ export class FileService {
     input: SemanticSearchFilesInput,
     ctx: RequestContext,
   ): Promise<SemanticSearchFilesPage> {
-    const { gemini } = this.config;
-    if (!gemini.apiKey) {
+    const { descriptions, search } = this.config;
+    if (!descriptions.apiKey) {
       throw fail('DESCRIPTION_NOT_CONFIGURED', {
         message: DESCRIPTION_KEY_MESSAGE,
       });
     }
     const parsed = parseSearchInput(input, {
-      minScore: gemini.semanticSearchMinScore,
-      maxResults: gemini.semanticSearchMaxResults,
+      minScore: search.minScore,
+      maxResults: search.maxResults,
       config: this.config,
     });
     const fingerprint = fingerprintFor(
       parsed,
-      gemini.embeddingModel,
-      gemini.embeddingDimensions,
+      search.embeddingModel,
+      search.embeddingDimensions,
     );
     const cursor = parsed.cursor
       ? decodeSearchCursor(parsed.cursor, fingerprint)
@@ -2297,8 +2280,8 @@ export class FileService {
     }
     const pageSize = Math.min(parsed.limit, remaining);
     const cacheKey = QueryVectorCache.key(
-      gemini.embeddingModel,
-      gemini.embeddingDimensions,
+      search.embeddingModel,
+      search.embeddingDimensions,
       parsed.query,
     );
     let queryBytes = this.queryVectors.get(cacheKey);
@@ -2313,8 +2296,8 @@ export class FileService {
     const ranked = await rankEmbeddings({
       sql,
       tenantId: ctx.principal.tenantId,
-      model: gemini.embeddingModel,
-      dimensions: gemini.embeddingDimensions,
+      model: search.embeddingModel,
+      dimensions: search.embeddingDimensions,
       queryVector: toFloat32(queryBytes),
       filters: parsed.filters,
       minScoreMicros: parsed.minScoreMicros,
@@ -2355,8 +2338,8 @@ export class FileService {
             })
           : null,
       meta: {
-        model: gemini.embeddingModel,
-        dimensions: gemini.embeddingDimensions,
+        model: search.embeddingModel,
+        dimensions: search.embeddingDimensions,
         minScore: parsed.minScore,
         maxResults: parsed.maxResults,
         candidatesScored: ranked.candidatesScored,
@@ -2453,11 +2436,7 @@ export class FileService {
       visibility === 'public'
         ? `${base}${plainDeliveryPath(record.id, '_original')}`
         : signed('original');
-    if (
-      !input.proxy &&
-      visibility === 'private' &&
-      this.config.storage.driver === 's3'
-    ) {
+    if (!input.proxy && visibility === 'private') {
       const storage = await this.s3();
       if (row?.original_object_key && storage.signDownload) {
         const presigned = await storage.signDownload({

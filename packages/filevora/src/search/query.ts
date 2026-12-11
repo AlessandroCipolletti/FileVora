@@ -55,7 +55,7 @@ export function parseSearchInput(
   defaults: {
     minScore: number;
     maxResults: number;
-    config: { metadata: { mode: string }; gemini: { apiKey: string } };
+    config: { descriptions: { apiKey: string } };
   },
 ): ParsedSearch {
   if (!input || typeof input !== 'object')

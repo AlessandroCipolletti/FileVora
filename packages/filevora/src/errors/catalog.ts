@@ -120,7 +120,7 @@ export const ERROR_CATALOG = {
     message: 'The tenant storage quota would be exceeded.',
     resolution: resolution(
       'docs/errors/QUOTA_EXCEEDED.md',
-      'The reserved and stored bytes for this tenant are above FILES_TENANT_QUOTA_BYTES or the policy quota.',
+      'The reserved and stored bytes for this tenant are above FILEVORA_TENANT_QUOTA_BYTES or the policy quota.',
       [
         action(
           'raise_quota',
@@ -140,7 +140,7 @@ export const ERROR_CATALOG = {
       [
         action(
           'raise_limit',
-          'Raise FILES_MAX_FILE_BYTES only if the host can store and process that size.',
+          'Raise FILEVORA_MAX_FILE_BYTES only if the host can store and process that size.',
         ),
       ],
     ),
@@ -287,7 +287,7 @@ export const ERROR_CATALOG = {
       [
         action(
           'move_worker',
-          'Run the app on a long-running Node server, or set FILES_PROCESSING_MODE=distributed and deploy npx filevora worker separately.',
+          'Run the app on a long-running Node server, or set FILEVORA_PROCESSING_MODE=distributed and deploy npx filevora worker separately.',
         ),
       ],
       doctor,
@@ -308,7 +308,7 @@ export const ERROR_CATALOG = {
         ),
         action(
           'set_path',
-          'Set FILES_FFMPEG_PATH and FILES_FFPROBE_PATH to the executables.',
+          'Set FILEVORA_FFMPEG_PATH and FILEVORA_FFPROBE_PATH to the executables.',
         ),
       ],
       doctor,
@@ -338,7 +338,7 @@ export const ERROR_CATALOG = {
     message: 'Processing exceeded the job timeout.',
     resolution: resolution(
       'docs/errors/PROCESSING_TIMEOUT.md',
-      'The job ran longer than FILES_JOB_TIMEOUT_SECONDS or the per-recipe limit.',
+      'The job ran longer than FILEVORA_JOB_TIMEOUT_SECONDS or the per-recipe limit.',
       [
         action(
           'raise_timeout',
@@ -452,22 +452,6 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
-  FEATURE_NOT_AVAILABLE: {
-    httpStatus: 501,
-    category: 'config',
-    retryable: false,
-    message: 'That Filevora feature is not available in this build.',
-    resolution: resolution(
-      'docs/errors/FEATURE_NOT_AVAILABLE.md',
-      'Managed hosting, billing, accounts, and other reserved providers are intentionally unsupported in the open-source package.',
-      [
-        action(
-          'use_self_host',
-          'Use your own database, Redis, and S3. A Filevora account is not required and cannot enable this feature.',
-        ),
-      ],
-    ),
-  },
   INVALID_CONFIG: {
     httpStatus: 500,
     category: 'config',
@@ -475,7 +459,7 @@ export const ERROR_CATALOG = {
     message: 'The Filevora configuration is invalid.',
     resolution: resolution(
       'docs/errors/INVALID_CONFIG.md',
-      'Typed options and FILES_* variables failed schema validation or contradict each other.',
+      'Typed options and FILEVORA_* variables failed schema validation or contradict each other.',
       [
         action(
           'validate',
@@ -494,11 +478,11 @@ export const ERROR_CATALOG = {
       'Production SQLite metadata requires an explicit single-host acknowledgement.',
     resolution: resolution(
       'docs/errors/UNSAFE_PRODUCTION_CONFIG.md',
-      'Production SQLite metadata must set FILES_SINGLE_HOST_ACK=true. Object storage is S3.',
+      'Production SQLite metadata must set FILEVORA_SINGLE_HOST_ACK=true. Object storage is S3.',
       [
         action(
           'ack_storage',
-          'Set FILES_SINGLE_HOST_ACK=true only when one host uses that SQLite file. Object bytes stay in S3.',
+          'Set FILEVORA_SINGLE_HOST_ACK=true only when one host uses that SQLite file. Object bytes stay in S3.',
         ),
       ],
       'npx filevora config validate --json',

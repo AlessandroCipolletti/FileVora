@@ -23,7 +23,7 @@ export async function enqueueAssetDescription(
   fileId: string,
   options: { allowOriginal?: boolean; retrigger?: boolean } = {},
 ): Promise<void> {
-  if (!config.gemini.apiKey) return;
+  if (!config.descriptions.apiKey) return;
   const row = await sql.get<{
     describe_requested: number | null;
     description_status: string | null;

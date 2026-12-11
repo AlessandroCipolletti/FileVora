@@ -108,7 +108,7 @@ A complete example is `test/fixtures/calibration-files.labels.example.json`.
 
 **Descriptions.** For each file the harness runs the same Gemini describe code as an upload (same prompt, length limits, and tag rules, model `FILEVORA_GEMINI_MODEL` or the default) and caches the result in `descriptions.cache.json` inside the folder (gitignored). A re-run reuses the cache and spends nothing on descriptions. The cache entry is dropped when the file changes or the model changes. The harness sends the rendition (for images, the 1024 px JPEG) to describe, not the 1280 px WebP derivative a real upload uses, so descriptions can differ slightly. To write a description yourself, add an `assets` entry with `file`, `short`, `long`, and `tags` (a list of `["category", "tag"]` pairs); any of the three you leave out is generated.
 
-**Renditions.** Each file goes through the same renditions as above and is embedded together with its description. `ffprobe` and `ffmpeg` must be on the path (or set `FILES_FFPROBE_PATH` and `FILES_FFMPEG_PATH`) for audio and video, because the harness has no stored renditions.
+**Renditions.** Each file goes through the same renditions as above and is embedded together with its description. `ffprobe` and `ffmpeg` must be on the path (or set `FILEVORA_FFPROBE_PATH` and `FILEVORA_FFMPEG_PATH`) for audio and video, because the harness has no stored renditions.
 
 **Reading the output.** The same output is printed for the real-files run and the live text-fixture run, in this order:
 
@@ -140,7 +140,7 @@ Search is exact, not approximate. Every vector that passes the SQL filters is sc
 | `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE`     | `0.65` (provisional) |
 | `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS`   | `100`                |
 
-The Gemini key is `FILEVORA_GEMINI_API_KEY`. `gemini.embeddingModel`, `gemini.embeddingDimensions`, `gemini.semanticSearchMinScore`, and `gemini.semanticSearchMaxResults` are the matching `createFiles` options.
+The Gemini key is `FILEVORA_GEMINI_API_KEY` (`descriptions.apiKey`). `search.embeddingModel`, `search.embeddingDimensions`, `search.minScore`, and `search.maxResults` are the matching `createFiles` options.
 
 ## Errors
 

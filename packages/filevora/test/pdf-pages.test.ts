@@ -168,8 +168,6 @@ test('pdf page images land in the bucket in stored mode', async (t) => {
       const files = createFiles({
         env: 'test',
         storage: {
-          driver: 's3',
-          root: dir,
           s3: {
             endpoint,
             region,
@@ -179,12 +177,9 @@ test('pdf page images land in the bucket in stored mode', async (t) => {
             forcePathStyle: true,
           },
         },
-        metadata: { filename: path.join(dir, 'meta.sqlite') },
+        database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
         queue: {
-          redisUrl:
-            process.env.REDIS_URL ||
-            process.env.FILES_REDIS_URL ||
-            'redis://127.0.0.1:6379',
+          redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
         },
         processing: { mode: 'sync', spawn: 'never' },
         upload: { chunkBytes: 64 * 1024 },

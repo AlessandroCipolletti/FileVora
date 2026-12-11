@@ -1,29 +1,139 @@
 # Configuration
 
-Precedence is explicit options, then `FILES_*` environment variables, then defaults. Filevora does not load `.env` files.
+Precedence is explicit options (`FilesOptions`), then `FILEVORA_*` environment variables (plus `REDIS_URL`), then defaults. Filevora does not load `.env` files. Unknown keys in `FilesOptions` fail immediately with `INVALID_CONFIG` (`.strict()` Zod validation). `filevora doctor` warns on unknown `FILEVORA_*` or legacy environment variables and suggests the closest valid name.
 
-See `.env.example` for the variable names. Secrets stay in the host environment. `redactConfig` is what logs and `filevora config validate --json` print.
+See `.env.example` for a starter template. Secrets stay in the host environment. `redactConfig` is what logs and `filevora config validate --json` print.
 
-Production rules that are already enforced:
+## Production rules
 
-- `provider: "managed"`, `provider: "hybrid"`, `storage.driver: "managed"`, and `processing.mode: "cloud"` throw `FEATURE_NOT_AVAILABLE`.
-- SQLite metadata in production requires `singleHostAcknowledged: true` or `FILES_SINGLE_HOST_ACK=true`. Object bytes stay in S3.
+- Filevora is a self-hosted SDK with no hosted provider, account, or billing.
+- `FILEVORA_DATABASE_URL`, `REDIS_URL`, and `FILEVORA_S3_BUCKET` are required.
+- SQLite metadata in production requires `singleHostAcknowledged: true` or `FILEVORA_SINGLE_HOST_ACK=true`. Object bytes stay in S3.
 - `processing.mode: "worker"` with `spawn: "on-demand"` is rejected when the runtime is serverless or edge.
-- `visibility: "public"` requires `defaults.allowPublicFiles` or `FILES_ALLOW_PUBLIC_FILES=true`.
-- Distributed mode requires S3 and Postgres, and it does not auto-spawn a worker.
+- `processing.mode: "distributed"` requires PostgreSQL or MySQL/MariaDB and does not auto-spawn a worker (`processing.spawn: "never"`). Deploy `filevora worker` separately.
+- `processing.mode: "sync"` is test-only (`env: "test"`). Prefer `filevora/testing`.
+- `visibility: "public"` requires `defaults.allowPublicFiles` or `FILEVORA_ALLOW_PUBLIC_FILES=true`.
+- S3 part size (`upload.chunkBytes` / `storage.s3.partSizeBytes`) must be at least 5 MiB in production.
 
-`FILES_CLOUD_API_KEY`, `FILES_CLOUD_ENDPOINT`, and `FILES_CLOUD_PROJECT_ID` are reserved. They do not enable a service.
+## Environment variable to `FilesOptions` mapping
 
-`.env.example` lists the required S3, database, and Redis variables, `FILES_SINGLE_HOST_ACK`, and the optional Gemini block. `FILES_PROVIDER=embedded` means this process may spawn the worker. It is not a queue without Redis. Upload size and session lifetime are `FILES_UPLOAD_CHUNK_BYTES` (default 8388608) and `FILES_UPLOAD_SESSION_TTL_SECONDS` (default 86400).
+Every server configuration environment variable maps 1:1 to a `FilesOptions` path:
+
+<!-- env-table:start -->
+| Environment variable | `FilesOptions` path | Default |
+| --- | --- | --- |
+| `FILEVORA_ENV` | `env` | `development` |
+| `FILEVORA_RUNTIME` | `runtime` | `long-running` |
+| `FILEVORA_SINGLE_HOST_ACK` | `singleHostAcknowledged` | `false` |
+| `FILEVORA_CONFIG_STRICT` | `strict` | `true` |
+| `FILEVORA_PUBLIC_BASE_URL` | `publicBaseUrl` | — |
+| `FILEVORA_SIGNING_SECRET` | `signingSecrets` | — |
+| `FILEVORA_DATABASE_URL` | `database.url` | — |
+| `FILEVORA_DATABASE_SCHEMA` | `database.schema` | `filevora` |
+| `FILEVORA_AUTO_MIGRATE` | `database.autoMigrate` | `true` |
+| `REDIS_URL` | `queue.redisUrl` | — |
+| `FILEVORA_JOB_MAX_ATTEMPTS` | `queue.maxAttempts` | `5` |
+| `FILEVORA_JOB_LEASE_SECONDS` | `queue.leaseSeconds` | `120` |
+| `FILEVORA_JOB_TIMEOUT_SECONDS` | `queue.timeoutSeconds` | `3600` |
+| `FILEVORA_JOB_BACKOFF_BASE_MS` | `queue.backoffBaseMs` | `1000` |
+| `FILEVORA_S3_ENDPOINT` | `storage.s3.endpoint` | — |
+| `FILEVORA_S3_REGION` | `storage.s3.region` | `us-east-1` |
+| `FILEVORA_S3_BUCKET` | `storage.s3.bucket` | — |
+| `FILEVORA_S3_ACCESS_KEY_ID` | `storage.s3.accessKeyId` | — |
+| `FILEVORA_S3_SECRET_ACCESS_KEY` | `storage.s3.secretAccessKey` | — |
+| `FILEVORA_S3_SESSION_TOKEN` | `storage.s3.sessionToken` | — |
+| `FILEVORA_S3_FORCE_PATH_STYLE` | `storage.s3.forcePathStyle` | `false` |
+| `FILEVORA_S3_MULTIPART_THRESHOLD_BYTES` | `storage.s3.multipartThresholdBytes` | `16777216` |
+| `FILEVORA_S3_PART_SIZE_BYTES` | `storage.s3.partSizeBytes` | `8388608` |
+| `FILEVORA_S3_SIGNED_URL_TTL_SECONDS` | `storage.s3.signedUrlTtlSeconds` | `900` |
+| `FILEVORA_S3_UPLOAD_GRANT_TTL_SECONDS` | `storage.s3.uploadGrantTtlSeconds` | `900` |
+| `FILEVORA_PROCESSING_MODE` | `processing.mode` | `worker` |
+| `FILEVORA_WORKER_AUTOSPAWN` | `processing.spawn` | `true` |
+| `FILEVORA_WORKER_CONCURRENCY` | `processing.concurrency` | `2` |
+| `FILEVORA_WORKER_TEMP_DIR` | `processing.tempDir` | — |
+| `FILEVORA_WORKER_TEMP_MAX_BYTES` | `processing.tempMaxBytes` | `2147483648` |
+| `FILEVORA_WORKER_SHUTDOWN_GRACE_MS` | `processing.shutdownGraceMs` | `15000` |
+| `FILEVORA_FFMPEG_PATH` | `processing.ffmpegPath` | `ffmpeg` |
+| `FILEVORA_FFPROBE_PATH` | `processing.ffprobePath` | `ffprobe` |
+| `FILEVORA_VIDEO_MAX_DURATION_SECONDS` | `processing.videoMaxDurationSeconds` | `600` |
+| `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` | `processing.videoMaxOutputHeight` | `1080` |
+| `FILEVORA_IMAGE_MAX_PIXELS` | `processing.imageMaxPixels` | `40000000` |
+| `FILEVORA_UPLOAD_CHUNK_BYTES` | `upload.chunkBytes` | `8388608` |
+| `FILEVORA_UPLOAD_SESSION_TTL_SECONDS` | `upload.sessionTtlSeconds` | `86400` |
+| `FILEVORA_DELIVERY_URL_TTL_SECONDS` | `delivery.urlTtlSeconds` | `900` |
+| `FILEVORA_ACCESS_LOGGING_ENABLED` | `delivery.accessLoggingEnabled` | `false` |
+| `FILEVORA_DELIVERY_URL_CACHE_ENABLED` | `delivery.cacheEnabled` | `true` |
+| `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` | `delivery.cacheTtlSeconds` | `300` |
+| `FILEVORA_RETENTION_ENABLED` | `retention.enabled` | `false` |
+| `FILEVORA_RETENTION_MAX_AGE_DAYS` | `retention.maxAgeDays` | — |
+| `FILEVORA_UNUSED_RETENTION_DAYS` | `retention.unusedAfterDays` | — |
+| `FILEVORA_INACTIVITY_EVIDENCE` | `retention.inactivityEvidence` | `application-touch` |
+| `FILEVORA_RETENTION_GRACE_DAYS` | `retention.gracePeriodDays` | `7` |
+| `FILEVORA_CLEANUP_INTERVAL_MINUTES` | `retention.cleanupIntervalMinutes` | `60` |
+| `FILEVORA_DESCRIBE_ASSETS` | `descriptions.enabled` | `false` |
+| `FILEVORA_GEMINI_API_KEY` | `descriptions.apiKey` | — |
+| `FILEVORA_GEMINI_MODEL` | `descriptions.model` | `gemini-3.5-flash-lite` |
+| `FILEVORA_DESCRIBE_VIDEO_HEIGHT` | `descriptions.videoHeight` | `720` |
+| `FILEVORA_EMBEDDING_MODEL` | `search.embeddingModel` | `gemini-embedding-2` |
+| `FILEVORA_EMBEDDING_DIMENSIONS` | `search.embeddingDimensions` | `768` |
+| `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` | `search.minScore` | `0.65` |
+| `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` | `search.maxResults` | `100` |
+| `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `diagnostics.aiEnabled` | `false` |
+| `FILEVORA_DIAGNOSTICS_AI_PROVIDER` | `diagnostics.aiProvider` | — |
+| `FILEVORA_DIAGNOSTICS_AI_MODEL` | `diagnostics.aiModel` | — |
+| `FILEVORA_DIAGNOSTICS_AI_MAX_COST_USD` | `diagnostics.aiMaxCostUsd` | `0` |
+| `FILEVORA_DIAGNOSTICS_AI_REDACT` | `diagnostics.aiRedact` | `true` |
+| `FILEVORA_EXIF_STRIP` | `safety.exif` | `gps` |
+| `FILEVORA_TYPE_MAX_BYTES` | `safety.typeMaxBytes` | — |
+| `FILEVORA_MALWARE_SCAN` | `safety.malwareScan` | `off` |
+| `FILEVORA_CLAMAV_HOST` | `safety.clamavHost` | `127.0.0.1` |
+| `FILEVORA_CLAMAV_PORT` | `safety.clamavPort` | `3310` |
+| `FILEVORA_REMOTE_MAX_BYTES` | `remote.maxBytes` | `104857600` |
+| `FILEVORA_REMOTE_CONNECT_TIMEOUT_MS` | `remote.connectTimeoutMs` | `10000` |
+| `FILEVORA_REMOTE_TIMEOUT_MS` | `remote.timeoutMs` | `120000` |
+| `FILEVORA_REMOTE_MAX_REDIRECTS` | `remote.maxRedirects` | `3` |
+| `FILEVORA_REMOTE_ALLOWED_PORTS` | `remote.allowedPorts` | `80,443` |
+| `FILEVORA_REMOTE_ALLOW_PRIVATE` | `remote.allowPrivate` | `false` |
+| `FILEVORA_REMOTE_HOST_ALLOW` | `remote.allowHosts` | — |
+| `FILEVORA_REMOTE_HOST_DENY` | `remote.denyHosts` | — |
+| `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK` | `webhooks.allowLoopback` | `true` |
+| `FILEVORA_WEBHOOK_URL` | `webhooks.url` | — |
+| `FILEVORA_WEBHOOK_SECRET` | `webhooks.secret` | — |
+| `FILEVORA_DEFAULT_VISIBILITY` | `defaults.visibility` | `private` |
+| `FILEVORA_KEEP_ORIGINAL` | `defaults.preserveOriginal` | `true` |
+| `FILEVORA_DEFAULT_PRESET` | `defaults.preset` | `web-optimized` |
+| `FILEVORA_THUMBNAIL_WIDTH` | `defaults.thumbnailWidth` | `480` |
+| `FILEVORA_MAX_FILE_BYTES` | `defaults.maxFileBytes` | `104857600` |
+| `FILEVORA_ALLOWED_MIME_TYPES` | `defaults.allowedMimeTypes` | — |
+| `FILEVORA_MAX_FILES_PER_BATCH` | `defaults.maxFilesPerBatch` | `10` |
+| `FILEVORA_TENANT_QUOTA_BYTES` | `defaults.tenantQuotaBytes` | — |
+| `FILEVORA_ALLOW_PUBLIC_FILES` | `defaults.allowPublicFiles` | `false` |
+| `FILEVORA_PRESETS` | `presets` | — |
+<!-- env-table:end -->
+
+## Code-only `FilesOptions`
+
+These options are passed in TypeScript (`FilesOptions`) and do not have environment variable counterparts:
+
+- `signingSecret` — single signing secret alternative to `signingSecrets` (`FILEVORA_SIGNING_SECRET` supports a comma-separated list for key rotation).
+- `upload.partConcurrency` — parallel upload parts per file (default `4`).
+- `upload.fileConcurrency` — parallel files per batch (default `3`).
+- `upload.retryMaxAttempts` — retry attempts per failed part (default `5`).
+- `retention.keepOriginal` — keep original object during retention sweeps (default `true`).
+- `descriptions.retryDelayMs` — base retry delay for Gemini requests in milliseconds (default `200`).
+- `descriptions.fetchImpl` — custom `fetch` implementation for Gemini requests (for tests or proxies).
+- `safety.scanner` — custom `MalwareScanner` instance (`{ scan(input) }`).
+
+## Browser client environment variables
 
 `FILEVORA_RESUME_STRATEGY`, `FILEVORA_RESUME_PERSIST_BLOB`, `FILEVORA_RESUME_MAX_PERSISTED_BYTES`, `FILEVORA_PROGRESS_CHANNEL`, and `FILEVORA_PROGRESS_POLL_MS` are for the host process. Pass them through `uploadClientOptionsFromEnv`. The browser bundle does not read `process.env`.
 
-`POST /files/:assetId/transform` is documented in `docs/agents/transform.md`. A `preset` name expands to those operations. Built-in names, custom presets, and `FILEVORA_PRESETS` are in `docs/presets.md`. `FILES_THUMBNAIL_WIDTH` (or `defaults.thumbnailWidth`) is `320` or `480`. The default is `480`. It sets the web-optimized image thumbnail, the built-in `thumbnail` preset, and the legacy video poster. Any other value fails with `INVALID_CONFIG`.
+## Feature notes
 
-`FILEVORA_GEMINI_API_KEY` enables asset descriptions. `FILEVORA_DESCRIBE_ASSETS` defaults to false. `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `FILEVORA_DESCRIBE_VIDEO_HEIGHT` defaults to 720. Descriptions require `FILEVORA_DATABASE_URL`. See `docs/descriptions.md`. Semantic search adds `FILEVORA_EMBEDDING_MODEL` (default `gemini-embedding-2`), `FILEVORA_EMBEDDING_DIMENSIONS` (768), `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` (0.65, provisional), and `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` (100). See `docs/search.md`. Content is sent to Google only when a description runs. Private downloads use `FILEVORA_SIGNING_SECRET` (comma-separated for key rotation). `FILEVORA_DEFAULT_VISIBILITY` defaults to `private`. See `docs/access-control.md`. Progress responses now include `assetId`, `jobId`, and `phase`. The terminal success event includes `versions`.
-
-`FILEVORA_DELIVERY_URL_CACHE_ENABLED` defaults to on. Set it to `false` to skip the Redis cache of delivery URL maps. `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` defaults to 300 and must stay within the signed URL lifetime. The cache uses `REDIS_URL` or `FILES_REDIS_URL` and the key prefix `filevora:delivery:`.
-
-`POST /assets/from-url` imports an http or https file URL. It accepts `attrs`. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or the host max file size, whichever is smaller). YouTube, HLS, and DASH are out of scope: the host resolves those to a progressive file URL first. `FILEVORA_REMOTE_MAX_BYTES`, `FILEVORA_REMOTE_CONNECT_TIMEOUT_MS`, `FILEVORA_REMOTE_TIMEOUT_MS`, `FILEVORA_REMOTE_MAX_REDIRECTS`, and `FILEVORA_REMOTE_ALLOWED_PORTS` set the limits. `FILEVORA_REMOTE_HOST_ALLOW` and `FILEVORA_REMOTE_HOST_DENY` are comma-separated hosts. `FILEVORA_REMOTE_ALLOW_PRIVATE=true` allows a private address on that URL only. Redirects are checked again and cannot target a private address.
-
-S3 settings are required: `FILES_S3_BUCKET`, `FILES_S3_REGION`, `FILES_S3_ENDPOINT`, `FILES_S3_ACCESS_KEY_ID`, and `FILES_S3_SECRET_ACCESS_KEY`. `FILES_POSTGRES_SCHEMA` (default `filevora`) is the Postgres schema. `FILEVORA_DATABASE_URL` is required. The URL scheme selects the driver: `postgres://` or `postgresql://` for PostgreSQL, `mysql://` or `mariadb://` for MySQL or MariaDB, and `sqlite://` or a file path for SQLite. Processing copies an object to a temp file for Sharp or FFmpeg and writes the result back to S3. `GET /health` and `filevora doctor` round-trip a probe object in the bucket. `npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. `FILEVORA_AUTO_MIGRATE` defaults to on. `REDIS_URL` is required for the BullMQ processing queue. Asset ids are not stored in Redis. Object keys use `{tenantHash}/{assetId}_{version}.{ext}`. Workers: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
+- **Database**: `FILEVORA_DATABASE_URL` selects the driver by URL scheme: `postgres://` or `postgresql://` for PostgreSQL, `mysql://` or `mariadb://` for MySQL or MariaDB, and `sqlite://` or a file path for SQLite. `FILEVORA_DATABASE_SCHEMA` (default `filevora`) sets the Postgres schema. `npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. `FILEVORA_AUTO_MIGRATE` defaults to `true`.
+- **Storage**: S3-compatible object storage (`FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, `FILEVORA_S3_SECRET_ACCESS_KEY`). Object keys use `{tenantHash}/{assetId}_{version}.{ext}`. Processing copies an object to `processing.tempDir` (`FILEVORA_WORKER_TEMP_DIR`) for Sharp or FFmpeg and writes the result back to S3.
+- **Queue & worker**: `REDIS_URL` is required for the BullMQ processing queue. Asset ids are not stored in Redis. Workers: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
+- **Presets & thumbnails**: Built-in names, custom presets, and `FILEVORA_PRESETS` are in `docs/presets.md`. `FILEVORA_THUMBNAIL_WIDTH` (or `defaults.thumbnailWidth`) is `320` or `480` (default `480`). Any other value fails with `INVALID_CONFIG`.
+- **Descriptions & semantic search**: `FILEVORA_GEMINI_API_KEY` enables asset descriptions and semantic search. `FILEVORA_DESCRIBE_ASSETS` defaults to `false`. `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `FILEVORA_DESCRIBE_VIDEO_HEIGHT` defaults to `720`. Semantic search uses `FILEVORA_EMBEDDING_MODEL` (`gemini-embedding-2`), `FILEVORA_EMBEDDING_DIMENSIONS` (`768`), `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` (`0.65`), and `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` (`100`). See `docs/descriptions.md` and `docs/search.md`.
+- **Delivery & cache**: Private downloads use `FILEVORA_SIGNING_SECRET` (comma-separated for key rotation). `FILEVORA_DEFAULT_VISIBILITY` defaults to `private`. `FILEVORA_DELIVERY_URL_CACHE_ENABLED` defaults to `true`, with TTL `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` (`300`), stored in Redis under `filevora:delivery:`. See `docs/access-control.md`.
+- **Remote URL import**: `POST /assets/from-url` imports an http or https file URL. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or `FILEVORA_MAX_FILE_BYTES`, whichever is smaller). Private addresses are blocked unless `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (redirects can never target private addresses).

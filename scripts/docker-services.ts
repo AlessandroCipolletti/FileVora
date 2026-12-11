@@ -236,7 +236,7 @@ export async function redisPreflight(
 ): Promise<string | undefined> {
   const subject = options.subject ?? 'The tests';
   const hint = options.hint ?? DOCKER_HINT;
-  const url = env.REDIS_URL || env.FILES_REDIS_URL;
+  const url = env.REDIS_URL;
   if (!url) {
     return `${subject} need Redis, but REDIS_URL is not set.\n${hint}`;
   }

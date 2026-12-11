@@ -50,14 +50,11 @@ test('the bin runs the CLI and CommonJS can load the entries', () => {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: 'development',
-    FILES_STORAGE_ROOT: storage,
+    FILEVORA_WORKER_TEMP_DIR: storage,
   };
   delete env.REDIS_URL;
-  delete env.FILES_REDIS_URL;
   delete env.FILEVORA_CONFIG_PATH;
   delete env.FILEVORA_DATABASE_URL;
-  delete env.FILES_POSTGRES_URL;
-  delete env.FILES_SQLITE_PATH;
   const worker = spawnSync(
     process.execPath,
     [

@@ -1,13 +1,10 @@
 import type { FileOperation } from '../types/index.js';
 
-export type ManifestMode = 'stored';
-
 export interface HttpRouteSpec {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   name: string;
   operation: FileOperation;
-  modes: ManifestMode[];
   auth: 'principal' | 'token';
   request: Record<string, unknown>;
   response: Record<string, unknown>;
@@ -20,7 +17,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/sessions',
     name: 'create-session',
     operation: 'session.create',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       body: {
@@ -43,7 +39,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/sessions/:sessionId',
     name: 'get-session',
     operation: 'session.read',
-    modes: ['stored'],
     auth: 'principal',
     request: { params: { sessionId: 'string' } },
     response: { status: 200, body: 'UploadSession' },
@@ -53,7 +48,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/sessions/:sessionId/parts/:partNumber',
     name: 'write-part',
     operation: 'session.write',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { sessionId: 'string', partNumber: 'number' },
@@ -66,7 +60,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/sessions/:sessionId/complete',
     name: 'complete',
     operation: 'session.complete',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { sessionId: 'string' },
@@ -79,7 +72,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/sessions/:sessionId/abort',
     name: 'abort',
     operation: 'session.abort',
-    modes: ['stored'],
     auth: 'principal',
     request: { params: { sessionId: 'string' } },
     response: { status: 204, body: null },
@@ -89,7 +81,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/assets',
     name: 'assets',
     operation: 'file.list',
-    modes: ['stored'],
     auth: 'principal',
     request: { query: { limit: 'number?', cursor: 'string?' } },
     response: { status: 200, body: '{ assetIds, nextCursor }' },
@@ -99,7 +90,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/retention/cleanup',
     name: 'cleanup',
     operation: 'retention.run',
-    modes: ['stored'],
     auth: 'principal',
     request: { body: '{ dryRun?: boolean }' },
     response: { status: 200, body: 'CleanupReport' },
@@ -109,7 +99,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/assets/from-url',
     name: 'from-url',
     operation: 'file.import',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       body: {
@@ -127,7 +116,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/text',
     name: 'create-text',
     operation: 'file.import',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       body: '{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string> }',
@@ -139,7 +127,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/batch',
     name: 'batch',
     operation: 'file.read',
-    modes: ['stored'],
     auth: 'principal',
     request: { body: { assetIds: 'string[]' } },
     response: { status: 200, body: '{ assets: FileRecord[] }' },
@@ -149,7 +136,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files',
     name: 'list',
     operation: 'file.list',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       query: {
@@ -191,7 +177,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/semantic-search',
     name: 'semanticSearch',
     operation: 'file.list',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       body: {
@@ -231,7 +216,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId',
     name: 'get',
     operation: 'file.read',
-    modes: ['stored'],
     auth: 'principal',
     request: { params: { fileId: 'string' } },
     response: { status: 200, body: 'FileRecord' },
@@ -241,7 +225,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId',
     name: 'delete',
     operation: 'file.delete',
-    modes: ['stored'],
     auth: 'principal',
     request: { params: { fileId: 'string' } },
     response: { status: 204, body: null },
@@ -251,7 +234,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/versions',
     name: 'versions',
     operation: 'delivery.sign',
-    modes: ['stored'],
     auth: 'principal',
     request: { params: { fileId: 'string' } },
     response: { status: 200, body: 'DeliveryResult' },
@@ -261,7 +243,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/uploads/direct',
     name: 'direct-upload',
     operation: 'session.create',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }',
@@ -276,7 +257,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/uploads/direct/:sessionId/complete',
     name: 'direct-complete',
     operation: 'session.complete',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { sessionId: 'string' },
@@ -289,7 +269,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/pdf/merge',
     name: 'pdf-merge',
     operation: 'process.request',
-    modes: ['stored'],
     auth: 'principal',
     request: { body: '{ assetIds: string[] }' },
     response: { status: 202, body: '{ assetId, jobId, sourceAssetIds }' },
@@ -299,7 +278,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/split',
     name: 'pdf-split',
     operation: 'process.request',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -312,7 +290,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/describe',
     name: 'describe',
     operation: 'process.request',
-    modes: ['stored'],
     auth: 'principal',
     request: { params: { fileId: 'string' } },
     response: { status: 202, body: 'FileRecord with description' },
@@ -322,7 +299,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/transform',
     name: 'transform',
     operation: 'process.request',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -338,7 +314,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/progress',
     name: 'progress',
     operation: 'job.read',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -351,7 +326,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/delivery',
     name: 'delivery',
     operation: 'delivery.sign',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -364,7 +338,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/attrs',
     name: 'patch-attrs',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -377,7 +350,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/attrs',
     name: 'replace-attrs',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -390,7 +362,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/tags',
     name: 'replace-tags',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -403,7 +374,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/tags',
     name: 'add-tags',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -416,7 +386,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/tags',
     name: 'remove-tags',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -429,7 +398,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/favorite',
     name: 'favorite',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -442,7 +410,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/library-hidden',
     name: 'library-hidden',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -455,7 +422,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/proxy',
     name: 'proxy',
     operation: 'delivery.sign',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -468,7 +434,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/download-ticket',
     name: 'download-ticket',
     operation: 'delivery.sign',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -481,7 +446,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/visibility',
     name: 'visibility',
     operation: 'file.visibility',
-    modes: ['stored'],
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
@@ -494,7 +458,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/files/:fileId/revoke-urls',
     name: 'revoke-urls',
     operation: 'delivery.revoke',
-    modes: ['stored'],
     auth: 'principal',
     request: { params: { fileId: 'string' } },
     response: { status: 200, body: '{ assetId, revoked: true }' },
@@ -504,7 +467,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/public/:assetId/:version',
     name: 'public-content',
     operation: 'delivery.sign',
-    modes: ['stored'],
     auth: 'token',
     request: { params: { assetId: 'string', version: 'string' } },
     response: { status: 200, body: 'file bytes' },
@@ -514,7 +476,6 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     path: '/content/:token',
     name: 'content',
     operation: 'delivery.sign',
-    modes: ['stored'],
     auth: 'token',
     request: { params: { token: 'string' } },
     response: { status: 200, body: 'file bytes' },

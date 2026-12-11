@@ -102,11 +102,11 @@ async function stored(
 ) {
   return startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    gemini: {
+    descriptions: {
       apiKey: 'test-key',
       fetchImpl,
       retryDelayMs: 0,
-      describeAssets,
+      enabled: describeAssets,
     },
   });
 }
@@ -164,7 +164,7 @@ test('describe without a Gemini key is rejected in stored mode', async () => {
 test('describe true without a key names FILEVORA_GEMINI_API_KEY', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-describe-key-'));
   const stack = await startLocalStack(dir, {
-    gemini: undefined,
+    descriptions: undefined,
   });
   const files = stack.files;
   try {

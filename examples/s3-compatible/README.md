@@ -4,21 +4,21 @@ Uploads through the SDK API and reads the original back through its delivery URL
 
 ## Recipe check
 
-Without `FILES_S3_ENDPOINT`, the recipe uses the in-process S3 emulator and synchronous processing. No Docker, Redis, or MinIO is needed:
+Without `FILEVORA_S3_ENDPOINT`, the recipe uses the in-process S3 emulator and synchronous processing. No Docker, Redis, or MinIO is needed:
 
 ```bash
 node --experimental-strip-types examples/s3-compatible/run.ts
 ```
 
-With `FILES_S3_ENDPOINT`, it uses that endpoint, `REDIS_URL` for the queue, and a worker spawned on demand:
+With `FILEVORA_S3_ENDPOINT`, it uses that endpoint, `REDIS_URL` for the queue, and a worker spawned on demand:
 
 ```bash
-FILES_S3_ENDPOINT=http://127.0.0.1:9000 \
-FILES_S3_BUCKET=filevora-recipes \
-FILES_S3_ACCESS_KEY_ID=local \
-FILES_S3_SECRET_ACCESS_KEY=localpassword \
-FILES_S3_REGION=us-east-1 \
-FILES_S3_FORCE_PATH_STYLE=true \
+FILEVORA_S3_ENDPOINT=http://127.0.0.1:9000 \
+FILEVORA_S3_BUCKET=filevora-recipes \
+FILEVORA_S3_ACCESS_KEY_ID=local \
+FILEVORA_S3_SECRET_ACCESS_KEY=localpassword \
+FILEVORA_S3_REGION=us-east-1 \
+FILEVORA_S3_FORCE_PATH_STYLE=true \
 REDIS_URL=redis://127.0.0.1:6379 \
 node --experimental-strip-types examples/s3-compatible/run.ts
 ```

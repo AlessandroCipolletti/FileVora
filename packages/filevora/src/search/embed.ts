@@ -15,13 +15,13 @@ export interface EmbedConfig {
 }
 
 export function embedConfigFrom(config: ResolvedConfig): EmbedConfig {
-  const { gemini } = config;
+  const { descriptions, search } = config;
   return {
-    apiKey: gemini.apiKey,
-    embeddingModel: gemini.embeddingModel,
-    embeddingDimensions: gemini.embeddingDimensions,
-    retryDelayMs: gemini.retryDelayMs,
-    ...(gemini.fetchImpl ? { fetchImpl: gemini.fetchImpl } : {}),
+    apiKey: descriptions.apiKey,
+    embeddingModel: search.embeddingModel,
+    embeddingDimensions: search.embeddingDimensions,
+    retryDelayMs: descriptions.retryDelayMs,
+    ...(descriptions.fetchImpl ? { fetchImpl: descriptions.fetchImpl } : {}),
   };
 }
 

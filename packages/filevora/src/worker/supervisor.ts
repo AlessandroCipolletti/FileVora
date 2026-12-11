@@ -12,91 +12,85 @@ const LEASE_ID = 'embedded';
 export function workerConfigOptions(config: ResolvedConfig): FilesOptions {
   return {
     env: config.env,
-    provider: config.provider,
     runtime: 'long-running',
     singleHostAcknowledged: true,
     ...(config.publicBaseUrl ? { publicBaseUrl: config.publicBaseUrl } : {}),
-    signingSecret: config.signingSecret,
+    ...(config.signingSecret ? { signingSecret: config.signingSecret } : {}),
     ...(config.signingSecrets.length > 0
       ? { signingSecrets: config.signingSecrets }
       : {}),
-    webhooks: {
-      allowLoopback: config.webhooks.allowLoopback,
-      ...(config.webhooks.url ? { url: config.webhooks.url } : {}),
-      ...(config.webhooks.secret ? { secret: config.webhooks.secret } : {}),
-    },
-    storage: {
-      driver: config.storage.driver,
-      root: path.resolve(config.storage.root),
-      ...(config.storage.driver === 's3'
-        ? {
-            s3: {
-              region: config.storage.s3.region,
-              bucket: config.storage.s3.bucket,
-              forcePathStyle: config.storage.s3.forcePathStyle,
-              ...(config.storage.s3.endpoint
-                ? { endpoint: config.storage.s3.endpoint }
-                : {}),
-              ...(config.storage.s3.accessKeyId
-                ? { accessKeyId: config.storage.s3.accessKeyId }
-                : {}),
-              ...(config.storage.s3.secretAccessKey
-                ? { secretAccessKey: config.storage.s3.secretAccessKey }
-                : {}),
-              ...(config.storage.s3.sessionToken
-                ? { sessionToken: config.storage.s3.sessionToken }
-                : {}),
-            },
-          }
-        : {}),
-    },
-    metadata: {
-      mode: config.metadata.mode,
-      driver: config.metadata.driver,
-      ...(config.metadata.filename
-        ? { filename: path.resolve(config.metadata.filename) }
-        : {}),
-      ...(config.metadata.url ? { url: config.metadata.url } : {}),
-      schema: config.metadata.schema,
+    database: {
+      url: config.database.filename
+        ? `sqlite://${path.resolve(config.database.filename)}`
+        : config.database.url,
+      schema: config.database.schema,
+      autoMigrate: config.database.autoMigrate,
     },
     queue: {
-      driver: 'bullmq',
       ...(config.queue.redisUrl ? { redisUrl: config.queue.redisUrl } : {}),
-      pollIntervalMs: config.queue.pollIntervalMs,
       maxAttempts: config.queue.maxAttempts,
       leaseSeconds: config.queue.leaseSeconds,
       timeoutSeconds: config.queue.timeoutSeconds,
       backoffBaseMs: config.queue.backoffBaseMs,
     },
+    storage: {
+      s3: {
+        region: config.storage.s3.region,
+        bucket: config.storage.s3.bucket,
+        forcePathStyle: config.storage.s3.forcePathStyle,
+        ...(config.storage.s3.endpoint
+          ? { endpoint: config.storage.s3.endpoint }
+          : {}),
+        ...(config.storage.s3.accessKeyId
+          ? { accessKeyId: config.storage.s3.accessKeyId }
+          : {}),
+        ...(config.storage.s3.secretAccessKey
+          ? { secretAccessKey: config.storage.s3.secretAccessKey }
+          : {}),
+        ...(config.storage.s3.sessionToken
+          ? { sessionToken: config.storage.s3.sessionToken }
+          : {}),
+      },
+    },
     processing: {
-      mode: 'inline',
+      mode: 'worker',
       spawn: 'never',
       concurrency: config.processing.concurrency,
+      tempDir: config.processing.tempDir,
       imageMaxPixels: config.processing.imageMaxPixels,
       videoMaxDurationSeconds: config.processing.videoMaxDurationSeconds,
       videoMaxOutputHeight: config.processing.videoMaxOutputHeight,
       ffmpegPath: config.processing.ffmpegPath,
       ffprobePath: config.processing.ffprobePath,
     },
+    descriptions: {
+      enabled: config.descriptions.enabled,
+      ...(config.descriptions.apiKey
+        ? { apiKey: config.descriptions.apiKey }
+        : {}),
+      model: config.descriptions.model,
+      videoHeight: config.descriptions.videoHeight,
+      retryDelayMs: config.descriptions.retryDelayMs,
+      ...(config.descriptions.fetchImpl
+        ? { fetchImpl: config.descriptions.fetchImpl }
+        : {}),
+    },
+    search: {
+      embeddingModel: config.search.embeddingModel,
+      embeddingDimensions: config.search.embeddingDimensions,
+      minScore: config.search.minScore,
+      maxResults: config.search.maxResults,
+    },
+    webhooks: {
+      allowLoopback: config.webhooks.allowLoopback,
+      ...(config.webhooks.url ? { url: config.webhooks.url } : {}),
+      ...(config.webhooks.secret ? { secret: config.webhooks.secret } : {}),
+    },
     defaults: {
       maxFileBytes: config.defaults.maxFileBytes,
       allowedMimeTypes: config.defaults.allowedMimeTypes,
       preset: config.defaults.preset,
       thumbnailWidth: config.defaults.thumbnailWidth,
-    },
-    gemini: {
-      ...(config.gemini.apiKey ? { apiKey: config.gemini.apiKey } : {}),
-      model: config.gemini.model,
-      embeddingModel: config.gemini.embeddingModel,
-      embeddingDimensions: config.gemini.embeddingDimensions,
-      semanticSearchMinScore: config.gemini.semanticSearchMinScore,
-      semanticSearchMaxResults: config.gemini.semanticSearchMaxResults,
-      describeAssets: config.gemini.describeAssets,
-      videoHeight: config.gemini.videoHeight,
-      retryDelayMs: config.gemini.retryDelayMs,
-      ...(config.gemini.fetchImpl
-        ? { fetchImpl: config.gemini.fetchImpl }
-        : {}),
     },
     ...(Object.keys(config.presets).length > 0
       ? { presets: config.presets }
@@ -114,6 +108,7 @@ export function filesOptionsFromResolved(config: ResolvedConfig): FilesOptions {
       mode: config.processing.mode,
       spawn: config.processing.spawn,
       concurrency: config.processing.concurrency,
+      tempDir: config.processing.tempDir,
       imageMaxPixels: config.processing.imageMaxPixels,
       videoMaxDurationSeconds: config.processing.videoMaxDurationSeconds,
       videoMaxOutputHeight: config.processing.videoMaxOutputHeight,
@@ -137,17 +132,17 @@ function pidAlive(pid: number): boolean {
  * including across a second call from a hot reload.
  */
 function instanceDir(config: ResolvedConfig): string {
-  if (config.metadata.filename) {
+  if (config.database.filename) {
     return path.join(
-      path.dirname(path.resolve(config.metadata.filename)),
+      path.dirname(path.resolve(config.database.filename)),
       '.filevora',
     );
   }
   const key = createHash('sha256')
-    .update(config.metadata.url || config.storage.root)
+    .update(config.database.url)
     .digest('hex')
     .slice(0, 20);
-  return path.join(path.resolve(config.storage.root), '.filevora', key);
+  return path.join(path.resolve(config.processing.tempDir), '.filevora', key);
 }
 
 function leasePath(config: ResolvedConfig): string {

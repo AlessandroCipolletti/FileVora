@@ -25,7 +25,6 @@ import {
 
 export interface ResolvedConfig {
   env: 'development' | 'test' | 'production';
-  provider: 'embedded' | 'distributed';
   runtime: 'long-running' | 'serverless' | 'edge';
   singleHostAcknowledged: boolean;
   strict: boolean;
@@ -33,9 +32,21 @@ export interface ResolvedConfig {
   signingSecret?: string;
   /** First entry signs new URLs. Every entry verifies, so a previous key can stay during rotation. */
   signingSecrets: string[];
+  database: {
+    driver: 'sqlite' | 'postgres' | 'mysql';
+    url: string;
+    filename: string;
+    schema: string;
+    autoMigrate: boolean;
+  };
+  queue: {
+    redisUrl: string;
+    maxAttempts: number;
+    leaseSeconds: number;
+    timeoutSeconds: number;
+    backoffBaseMs: number;
+  };
   storage: {
-    driver: 's3';
-    root: string;
     s3: {
       endpoint?: string;
       region: string;
@@ -50,25 +61,8 @@ export interface ResolvedConfig {
       uploadGrantTtlSeconds: number;
     };
   };
-  metadata: {
-    mode: 'stored';
-    driver: 'sqlite' | 'postgres' | 'mysql';
-    filename: string;
-    url?: string;
-    schema: string;
-    autoMigrate: boolean;
-  };
-  queue: {
-    driver: 'bullmq';
-    redisUrl: string;
-    pollIntervalMs: number;
-    maxAttempts: number;
-    leaseSeconds: number;
-    timeoutSeconds: number;
-    backoffBaseMs: number;
-  };
   processing: {
-    mode: 'worker' | 'inline' | 'distributed' | 'sync';
+    mode: 'worker' | 'distributed' | 'sync';
     spawn: 'on-demand' | 'never';
     concurrency: number;
     tempDir: string;
@@ -79,6 +73,73 @@ export interface ResolvedConfig {
     videoMaxDurationSeconds: number;
     videoMaxOutputHeight: number;
     imageMaxPixels: number;
+  };
+  upload: {
+    chunkBytes: number;
+    partConcurrency: number;
+    fileConcurrency: number;
+    retryMaxAttempts: number;
+    sessionTtlSeconds: number;
+  };
+  delivery: {
+    urlTtlSeconds: number;
+    accessLoggingEnabled: boolean;
+    cacheEnabled: boolean;
+    cacheTtlSeconds: number;
+  };
+  retention: {
+    enabled: boolean;
+    maxAgeDays: number | null;
+    unusedAfterDays: number | null;
+    inactivityEvidence: 'application-touch' | 'url-issued' | 'proxy-access';
+    gracePeriodDays: number;
+    keepOriginal: boolean;
+    cleanupIntervalMinutes: number;
+  };
+  descriptions: {
+    enabled: boolean;
+    apiKey: string;
+    model: string;
+    videoHeight: number;
+    retryDelayMs: number;
+    fetchImpl?: typeof fetch;
+  };
+  search: {
+    embeddingModel: string;
+    embeddingDimensions: number;
+    minScore: number;
+    maxResults: number;
+  };
+  diagnostics: {
+    format: 'structured';
+    aiEnabled: boolean;
+    aiProvider?: 'openai' | 'anthropic' | 'gemini' | 'custom';
+    aiModel?: string;
+    aiMaxCostUsd: number;
+    aiRedact: boolean;
+  };
+  safety: {
+    exif: 'gps' | 'all' | 'none';
+    typeMaxBytes: Record<string, number>;
+    malwareScan: 'off' | 'clamav';
+    clamavHost: string;
+    clamavPort: number;
+    scanner?: import('../safety/scan.js').MalwareScanner;
+  };
+  remote: {
+    maxBytes: number;
+    connectTimeoutMs: number;
+    timeoutMs: number;
+    maxRedirects: number;
+    allowedPorts: number[];
+    allowPrivate: boolean;
+    allowHosts: string[];
+    denyHosts: string[];
+  };
+  webhooks: {
+    allowLoopback: boolean;
+    url?: string;
+    secret?: string;
   };
   defaults: {
     visibility: 'private' | 'public';
@@ -92,71 +153,6 @@ export interface ResolvedConfig {
     allowPublicFiles: boolean;
   };
   presets: CustomPresetMap;
-  gemini: {
-    apiKey: string;
-    model: string;
-    embeddingModel: string;
-    embeddingDimensions: number;
-    semanticSearchMinScore: number;
-    semanticSearchMaxResults: number;
-    describeAssets: boolean;
-    videoHeight: number;
-    retryDelayMs: number;
-    fetchImpl?: typeof fetch;
-  };
-  upload: {
-    chunkBytes: number;
-    partConcurrency: number;
-    fileConcurrency: number;
-    retryMaxAttempts: number;
-    sessionTtlSeconds: number;
-  };
-  retention: {
-    enabled: boolean;
-    maxAgeDays: number | null;
-    unusedAfterDays: number | null;
-    inactivityEvidence: 'application-touch' | 'url-issued' | 'proxy-access';
-    gracePeriodDays: number;
-    keepOriginal: boolean;
-    cleanupIntervalMinutes: number;
-  };
-  delivery: {
-    urlTtlSeconds: number;
-    accessLoggingEnabled: boolean;
-  };
-  diagnostics: {
-    format: 'structured';
-    aiEnabled: boolean;
-    aiProvider?: 'openai' | 'anthropic' | 'gemini' | 'custom';
-    aiModel?: string;
-    aiMaxCostUsd: number;
-    aiRedact: boolean;
-  };
-  cloud: {
-    apiKey?: string;
-    endpoint?: string;
-    projectId?: string;
-  };
-  webhooks: {
-    allowLoopback: boolean;
-    url?: string;
-    secret?: string;
-  };
-  safety: {
-    exif: 'gps' | 'all' | 'none';
-    typeMaxBytes: Record<string, number>;
-    scanner?: import('../safety/scan.js').MalwareScanner;
-  };
-  remote: {
-    maxBytes: number;
-    connectTimeoutMs: number;
-    timeoutMs: number;
-    maxRedirects: number;
-    allowedPorts: number[];
-    allowPrivate: boolean;
-    allowHosts: string[];
-    denyHosts: string[];
-  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -176,12 +172,6 @@ function mergeDefined(base: unknown, override: unknown): unknown {
   return override;
 }
 
-function emptyToUndefined(value: string | undefined): string | undefined {
-  if (value === undefined || value.trim() === '') return undefined;
-  return value;
-}
-
-/** Map `FILES_*` environment variables into the typed options object. */
 function splitList(value: string): string[] {
   return value
     .split(',')
@@ -189,44 +179,247 @@ function splitList(value: string): string[] {
     .filter((item) => item.length > 0);
 }
 
+/** Map `FILEVORA_*` and `REDIS_URL` environment variables into the typed options object. */
 function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
     throw invalidConfig(parsed.error);
   }
   const e = parsed.data;
-  const mime = e.FILES_ALLOWED_MIME_TYPES?.split(',')
+  const mime = e.FILEVORA_ALLOWED_MIME_TYPES?.split(',')
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
-  const aiCost = e.FILES_DIAGNOSTICS_AI_MAX_COST_USD;
+  const aiCost = e.FILEVORA_DIAGNOSTICS_AI_MAX_COST_USD;
+  const signingSecrets = splitSecrets(e.FILEVORA_SIGNING_SECRET);
   return {
-    ...(e.FILES_ENV ? { env: e.FILES_ENV } : {}),
-    ...(e.FILES_PROVIDER ? { provider: e.FILES_PROVIDER } : {}),
-    ...(e.FILES_RUNTIME ? { runtime: e.FILES_RUNTIME } : {}),
-    ...(e.FILES_SINGLE_HOST_ACK !== undefined
-      ? { singleHostAcknowledged: e.FILES_SINGLE_HOST_ACK }
+    ...(e.FILEVORA_ENV ? { env: e.FILEVORA_ENV } : {}),
+    ...(e.FILEVORA_RUNTIME ? { runtime: e.FILEVORA_RUNTIME } : {}),
+    ...(e.FILEVORA_SINGLE_HOST_ACK !== undefined
+      ? { singleHostAcknowledged: e.FILEVORA_SINGLE_HOST_ACK }
       : {}),
-    ...(e.FILES_CONFIG_STRICT !== undefined
-      ? { strict: e.FILES_CONFIG_STRICT }
+    ...(e.FILEVORA_CONFIG_STRICT !== undefined
+      ? { strict: e.FILEVORA_CONFIG_STRICT }
       : {}),
-    ...(e.FILES_PUBLIC_BASE_URL
-      ? { publicBaseUrl: e.FILES_PUBLIC_BASE_URL }
+    ...(e.FILEVORA_PUBLIC_BASE_URL
+      ? { publicBaseUrl: e.FILEVORA_PUBLIC_BASE_URL }
       : {}),
-    ...(e.FILES_UPLOAD_CHUNK_BYTES !== undefined ||
-    e.FILES_UPLOAD_SESSION_TTL_SECONDS !== undefined
+    ...(signingSecrets.length > 0 ? { signingSecrets } : {}),
+    database: {
+      ...(e.FILEVORA_DATABASE_URL ? { url: e.FILEVORA_DATABASE_URL } : {}),
+      ...(e.FILEVORA_DATABASE_SCHEMA
+        ? { schema: e.FILEVORA_DATABASE_SCHEMA }
+        : {}),
+      ...(e.FILEVORA_AUTO_MIGRATE !== undefined
+        ? { autoMigrate: e.FILEVORA_AUTO_MIGRATE }
+        : {}),
+    },
+    queue: {
+      ...(e.REDIS_URL ? { redisUrl: e.REDIS_URL } : {}),
+      ...(e.FILEVORA_JOB_MAX_ATTEMPTS !== undefined
+        ? { maxAttempts: e.FILEVORA_JOB_MAX_ATTEMPTS }
+        : {}),
+      ...(e.FILEVORA_JOB_LEASE_SECONDS !== undefined
+        ? { leaseSeconds: e.FILEVORA_JOB_LEASE_SECONDS }
+        : {}),
+      ...(e.FILEVORA_JOB_TIMEOUT_SECONDS !== undefined
+        ? { timeoutSeconds: e.FILEVORA_JOB_TIMEOUT_SECONDS }
+        : {}),
+      ...(e.FILEVORA_JOB_BACKOFF_BASE_MS !== undefined
+        ? { backoffBaseMs: e.FILEVORA_JOB_BACKOFF_BASE_MS }
+        : {}),
+    },
+    storage: {
+      s3: {
+        ...(e.FILEVORA_S3_ENDPOINT ? { endpoint: e.FILEVORA_S3_ENDPOINT } : {}),
+        ...(e.FILEVORA_S3_REGION ? { region: e.FILEVORA_S3_REGION } : {}),
+        ...(e.FILEVORA_S3_BUCKET ? { bucket: e.FILEVORA_S3_BUCKET } : {}),
+        ...(e.FILEVORA_S3_ACCESS_KEY_ID
+          ? { accessKeyId: e.FILEVORA_S3_ACCESS_KEY_ID }
+          : {}),
+        ...(e.FILEVORA_S3_SECRET_ACCESS_KEY
+          ? { secretAccessKey: e.FILEVORA_S3_SECRET_ACCESS_KEY }
+          : {}),
+        ...(e.FILEVORA_S3_SESSION_TOKEN
+          ? { sessionToken: e.FILEVORA_S3_SESSION_TOKEN }
+          : {}),
+        ...(e.FILEVORA_S3_FORCE_PATH_STYLE !== undefined
+          ? { forcePathStyle: e.FILEVORA_S3_FORCE_PATH_STYLE }
+          : {}),
+        ...(e.FILEVORA_S3_MULTIPART_THRESHOLD_BYTES !== undefined
+          ? {
+              multipartThresholdBytes: e.FILEVORA_S3_MULTIPART_THRESHOLD_BYTES,
+            }
+          : {}),
+        ...(e.FILEVORA_S3_PART_SIZE_BYTES !== undefined
+          ? { partSizeBytes: e.FILEVORA_S3_PART_SIZE_BYTES }
+          : {}),
+        ...(e.FILEVORA_S3_SIGNED_URL_TTL_SECONDS !== undefined
+          ? { signedUrlTtlSeconds: e.FILEVORA_S3_SIGNED_URL_TTL_SECONDS }
+          : {}),
+        ...(e.FILEVORA_S3_UPLOAD_GRANT_TTL_SECONDS !== undefined
+          ? { uploadGrantTtlSeconds: e.FILEVORA_S3_UPLOAD_GRANT_TTL_SECONDS }
+          : {}),
+      },
+    },
+    processing: {
+      ...(e.FILEVORA_PROCESSING_MODE
+        ? { mode: e.FILEVORA_PROCESSING_MODE }
+        : {}),
+      ...(e.FILEVORA_WORKER_AUTOSPAWN !== undefined
+        ? { spawn: e.FILEVORA_WORKER_AUTOSPAWN ? 'on-demand' : 'never' }
+        : {}),
+      ...(e.FILEVORA_WORKER_CONCURRENCY !== undefined
+        ? { concurrency: e.FILEVORA_WORKER_CONCURRENCY }
+        : {}),
+      ...(e.FILEVORA_WORKER_TEMP_DIR
+        ? { tempDir: e.FILEVORA_WORKER_TEMP_DIR }
+        : {}),
+      ...(e.FILEVORA_WORKER_TEMP_MAX_BYTES !== undefined
+        ? { tempMaxBytes: e.FILEVORA_WORKER_TEMP_MAX_BYTES }
+        : {}),
+      ...(e.FILEVORA_WORKER_SHUTDOWN_GRACE_MS !== undefined
+        ? { shutdownGraceMs: e.FILEVORA_WORKER_SHUTDOWN_GRACE_MS }
+        : {}),
+      ...(e.FILEVORA_FFMPEG_PATH ? { ffmpegPath: e.FILEVORA_FFMPEG_PATH } : {}),
+      ...(e.FILEVORA_FFPROBE_PATH
+        ? { ffprobePath: e.FILEVORA_FFPROBE_PATH }
+        : {}),
+      ...(e.FILEVORA_VIDEO_MAX_DURATION_SECONDS !== undefined
+        ? { videoMaxDurationSeconds: e.FILEVORA_VIDEO_MAX_DURATION_SECONDS }
+        : {}),
+      ...(e.FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT !== undefined
+        ? { videoMaxOutputHeight: e.FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT }
+        : {}),
+      ...(e.FILEVORA_IMAGE_MAX_PIXELS !== undefined
+        ? { imageMaxPixels: e.FILEVORA_IMAGE_MAX_PIXELS }
+        : {}),
+    },
+    ...(e.FILEVORA_UPLOAD_CHUNK_BYTES !== undefined ||
+    e.FILEVORA_UPLOAD_SESSION_TTL_SECONDS !== undefined
       ? {
           upload: {
-            ...(e.FILES_UPLOAD_CHUNK_BYTES !== undefined
-              ? { chunkBytes: e.FILES_UPLOAD_CHUNK_BYTES }
+            ...(e.FILEVORA_UPLOAD_CHUNK_BYTES !== undefined
+              ? { chunkBytes: e.FILEVORA_UPLOAD_CHUNK_BYTES }
               : {}),
-            ...(e.FILES_UPLOAD_SESSION_TTL_SECONDS !== undefined
-              ? { sessionTtlSeconds: e.FILES_UPLOAD_SESSION_TTL_SECONDS }
+            ...(e.FILEVORA_UPLOAD_SESSION_TTL_SECONDS !== undefined
+              ? { sessionTtlSeconds: e.FILEVORA_UPLOAD_SESSION_TTL_SECONDS }
               : {}),
           },
         }
       : {}),
-    ...(e.FILES_SIGNING_SECRET
-      ? { signingSecret: e.FILES_SIGNING_SECRET }
+    delivery: {
+      ...(e.FILEVORA_DELIVERY_URL_TTL_SECONDS !== undefined
+        ? { urlTtlSeconds: e.FILEVORA_DELIVERY_URL_TTL_SECONDS }
+        : {}),
+      ...(e.FILEVORA_ACCESS_LOGGING_ENABLED !== undefined
+        ? { accessLoggingEnabled: e.FILEVORA_ACCESS_LOGGING_ENABLED }
+        : {}),
+      ...(e.FILEVORA_DELIVERY_URL_CACHE_ENABLED !== undefined
+        ? { cacheEnabled: e.FILEVORA_DELIVERY_URL_CACHE_ENABLED }
+        : {}),
+      ...(e.FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS !== undefined
+        ? { cacheTtlSeconds: e.FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS }
+        : {}),
+    },
+    retention: {
+      ...(e.FILEVORA_RETENTION_ENABLED !== undefined
+        ? { enabled: e.FILEVORA_RETENTION_ENABLED }
+        : {}),
+      ...(e.FILEVORA_RETENTION_MAX_AGE_DAYS !== undefined
+        ? { maxAgeDays: e.FILEVORA_RETENTION_MAX_AGE_DAYS }
+        : {}),
+      ...(e.FILEVORA_UNUSED_RETENTION_DAYS !== undefined
+        ? { unusedAfterDays: e.FILEVORA_UNUSED_RETENTION_DAYS }
+        : {}),
+      ...(e.FILEVORA_INACTIVITY_EVIDENCE
+        ? { inactivityEvidence: e.FILEVORA_INACTIVITY_EVIDENCE }
+        : {}),
+      ...(e.FILEVORA_RETENTION_GRACE_DAYS !== undefined
+        ? { gracePeriodDays: e.FILEVORA_RETENTION_GRACE_DAYS }
+        : {}),
+      ...(e.FILEVORA_CLEANUP_INTERVAL_MINUTES !== undefined
+        ? { cleanupIntervalMinutes: e.FILEVORA_CLEANUP_INTERVAL_MINUTES }
+        : {}),
+    },
+    ...(e.FILEVORA_DESCRIBE_ASSETS !== undefined ||
+    e.FILEVORA_GEMINI_API_KEY ||
+    e.FILEVORA_GEMINI_MODEL ||
+    e.FILEVORA_DESCRIBE_VIDEO_HEIGHT !== undefined
+      ? {
+          descriptions: {
+            ...(e.FILEVORA_DESCRIBE_ASSETS !== undefined
+              ? { enabled: e.FILEVORA_DESCRIBE_ASSETS }
+              : {}),
+            ...(e.FILEVORA_GEMINI_API_KEY
+              ? { apiKey: e.FILEVORA_GEMINI_API_KEY }
+              : {}),
+            ...(e.FILEVORA_GEMINI_MODEL
+              ? { model: e.FILEVORA_GEMINI_MODEL }
+              : {}),
+            ...(e.FILEVORA_DESCRIBE_VIDEO_HEIGHT !== undefined
+              ? { videoHeight: e.FILEVORA_DESCRIBE_VIDEO_HEIGHT }
+              : {}),
+          },
+        }
+      : {}),
+    ...(e.FILEVORA_EMBEDDING_MODEL ||
+    e.FILEVORA_EMBEDDING_DIMENSIONS !== undefined ||
+    e.FILEVORA_SEMANTIC_SEARCH_MIN_SCORE !== undefined ||
+    e.FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS !== undefined
+      ? {
+          search: {
+            ...(e.FILEVORA_EMBEDDING_MODEL
+              ? { embeddingModel: e.FILEVORA_EMBEDDING_MODEL }
+              : {}),
+            ...(e.FILEVORA_EMBEDDING_DIMENSIONS !== undefined
+              ? { embeddingDimensions: e.FILEVORA_EMBEDDING_DIMENSIONS }
+              : {}),
+            ...(e.FILEVORA_SEMANTIC_SEARCH_MIN_SCORE !== undefined
+              ? { minScore: e.FILEVORA_SEMANTIC_SEARCH_MIN_SCORE }
+              : {}),
+            ...(e.FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS !== undefined
+              ? { maxResults: e.FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS }
+              : {}),
+          },
+        }
+      : {}),
+    diagnostics: {
+      ...(e.FILEVORA_DIAGNOSTICS_AI_ENABLED !== undefined
+        ? { aiEnabled: e.FILEVORA_DIAGNOSTICS_AI_ENABLED }
+        : {}),
+      ...(e.FILEVORA_DIAGNOSTICS_AI_PROVIDER
+        ? { aiProvider: e.FILEVORA_DIAGNOSTICS_AI_PROVIDER }
+        : {}),
+      ...(e.FILEVORA_DIAGNOSTICS_AI_MODEL
+        ? { aiModel: e.FILEVORA_DIAGNOSTICS_AI_MODEL }
+        : {}),
+      ...(aiCost !== undefined ? { aiMaxCostUsd: Number(aiCost) } : {}),
+      ...(e.FILEVORA_DIAGNOSTICS_AI_REDACT !== undefined
+        ? { aiRedact: e.FILEVORA_DIAGNOSTICS_AI_REDACT }
+        : {}),
+    },
+    ...(e.FILEVORA_EXIF_STRIP ||
+    e.FILEVORA_TYPE_MAX_BYTES ||
+    e.FILEVORA_MALWARE_SCAN ||
+    e.FILEVORA_CLAMAV_HOST ||
+    e.FILEVORA_CLAMAV_PORT !== undefined
+      ? {
+          safety: {
+            ...(e.FILEVORA_EXIF_STRIP ? { exif: e.FILEVORA_EXIF_STRIP } : {}),
+            ...(e.FILEVORA_TYPE_MAX_BYTES
+              ? { typeMaxBytes: parseTypeLimits(e.FILEVORA_TYPE_MAX_BYTES) }
+              : {}),
+            ...(e.FILEVORA_MALWARE_SCAN
+              ? { malwareScan: e.FILEVORA_MALWARE_SCAN }
+              : {}),
+            ...(e.FILEVORA_CLAMAV_HOST
+              ? { clamavHost: e.FILEVORA_CLAMAV_HOST }
+              : {}),
+            ...(e.FILEVORA_CLAMAV_PORT !== undefined
+              ? { clamavPort: e.FILEVORA_CLAMAV_PORT }
+              : {}),
+          },
+        }
       : {}),
     ...(e.FILEVORA_REMOTE_MAX_BYTES !== undefined ||
     e.FILEVORA_REMOTE_CONNECT_TIMEOUT_MS !== undefined ||
@@ -269,136 +462,40 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
           },
         }
       : {}),
-    ...(e.FILEVORA_EXIF_STRIP ||
-    e.FILEVORA_TYPE_MAX_BYTES ||
-    e.FILEVORA_MALWARE_SCAN === 'clamav'
-      ? {
-          safety: {
-            ...(e.FILEVORA_EXIF_STRIP ? { exif: e.FILEVORA_EXIF_STRIP } : {}),
-            ...(e.FILEVORA_TYPE_MAX_BYTES
-              ? { typeMaxBytes: parseTypeLimits(e.FILEVORA_TYPE_MAX_BYTES) }
-              : {}),
-          },
-        }
-      : {}),
-    storage: {
-      ...(e.FILES_STORAGE_DRIVER ? { driver: e.FILES_STORAGE_DRIVER } : {}),
-      ...(e.FILES_STORAGE_ROOT ? { root: e.FILES_STORAGE_ROOT } : {}),
-      s3: {
-        ...(e.FILES_S3_ENDPOINT ? { endpoint: e.FILES_S3_ENDPOINT } : {}),
-        ...(e.FILES_S3_REGION ? { region: e.FILES_S3_REGION } : {}),
-        ...(e.FILES_S3_BUCKET ? { bucket: e.FILES_S3_BUCKET } : {}),
-        ...(e.FILES_S3_ACCESS_KEY_ID
-          ? { accessKeyId: e.FILES_S3_ACCESS_KEY_ID }
-          : {}),
-        ...(e.FILES_S3_SECRET_ACCESS_KEY
-          ? { secretAccessKey: e.FILES_S3_SECRET_ACCESS_KEY }
-          : {}),
-        ...(e.FILES_S3_SESSION_TOKEN
-          ? { sessionToken: e.FILES_S3_SESSION_TOKEN }
-          : {}),
-        ...(e.FILES_S3_FORCE_PATH_STYLE !== undefined
-          ? { forcePathStyle: e.FILES_S3_FORCE_PATH_STYLE }
-          : {}),
-        ...(e.FILES_S3_MULTIPART_THRESHOLD_BYTES !== undefined
-          ? { multipartThresholdBytes: e.FILES_S3_MULTIPART_THRESHOLD_BYTES }
-          : {}),
-        ...(e.FILES_S3_PART_SIZE_BYTES !== undefined
-          ? { partSizeBytes: e.FILES_S3_PART_SIZE_BYTES }
-          : {}),
-        ...(e.FILES_S3_SIGNED_URL_TTL_SECONDS !== undefined
-          ? { signedUrlTtlSeconds: e.FILES_S3_SIGNED_URL_TTL_SECONDS }
-          : {}),
-        ...(e.FILES_S3_UPLOAD_GRANT_TTL_SECONDS !== undefined
-          ? { uploadGrantTtlSeconds: e.FILES_S3_UPLOAD_GRANT_TTL_SECONDS }
-          : {}),
-      },
-    },
-    metadata: {
-      ...(e.FILEVORA_AUTO_MIGRATE !== undefined
-        ? { autoMigrate: e.FILEVORA_AUTO_MIGRATE }
+    webhooks: {
+      ...(e.FILEVORA_WEBHOOKS_ALLOW_LOOPBACK !== undefined
+        ? { allowLoopback: e.FILEVORA_WEBHOOKS_ALLOW_LOOPBACK }
         : {}),
-      ...(e.FILES_METADATA_DRIVER ? { driver: e.FILES_METADATA_DRIVER } : {}),
-      ...(e.FILES_SQLITE_PATH ? { filename: e.FILES_SQLITE_PATH } : {}),
-      ...(e.FILEVORA_DATABASE_URL || e.FILES_POSTGRES_URL
-        ? { url: e.FILEVORA_DATABASE_URL || e.FILES_POSTGRES_URL }
-        : {}),
-      ...(e.FILES_POSTGRES_SCHEMA ? { schema: e.FILES_POSTGRES_SCHEMA } : {}),
-    },
-    queue: {
-      ...(e.REDIS_URL || e.FILES_REDIS_URL
-        ? { redisUrl: e.REDIS_URL || e.FILES_REDIS_URL }
-        : {}),
-      ...(e.FILES_QUEUE_DRIVER ? { driver: e.FILES_QUEUE_DRIVER } : {}),
-      ...(e.FILES_QUEUE_POLL_INTERVAL_MS !== undefined
-        ? { pollIntervalMs: e.FILES_QUEUE_POLL_INTERVAL_MS }
-        : {}),
-      ...(e.FILES_JOB_MAX_ATTEMPTS !== undefined
-        ? { maxAttempts: e.FILES_JOB_MAX_ATTEMPTS }
-        : {}),
-      ...(e.FILES_JOB_LEASE_SECONDS !== undefined
-        ? { leaseSeconds: e.FILES_JOB_LEASE_SECONDS }
-        : {}),
-      ...(e.FILES_JOB_TIMEOUT_SECONDS !== undefined
-        ? { timeoutSeconds: e.FILES_JOB_TIMEOUT_SECONDS }
-        : {}),
-      ...(e.FILES_JOB_BACKOFF_BASE_MS !== undefined
-        ? { backoffBaseMs: e.FILES_JOB_BACKOFF_BASE_MS }
-        : {}),
-    },
-    processing: {
-      ...(e.FILES_PROCESSING_MODE ? { mode: e.FILES_PROCESSING_MODE } : {}),
-      ...(e.FILES_WORKER_AUTOSPAWN !== undefined
-        ? { spawn: e.FILES_WORKER_AUTOSPAWN ? 'on-demand' : 'never' }
-        : {}),
-      ...(e.FILES_WORKER_CONCURRENCY !== undefined
-        ? { concurrency: e.FILES_WORKER_CONCURRENCY }
-        : {}),
-      ...(e.FILES_WORKER_TEMP_DIR ? { tempDir: e.FILES_WORKER_TEMP_DIR } : {}),
-      ...(e.FILES_WORKER_TEMP_MAX_BYTES !== undefined
-        ? { tempMaxBytes: e.FILES_WORKER_TEMP_MAX_BYTES }
-        : {}),
-      ...(e.FILES_WORKER_SHUTDOWN_GRACE_MS !== undefined
-        ? { shutdownGraceMs: e.FILES_WORKER_SHUTDOWN_GRACE_MS }
-        : {}),
-      ...(e.FILES_FFMPEG_PATH ? { ffmpegPath: e.FILES_FFMPEG_PATH } : {}),
-      ...(e.FILES_FFPROBE_PATH ? { ffprobePath: e.FILES_FFPROBE_PATH } : {}),
-      ...(e.FILES_VIDEO_MAX_DURATION_SECONDS !== undefined
-        ? { videoMaxDurationSeconds: e.FILES_VIDEO_MAX_DURATION_SECONDS }
-        : {}),
-      ...(e.FILES_VIDEO_MAX_OUTPUT_HEIGHT !== undefined
-        ? { videoMaxOutputHeight: e.FILES_VIDEO_MAX_OUTPUT_HEIGHT }
-        : {}),
-      ...(e.FILES_IMAGE_MAX_PIXELS !== undefined
-        ? { imageMaxPixels: e.FILES_IMAGE_MAX_PIXELS }
+      ...(e.FILEVORA_WEBHOOK_URL ? { url: e.FILEVORA_WEBHOOK_URL } : {}),
+      ...(e.FILEVORA_WEBHOOK_SECRET
+        ? { secret: e.FILEVORA_WEBHOOK_SECRET }
         : {}),
     },
     defaults: {
-      ...(e.FILEVORA_DEFAULT_VISIBILITY || e.FILES_DEFAULT_VISIBILITY
-        ? {
-            visibility:
-              e.FILEVORA_DEFAULT_VISIBILITY ?? e.FILES_DEFAULT_VISIBILITY,
-          }
+      ...(e.FILEVORA_DEFAULT_VISIBILITY
+        ? { visibility: e.FILEVORA_DEFAULT_VISIBILITY }
         : {}),
-      ...(e.FILES_KEEP_ORIGINAL !== undefined
-        ? { preserveOriginal: e.FILES_KEEP_ORIGINAL }
+      ...(e.FILEVORA_KEEP_ORIGINAL !== undefined
+        ? { preserveOriginal: e.FILEVORA_KEEP_ORIGINAL }
         : {}),
-      ...(e.FILES_DEFAULT_PRESET ? { preset: e.FILES_DEFAULT_PRESET } : {}),
-      ...(e.FILES_THUMBNAIL_WIDTH
-        ? { thumbnailWidth: Number(e.FILES_THUMBNAIL_WIDTH) as 320 | 480 }
+      ...(e.FILEVORA_DEFAULT_PRESET
+        ? { preset: e.FILEVORA_DEFAULT_PRESET }
         : {}),
-      ...(e.FILES_MAX_FILE_BYTES !== undefined
-        ? { maxFileBytes: e.FILES_MAX_FILE_BYTES }
+      ...(e.FILEVORA_THUMBNAIL_WIDTH
+        ? { thumbnailWidth: Number(e.FILEVORA_THUMBNAIL_WIDTH) as 320 | 480 }
+        : {}),
+      ...(e.FILEVORA_MAX_FILE_BYTES !== undefined
+        ? { maxFileBytes: e.FILEVORA_MAX_FILE_BYTES }
         : {}),
       ...(mime && mime.length > 0 ? { allowedMimeTypes: mime } : {}),
-      ...(e.FILES_MAX_FILES_PER_BATCH !== undefined
-        ? { maxFilesPerBatch: e.FILES_MAX_FILES_PER_BATCH }
+      ...(e.FILEVORA_MAX_FILES_PER_BATCH !== undefined
+        ? { maxFilesPerBatch: e.FILEVORA_MAX_FILES_PER_BATCH }
         : {}),
-      ...(e.FILES_TENANT_QUOTA_BYTES !== undefined
-        ? { tenantQuotaBytes: e.FILES_TENANT_QUOTA_BYTES }
+      ...(e.FILEVORA_TENANT_QUOTA_BYTES !== undefined
+        ? { tenantQuotaBytes: e.FILEVORA_TENANT_QUOTA_BYTES }
         : {}),
-      ...(e.FILES_ALLOW_PUBLIC_FILES !== undefined
-        ? { allowPublicFiles: e.FILES_ALLOW_PUBLIC_FILES }
+      ...(e.FILEVORA_ALLOW_PUBLIC_FILES !== undefined
+        ? { allowPublicFiles: e.FILEVORA_ALLOW_PUBLIC_FILES }
         : {}),
     },
     ...(e.FILEVORA_PRESETS
@@ -408,119 +505,17 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
           ) as FilesOptions['presets'],
         }
       : {}),
-    retention: {
-      ...(e.FILES_RETENTION_ENABLED !== undefined
-        ? { enabled: e.FILES_RETENTION_ENABLED }
-        : {}),
-      ...(e.FILES_RETENTION_MAX_AGE_DAYS !== undefined
-        ? { maxAgeDays: e.FILES_RETENTION_MAX_AGE_DAYS }
-        : {}),
-      ...(e.FILES_UNUSED_RETENTION_DAYS !== undefined
-        ? { unusedAfterDays: e.FILES_UNUSED_RETENTION_DAYS }
-        : {}),
-      ...(e.FILES_INACTIVITY_EVIDENCE
-        ? { inactivityEvidence: e.FILES_INACTIVITY_EVIDENCE }
-        : {}),
-      ...(e.FILES_RETENTION_GRACE_DAYS !== undefined
-        ? { gracePeriodDays: e.FILES_RETENTION_GRACE_DAYS }
-        : {}),
-      ...(e.FILES_CLEANUP_INTERVAL_MINUTES !== undefined
-        ? { cleanupIntervalMinutes: e.FILES_CLEANUP_INTERVAL_MINUTES }
-        : {}),
-    },
-    delivery: {
-      ...(e.FILES_DELIVERY_URL_TTL_SECONDS !== undefined
-        ? { urlTtlSeconds: e.FILES_DELIVERY_URL_TTL_SECONDS }
-        : {}),
-      ...(e.FILES_ACCESS_LOGGING_ENABLED !== undefined
-        ? { accessLoggingEnabled: e.FILES_ACCESS_LOGGING_ENABLED }
-        : {}),
-    },
-    diagnostics: {
-      ...(e.FILES_DIAGNOSTICS_AI_ENABLED !== undefined
-        ? { aiEnabled: e.FILES_DIAGNOSTICS_AI_ENABLED }
-        : {}),
-      ...(e.FILES_DIAGNOSTICS_AI_PROVIDER
-        ? { aiProvider: e.FILES_DIAGNOSTICS_AI_PROVIDER }
-        : {}),
-      ...(e.FILES_DIAGNOSTICS_AI_MODEL
-        ? { aiModel: e.FILES_DIAGNOSTICS_AI_MODEL }
-        : {}),
-      ...(aiCost !== undefined ? { aiMaxCostUsd: Number(aiCost) } : {}),
-      ...(e.FILES_DIAGNOSTICS_AI_REDACT !== undefined
-        ? { aiRedact: e.FILES_DIAGNOSTICS_AI_REDACT }
-        : {}),
-    },
-    cloud: {
-      ...(emptyToUndefined(e.FILES_CLOUD_API_KEY)
-        ? { apiKey: e.FILES_CLOUD_API_KEY }
-        : {}),
-      ...(emptyToUndefined(e.FILES_CLOUD_ENDPOINT)
-        ? { endpoint: e.FILES_CLOUD_ENDPOINT }
-        : {}),
-      ...(emptyToUndefined(e.FILES_CLOUD_PROJECT_ID)
-        ? { projectId: e.FILES_CLOUD_PROJECT_ID }
-        : {}),
-    },
-    ...(e.FILEVORA_GEMINI_API_KEY ||
-    e.FILEVORA_DESCRIBE_ASSETS !== undefined ||
-    e.FILEVORA_GEMINI_MODEL ||
-    e.FILEVORA_EMBEDDING_MODEL ||
-    e.FILEVORA_EMBEDDING_DIMENSIONS !== undefined ||
-    e.FILEVORA_SEMANTIC_SEARCH_MIN_SCORE !== undefined ||
-    e.FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS !== undefined ||
-    e.FILEVORA_DESCRIBE_VIDEO_HEIGHT !== undefined
-      ? {
-          gemini: {
-            ...(e.FILEVORA_GEMINI_API_KEY
-              ? { apiKey: e.FILEVORA_GEMINI_API_KEY }
-              : {}),
-            ...(e.FILEVORA_DESCRIBE_ASSETS !== undefined
-              ? { describeAssets: e.FILEVORA_DESCRIBE_ASSETS }
-              : {}),
-            ...(e.FILEVORA_GEMINI_MODEL
-              ? { model: e.FILEVORA_GEMINI_MODEL }
-              : {}),
-            ...(e.FILEVORA_EMBEDDING_MODEL
-              ? { embeddingModel: e.FILEVORA_EMBEDDING_MODEL }
-              : {}),
-            ...(e.FILEVORA_EMBEDDING_DIMENSIONS !== undefined
-              ? { embeddingDimensions: e.FILEVORA_EMBEDDING_DIMENSIONS }
-              : {}),
-            ...(e.FILEVORA_SEMANTIC_SEARCH_MIN_SCORE !== undefined
-              ? { semanticSearchMinScore: e.FILEVORA_SEMANTIC_SEARCH_MIN_SCORE }
-              : {}),
-            ...(e.FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS !== undefined
-              ? {
-                  semanticSearchMaxResults:
-                    e.FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS,
-                }
-              : {}),
-            ...(e.FILEVORA_DESCRIBE_VIDEO_HEIGHT !== undefined
-              ? { videoHeight: e.FILEVORA_DESCRIBE_VIDEO_HEIGHT }
-              : {}),
-          },
-        }
-      : {}),
-    webhooks: {
-      ...(e.FILES_WEBHOOKS_ALLOW_LOOPBACK !== undefined
-        ? { allowLoopback: e.FILES_WEBHOOKS_ALLOW_LOOPBACK }
-        : {}),
-      ...(e.FILEVORA_WEBHOOK_URL ? { url: e.FILEVORA_WEBHOOK_URL } : {}),
-      ...(e.FILEVORA_WEBHOOK_SECRET
-        ? { secret: e.FILEVORA_WEBHOOK_SECRET }
-        : {}),
-    },
   };
 }
 
 const THUMBNAIL_WIDTH_MESSAGE =
-  'FILES_THUMBNAIL_WIDTH and defaults.thumbnailWidth must be 320 or 480.';
+  'FILEVORA_THUMBNAIL_WIDTH and defaults.thumbnailWidth must be 320 or 480.';
 
 function invalidConfig(error: ZodError): ReturnType<typeof fail> {
   const thumbnail = error.issues.some((issue) =>
     issue.path.some(
-      (part) => part === 'FILES_THUMBNAIL_WIDTH' || part === 'thumbnailWidth',
+      (part) =>
+        part === 'FILEVORA_THUMBNAIL_WIDTH' || part === 'thumbnailWidth',
     ),
   );
   return fail('INVALID_CONFIG', {
@@ -541,7 +536,7 @@ function invalidConfig(error: ZodError): ReturnType<typeof fail> {
  * open storage or spawn a worker.
  */
 export function supportedDatabases(): string {
-  return 'Stored mode supports PostgreSQL (postgres:// or postgresql://), MySQL/MariaDB (mysql:// or mariadb://), and SQLite (sqlite:// or a file path).';
+  return 'Filevora supports PostgreSQL (postgres:// or postgresql://), MySQL/MariaDB (mysql:// or mariadb://), and SQLite (sqlite:// or a file path).';
 }
 
 function hostDatabase(raw: string): {
@@ -593,27 +588,6 @@ export function resolveConfig(
         : 'development';
   const sdkEnv = input.env ?? nodeEnv;
 
-  if (
-    input.provider === 'managed' ||
-    input.provider === 'hybrid' ||
-    input.storage?.driver === 'managed'
-  ) {
-    throw fail('FEATURE_NOT_AVAILABLE', {
-      message:
-        'The managed Filevora provider is not available. Use your own S3 storage.',
-      context: {
-        provider: input.provider ?? input.storage?.driver,
-        reserved: true,
-      },
-    });
-  }
-  if (input.processing?.mode === 'cloud') {
-    throw fail('FEATURE_NOT_AVAILABLE', {
-      message:
-        'Cloud processing is reserved and not available in this package.',
-      context: { mode: 'cloud' },
-    });
-  }
   if (input.processing?.mode === 'sync' && sdkEnv !== 'test') {
     throw fail('INVALID_CONFIG', {
       message:
@@ -621,45 +595,30 @@ export function resolveConfig(
     });
   }
 
-  const provider = input.provider ?? 'embedded';
-  if (input.storage?.driver && input.storage.driver !== 's3') {
-    throw fail('INVALID_CONFIG', {
-      message:
-        'Storage must be S3. Set storage.driver to s3 and FILES_S3_BUCKET.',
-    });
-  }
-  const storageDriver = 's3' as const;
-  const hostFile = input.metadata?.filename;
-  const hostUrl = input.metadata?.url;
-  const database = hostUrl || hostFile;
-  if (!database) {
+  const databaseUrl = input.database?.url;
+  if (!databaseUrl) {
     throw fail('INVALID_CONFIG', {
       message: `FILEVORA_DATABASE_URL is required. ${supportedDatabases()}`,
     });
   }
-  const metadataMode = 'stored' as const;
-  const hostDb = hostDatabase(database);
-  const metadataDriver = hostDb.driver;
-  const mode =
-    input.processing?.mode ??
-    (provider === 'distributed' ? 'distributed' : 'worker');
+  const hostDb = hostDatabase(databaseUrl);
+  const databaseDriver = hostDb.driver;
+  const mode = input.processing?.mode ?? 'worker';
   const spawn =
     input.processing?.spawn ?? (mode === 'worker' ? 'on-demand' : 'never');
   const singleHostAcknowledged = input.singleHostAcknowledged ?? false;
-  const root = input.storage?.root ?? './.files/objects';
-  const filename = hostDb?.filename ?? '';
   const allowPublic = input.defaults?.allowPublicFiles ?? false;
   const visibility = input.defaults?.visibility ?? 'private';
 
   if (visibility === 'public' && !allowPublic) {
     throw fail('INVALID_CONFIG', {
       message:
-        'Public visibility requires defaults.allowPublicFiles or FILES_ALLOW_PUBLIC_FILES=true.',
+        'Public visibility requires defaults.allowPublicFiles or FILEVORA_ALLOW_PUBLIC_FILES=true.',
     });
   }
-  if (storageDriver === 's3' && !input.storage?.s3?.bucket) {
+  if (!input.storage?.s3?.bucket) {
     throw fail('INVALID_CONFIG', {
-      message: 'S3 storage requires storage.s3.bucket or FILES_S3_BUCKET.',
+      message: 'S3 storage requires storage.s3.bucket or FILEVORA_S3_BUCKET.',
     });
   }
   if (
@@ -677,12 +636,12 @@ export function resolveConfig(
 
   if (
     sdkEnv === 'production' &&
-    metadataDriver === 'sqlite' &&
+    databaseDriver === 'sqlite' &&
     !singleHostAcknowledged
   ) {
     throw fail('UNSAFE_PRODUCTION_CONFIG', {
       message: 'Production SQLite metadata requires singleHostAcknowledged.',
-      context: { storageDriver, metadataDriver },
+      context: { databaseDriver },
     });
   }
   if (
@@ -700,13 +659,10 @@ export function resolveConfig(
         'Distributed processing cannot auto-spawn a worker. Deploy `filevora worker` separately.',
     });
   }
-  if (
-    provider === 'distributed' &&
-    (storageDriver !== 's3' || metadataDriver !== 'postgres')
-  ) {
+  if (mode === 'distributed' && databaseDriver === 'sqlite') {
     throw fail('INVALID_CONFIG', {
       message:
-        'Distributed mode requires S3-compatible storage and Postgres metadata.',
+        'Distributed processing requires PostgreSQL or MySQL/MariaDB metadata, not SQLite.',
     });
   }
 
@@ -718,11 +674,7 @@ export function resolveConfig(
     input.upload?.chunkBytes ??
     input.storage?.s3?.partSizeBytes ??
     8 * 1024 * 1024;
-  if (
-    chunkBytes < 5 * 1024 * 1024 &&
-    storageDriver === 's3' &&
-    sdkEnv === 'production'
-  ) {
+  if (chunkBytes < 5 * 1024 * 1024 && sdkEnv === 'production') {
     throw fail('INVALID_CONFIG', {
       message:
         'S3 part size must be at least 5 MiB in production, except the final part.',
@@ -732,22 +684,34 @@ export function resolveConfig(
   const signingSecrets = parseSigningSecrets(
     input.signingSecrets,
     input.signingSecret,
-    env.FILEVORA_SIGNING_SECRET,
-    env.FILES_SIGNING_SECRET,
   );
+  const malwareScan = input.safety?.malwareScan ?? 'off';
+  const clamavHost = input.safety?.clamavHost ?? '127.0.0.1';
+  const clamavPort = input.safety?.clamavPort ?? 3310;
 
   const resolved: ResolvedConfig = {
     env: sdkEnv,
-    provider,
     runtime,
     singleHostAcknowledged,
     strict: input.strict ?? true,
     ...(input.publicBaseUrl ? { publicBaseUrl: input.publicBaseUrl } : {}),
     ...(signingSecrets[0] ? { signingSecret: signingSecrets[0] } : {}),
     signingSecrets,
+    database: {
+      driver: databaseDriver,
+      url: hostDb.url,
+      filename: hostDb.filename,
+      schema: input.database?.schema ?? 'filevora',
+      autoMigrate: input.database?.autoMigrate !== false,
+    },
+    queue: {
+      redisUrl: input.queue?.redisUrl ?? '',
+      maxAttempts: input.queue?.maxAttempts ?? 5,
+      leaseSeconds: input.queue?.leaseSeconds ?? 120,
+      timeoutSeconds: input.queue?.timeoutSeconds ?? 3600,
+      backoffBaseMs: input.queue?.backoffBaseMs ?? 1000,
+    },
     storage: {
-      driver: storageDriver,
-      root,
       s3: {
         ...(input.storage?.s3?.endpoint
           ? { endpoint: input.storage.s3.endpoint }
@@ -773,24 +737,6 @@ export function resolveConfig(
         uploadGrantTtlSeconds: input.storage?.s3?.uploadGrantTtlSeconds ?? 900,
       },
     },
-    metadata: {
-      mode: metadataMode,
-      driver: metadataDriver,
-      filename,
-      ...(hostDb?.url ? { url: hostDb.url } : {}),
-      schema: input.metadata?.schema ?? 'filevora',
-      autoMigrate: input.metadata?.autoMigrate !== false,
-    },
-    queue: {
-      driver: 'bullmq',
-      redisUrl:
-        input.queue?.redisUrl || env.REDIS_URL || env.FILES_REDIS_URL || '',
-      pollIntervalMs: input.queue?.pollIntervalMs ?? 1000,
-      maxAttempts: input.queue?.maxAttempts ?? 5,
-      leaseSeconds: input.queue?.leaseSeconds ?? 120,
-      timeoutSeconds: input.queue?.timeoutSeconds ?? 3600,
-      backoffBaseMs: input.queue?.backoffBaseMs ?? 1000,
-    },
     processing: {
       mode,
       spawn,
@@ -804,45 +750,21 @@ export function resolveConfig(
       videoMaxOutputHeight: input.processing?.videoMaxOutputHeight ?? 1080,
       imageMaxPixels: input.processing?.imageMaxPixels ?? 40_000_000,
     },
-    defaults: {
-      visibility,
-      preserveOriginal: input.defaults?.preserveOriginal ?? true,
-      preset: presetName,
-      thumbnailWidth: input.defaults?.thumbnailWidth ?? 480,
-      maxFileBytes: input.defaults?.maxFileBytes ?? 100 * 1024 * 1024,
-      allowedMimeTypes: input.defaults?.allowedMimeTypes ?? [
-        ...DEFAULT_MIME_TYPES,
-      ],
-      maxFilesPerBatch: input.defaults?.maxFilesPerBatch ?? 10,
-      ...(input.defaults?.tenantQuotaBytes
-        ? { tenantQuotaBytes: input.defaults.tenantQuotaBytes }
-        : {}),
-      allowPublicFiles: allowPublic,
-    },
-    presets,
-    gemini: {
-      apiKey: input.gemini?.apiKey ?? '',
-      model: input.gemini?.model || DEFAULT_GEMINI_MODEL,
-      embeddingModel: input.gemini?.embeddingModel || DEFAULT_EMBEDDING_MODEL,
-      embeddingDimensions:
-        input.gemini?.embeddingDimensions ?? DEFAULT_EMBEDDING_DIMENSIONS,
-      semanticSearchMinScore:
-        input.gemini?.semanticSearchMinScore ??
-        DEFAULT_SEMANTIC_SEARCH_MIN_SCORE,
-      semanticSearchMaxResults:
-        input.gemini?.semanticSearchMaxResults ??
-        DEFAULT_SEMANTIC_SEARCH_MAX_RESULTS,
-      describeAssets: input.gemini?.describeAssets ?? false,
-      videoHeight: input.gemini?.videoHeight ?? 720,
-      retryDelayMs: input.gemini?.retryDelayMs ?? 200,
-      ...(input.gemini?.fetchImpl ? { fetchImpl: input.gemini.fetchImpl } : {}),
-    },
     upload: {
       chunkBytes,
       partConcurrency: input.upload?.partConcurrency ?? 4,
       fileConcurrency: input.upload?.fileConcurrency ?? 3,
       retryMaxAttempts: input.upload?.retryMaxAttempts ?? 5,
       sessionTtlSeconds: input.upload?.sessionTtlSeconds ?? 86_400,
+    },
+    delivery: {
+      urlTtlSeconds:
+        input.delivery?.urlTtlSeconds ??
+        input.storage?.s3?.signedUrlTtlSeconds ??
+        900,
+      accessLoggingEnabled: input.delivery?.accessLoggingEnabled ?? false,
+      cacheEnabled: input.delivery?.cacheEnabled ?? true,
+      cacheTtlSeconds: input.delivery?.cacheTtlSeconds ?? 300,
     },
     retention: {
       enabled: input.retention?.enabled ?? false,
@@ -854,12 +776,23 @@ export function resolveConfig(
       keepOriginal: input.retention?.keepOriginal ?? true,
       cleanupIntervalMinutes: input.retention?.cleanupIntervalMinutes ?? 60,
     },
-    delivery: {
-      urlTtlSeconds:
-        input.delivery?.urlTtlSeconds ??
-        input.storage?.s3?.signedUrlTtlSeconds ??
-        900,
-      accessLoggingEnabled: input.delivery?.accessLoggingEnabled ?? false,
+    descriptions: {
+      enabled: input.descriptions?.enabled ?? false,
+      apiKey: input.descriptions?.apiKey ?? '',
+      model: input.descriptions?.model || DEFAULT_GEMINI_MODEL,
+      videoHeight: input.descriptions?.videoHeight ?? 720,
+      retryDelayMs: input.descriptions?.retryDelayMs ?? 200,
+      ...(input.descriptions?.fetchImpl
+        ? { fetchImpl: input.descriptions.fetchImpl }
+        : {}),
+    },
+    search: {
+      embeddingModel: input.search?.embeddingModel || DEFAULT_EMBEDDING_MODEL,
+      embeddingDimensions:
+        input.search?.embeddingDimensions ?? DEFAULT_EMBEDDING_DIMENSIONS,
+      minScore: input.search?.minScore ?? DEFAULT_SEMANTIC_SEARCH_MIN_SCORE,
+      maxResults:
+        input.search?.maxResults ?? DEFAULT_SEMANTIC_SEARCH_MAX_RESULTS,
     },
     diagnostics: {
       format: 'structured',
@@ -873,26 +806,19 @@ export function resolveConfig(
       aiMaxCostUsd: input.diagnostics?.aiMaxCostUsd ?? 0,
       aiRedact: input.diagnostics?.aiRedact ?? true,
     },
-    cloud: {
-      ...(input.cloud?.apiKey ? { apiKey: input.cloud.apiKey } : {}),
-      ...(input.cloud?.endpoint ? { endpoint: input.cloud.endpoint } : {}),
-      ...(input.cloud?.projectId ? { projectId: input.cloud.projectId } : {}),
-    },
-    webhooks: {
-      allowLoopback: input.webhooks?.allowLoopback ?? sdkEnv !== 'production',
-      ...(input.webhooks?.url ? { url: input.webhooks.url } : {}),
-      ...(input.webhooks?.secret ? { secret: input.webhooks.secret } : {}),
-    },
     safety: {
       exif: input.safety?.exif ?? 'gps',
       typeMaxBytes: input.safety?.typeMaxBytes ?? {},
+      malwareScan,
+      clamavHost,
+      clamavPort,
       ...(input.safety?.scanner
         ? { scanner: input.safety.scanner }
-        : env.FILEVORA_MALWARE_SCAN === 'clamav'
+        : malwareScan === 'clamav'
           ? {
               scanner: createClamAvScanner({
-                host: env.FILEVORA_CLAMAV_HOST ?? '127.0.0.1',
-                port: Number(env.FILEVORA_CLAMAV_PORT ?? 3310),
+                host: clamavHost,
+                port: clamavPort,
               }),
             }
           : {}),
@@ -912,6 +838,27 @@ export function resolveConfig(
       allowHosts: input.remote?.allowHosts ?? [],
       denyHosts: input.remote?.denyHosts ?? [],
     },
+    webhooks: {
+      allowLoopback: input.webhooks?.allowLoopback ?? sdkEnv !== 'production',
+      ...(input.webhooks?.url ? { url: input.webhooks.url } : {}),
+      ...(input.webhooks?.secret ? { secret: input.webhooks.secret } : {}),
+    },
+    defaults: {
+      visibility,
+      preserveOriginal: input.defaults?.preserveOriginal ?? true,
+      preset: presetName,
+      thumbnailWidth: input.defaults?.thumbnailWidth ?? 480,
+      maxFileBytes: input.defaults?.maxFileBytes ?? 100 * 1024 * 1024,
+      allowedMimeTypes: input.defaults?.allowedMimeTypes ?? [
+        ...DEFAULT_MIME_TYPES,
+      ],
+      maxFilesPerBatch: input.defaults?.maxFilesPerBatch ?? 10,
+      ...(input.defaults?.tenantQuotaBytes
+        ? { tenantQuotaBytes: input.defaults.tenantQuotaBytes }
+        : {}),
+      allowPublicFiles: allowPublic,
+    },
+    presets,
   };
 
   if (!resolved.queue.redisUrl) {
@@ -920,7 +867,7 @@ export function resolveConfig(
         'REDIS_URL is required. Filevora runs processing jobs on BullMQ in a separate worker.',
     });
   }
-  if (resolved.gemini.describeAssets && !resolved.gemini.apiKey) {
+  if (resolved.descriptions.enabled && !resolved.descriptions.apiKey) {
     throw fail('DESCRIPTION_NOT_CONFIGURED', {
       message: DESCRIPTION_KEY_MESSAGE,
     });
@@ -940,16 +887,8 @@ export function resolveConfig(
 function parseSigningSecrets(
   list: string[] | undefined,
   single: string | undefined,
-  filevora: string | undefined,
-  files: string | undefined,
 ): string[] {
-  const chosen = list?.length
-    ? list
-    : splitSecrets(filevora).length
-      ? splitSecrets(filevora)
-      : single
-        ? [single]
-        : splitSecrets(files);
+  const chosen = list?.length ? list : single ? [single] : [];
   for (const secret of chosen) {
     if (secret.length < 16) {
       throw fail('INVALID_CONFIG', {

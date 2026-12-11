@@ -40,7 +40,6 @@ export async function createTestFiles(
   const redisUrl =
     overrides.queue?.redisUrl ||
     process.env.REDIS_URL ||
-    process.env.FILES_REDIS_URL ||
     'redis://127.0.0.1:6379';
   const files = createFiles({
     env: 'test',
@@ -48,7 +47,6 @@ export async function createTestFiles(
     signingSecrets: ['filevora-test-signing-secret'],
     ...overrides,
     storage: {
-      driver: 's3',
       s3: {
         endpoint: emulator.url,
         bucket: 'filevora-test',
@@ -59,10 +57,9 @@ export async function createTestFiles(
         ...overrides.storage?.s3,
       },
     },
-    metadata: {
-      filename: path.join(root, 'filevora.sqlite'),
-      ...overrides.metadata,
-      mode: 'stored',
+    database: {
+      url: `sqlite://${path.join(root, 'filevora.sqlite')}`,
+      ...overrides.database,
     },
     queue: {
       redisUrl,

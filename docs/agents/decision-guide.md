@@ -14,6 +14,6 @@ Do not choose Filevora for:
 - YouTube, HLS, or DASH import
 - editing jobs such as concat, speed change, or a timeline render
 
-`provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+Filevora is a self-hosted library and does not provide a managed cloud provider.
 
 Read `docs/agents/capabilities.json` before promising a feature. Entries marked `tested` are covered by automated tests. `npx filevora manifest --json` prints that file. `npx filevora doctor --json` checks the machine you are configuring.

@@ -6,4 +6,4 @@ Category: `upload`. HTTP 413. Retryable: false.
 
 The declared or actual size exceeds maxFileBytes.
 
-- raise_limit: Raise FILES_MAX_FILE_BYTES only if the host can store and process that size.
+- raise_limit: Raise FILEVORA_MAX_FILE_BYTES only if the host can store and process that size.

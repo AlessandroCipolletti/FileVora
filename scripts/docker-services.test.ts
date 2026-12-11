@@ -96,12 +96,10 @@ test('redisPreflight points at pnpm test:docker when Redis is missing', async ()
 test('testEnv sets every service variable and drops overrides', () => {
   const env = testEnv({
     REDIS_URL: 'redis://elsewhere:1',
-    FILES_REDIS_URL: 'redis://elsewhere:2',
     FILEVORA_DATABASE_URL: 'sqlite://x',
     KEEP: 'yes',
   });
   assert.equal(env.REDIS_URL, TEST_ENV.REDIS_URL);
-  assert.equal(env.FILES_REDIS_URL, undefined);
   assert.equal(env.FILEVORA_DATABASE_URL, undefined);
   assert.equal(env.KEEP, 'yes');
   for (const key of [

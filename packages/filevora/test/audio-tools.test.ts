@@ -120,8 +120,6 @@ test('an audio description is stored in the bucket', async (t) => {
     const files = createFiles({
       env: 'test',
       storage: {
-        driver: 's3',
-        root: dir,
         s3: {
           endpoint,
           region,
@@ -131,7 +129,7 @@ test('an audio description is stored in the bucket', async (t) => {
           forcePathStyle: true,
         },
       },
-      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
       queue: {
         redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
       },
@@ -142,13 +140,11 @@ test('an audio description is stored in the bucket', async (t) => {
       resolveConfig(
         {
           env: 'test',
-          metadata: { filename: path.join(dir, 'meta.sqlite') },
+          database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
           queue: {
             redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
           },
           storage: {
-            driver: 's3',
-            root: dir,
             s3: {
               endpoint,
               region,

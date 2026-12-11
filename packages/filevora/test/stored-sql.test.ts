@@ -27,7 +27,7 @@ async function roundTrip(url: string, label: string): Promise<void> {
   const principal = { id: 'user-a', tenantId: tenant };
   const body = await png();
   const stack = await startLocalStack(dir, {
-    metadata: { mode: 'stored', url },
+    database: { url },
     upload: { chunkBytes: 64 * 1024 },
     processing: { mode: 'worker', spawn: 'never' },
     defaults: { allowedMimeTypes: ['image/png'] },
@@ -78,7 +78,7 @@ test('createFiles stores assets in PostgreSQL', async (t) => {
   await roundTrip(url, 'pg');
 });
 
-test('FILES_POSTGRES_SCHEMA selects the schema for new tables', async (t) => {
+test('FILEVORA_DATABASE_SCHEMA selects the schema for new tables', async (t) => {
   const url = process.env.FILEVORA_POSTGRES_URL;
   if (!url) {
     t.skip('FILEVORA_POSTGRES_URL is not set');

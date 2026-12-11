@@ -10,14 +10,13 @@ export { DESCRIPTION_DATABASE_MESSAGE, DESCRIPTION_KEY_MESSAGE };
 export function describeIntent(
   input: boolean | undefined,
   config: {
-    metadata: { mode: string };
-    gemini: { apiKey: string; describeAssets: boolean };
+    descriptions: { apiKey: string; enabled: boolean };
   },
 ): boolean {
   if (input === false) return false;
-  const wanted = input === true || config.gemini.describeAssets;
+  const wanted = input === true || config.descriptions.enabled;
   if (!wanted) return false;
-  if (!config.gemini.apiKey) {
+  if (!config.descriptions.apiKey) {
     throw fail('DESCRIPTION_NOT_CONFIGURED', {
       message: DESCRIPTION_KEY_MESSAGE,
     });

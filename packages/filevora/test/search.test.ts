@@ -528,28 +528,27 @@ test('the schema, config and env defaults expose the search settings', () => {
     /embedding BYTEA NOT NULL/,
   );
   const ready = {
-    metadata: { filename: './meta.sqlite' },
+    database: { url: 'sqlite://./meta.sqlite' },
     queue: { redisUrl: TEST_REDIS_URL },
     storage: {
-      driver: 's3' as const,
       s3: { bucket: 'filevora-test' },
     },
   };
   const defaults = resolveConfig(ready, {});
-  assert.equal(defaults.gemini.embeddingModel, 'gemini-embedding-2');
-  assert.equal(defaults.gemini.embeddingDimensions, 768);
-  assert.equal(defaults.gemini.semanticSearchMinScore, 0.65);
-  assert.equal(defaults.gemini.semanticSearchMaxResults, 100);
+  assert.equal(defaults.search.embeddingModel, 'gemini-embedding-2');
+  assert.equal(defaults.search.embeddingDimensions, 768);
+  assert.equal(defaults.search.minScore, 0.65);
+  assert.equal(defaults.search.maxResults, 100);
   const tuned = resolveConfig(ready, {
     FILEVORA_EMBEDDING_MODEL: 'gemini-embedding-2',
     FILEVORA_EMBEDDING_DIMENSIONS: '1536',
     FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: '0.62',
     FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '40',
   });
-  assert.equal(tuned.gemini.embeddingModel, 'gemini-embedding-2');
-  assert.equal(tuned.gemini.embeddingDimensions, 1536);
-  assert.equal(tuned.gemini.semanticSearchMinScore, 0.62);
-  assert.equal(tuned.gemini.semanticSearchMaxResults, 40);
+  assert.equal(tuned.search.embeddingModel, 'gemini-embedding-2');
+  assert.equal(tuned.search.embeddingDimensions, 1536);
+  assert.equal(tuned.search.minScore, 0.62);
+  assert.equal(tuned.search.maxResults, 40);
   for (const env of [
     { FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: '1.5' },
     { FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '5000' },
@@ -840,7 +839,7 @@ withFiles(
     assert.equal(widened.meta.maxResults, 6);
     assert.equal(widened.meta.minScore, 0.4);
   },
-  { semanticSearchMaxResults: 4, semanticSearchMinScore: 0.6 },
+  { search: { maxResults: 4, minScore: 0.6 } },
 );
 
 withFiles('search input is validated', async ({ files }) => {
@@ -978,7 +977,9 @@ test('a model change leaves old rows unreachable until describe runs again', asy
   try {
     const dog = await uploadText(first.files, 'dog.txt', 'A dog in the park.');
     await first.closeFiles();
-    const reopened = await first.reopen({ embeddingDimensions: 256 });
+    const reopened = await first.reopen({
+      search: { embeddingDimensions: 256 },
+    });
     const second = { files: reopened };
     try {
       const none = await second.files.semanticSearch(
@@ -1183,10 +1184,10 @@ test('the MCP semantic_search_assets tool is listed and runs live', async () => 
     await uploadText(opened.files, 'invoice.txt', 'Invoice with VAT.');
     const env = {
       FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
-      FILES_S3_BUCKET: 'filevora-test',
+      FILEVORA_S3_BUCKET: 'filevora-test',
       REDIS_URL: TEST_REDIS_URL,
-      FILES_ENV: 'test',
-      FILES_PROCESSING_MODE: 'sync',
+      FILEVORA_ENV: 'test',
+      FILEVORA_PROCESSING_MODE: 'sync',
     };
     const keyless = await call({ tenantId: 'tenant-a', query: 'dogs', env });
     assert.match(keyless.content[0]?.text ?? '', /DESCRIPTION_NOT_CONFIGURED/);
@@ -1259,11 +1260,11 @@ withFiles(
         {},
         resolveConfig(
           {
-            metadata: { filename: path.join(dir, 'meta.sqlite') },
-            storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
+            database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
+            storage: { s3: { bucket: 'filevora-test' } },
             queue: { redisUrl: TEST_REDIS_URL },
           },
-          { FILES_ENV: 'test' },
+          { FILEVORA_ENV: 'test' },
         ),
       ),
       minScoreMicros: 0,
@@ -1289,11 +1290,11 @@ test('retention that removes bytes also removes the embedding', async () => {
       gracePeriodDays: 0,
       cleanupIntervalMinutes: 1,
     },
-    gemini: {
+    descriptions: {
       apiKey: 'test-key',
       fetchImpl: gemini.fetchImpl,
       retryDelayMs: 0,
-      describeAssets: true,
+      enabled: true,
     },
   });
   try {

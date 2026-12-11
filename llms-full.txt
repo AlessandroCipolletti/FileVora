@@ -5,7 +5,7 @@ Single-file reference for coding agents integrating `filevora` (TypeScript/Node.
 ## Fit / not a fit
 
 - **Good fit**: Self-hosted TypeScript/Node `>=22.13` apps needing resumable uploads, S3/MinIO storage, image/video/audio/PDF/tabular processing, signed delivery URLs, and multi-tenant authorization owned by the host.
-- **Not a fit**: Drop-in UI uploaders, hosted/managed control planes (no Filevora account or API key; `managed` and `hybrid` throw `FEATURE_NOT_AVAILABLE`), local-filesystem-only storage, or serverless functions running long FFmpeg encodes in-process.
+- **Not a fit**: Drop-in UI uploaders, hosted/managed control planes (no Filevora account or API key), local-filesystem-only storage, or serverless functions running long FFmpeg encodes in-process.
 - **Payvora independence**: Filevora and Payvora are independent packages; a host may run both, and neither depends on the other.
 
 ## Integration steps
@@ -14,7 +14,7 @@ Single-file reference for coding agents integrating `filevora` (TypeScript/Node.
 2. **Scaffold (optional)**: `npx filevora init --dry-run --json`, then `--apply`.
 3. **Migrate**: `FILEVORA_DATABASE_URL=... npx filevora migrate` (creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`).
 4. **Mount HTTP handler**: `createFilesHandler({ files, basePath: '/api/files', authenticate, authorize, policy, health: true })` from `filevora/http` (or `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono`). Never trust `ownerId` or `tenantId` from the browser body.
-5. **Run worker**: `REDIS_URL=... FILEVORA_DATABASE_URL=... FILES_S3_BUCKET=... npx filevora worker` in a separate process.
+5. **Run worker**: `REDIS_URL=... FILEVORA_DATABASE_URL=... FILEVORA_S3_BUCKET=... npx filevora worker` in a separate process.
 6. **Verify**: `npx filevora doctor --json` (must report `ok: true` before production).
 
 ## Key server & client APIs
@@ -25,8 +25,8 @@ Single-file reference for coding agents integrating `filevora` (TypeScript/Node.
 
 ## Environment variables
 
-- **Required**: `FILEVORA_DATABASE_URL` (`postgres://`, `mysql://`, or `sqlite://`), `REDIS_URL` (BullMQ queue + optional delivery URL cache), `FILES_S3_BUCKET` (plus `FILES_S3_ENDPOINT`, `FILES_S3_REGION`, `FILES_S3_ACCESS_KEY_ID`, `FILES_S3_SECRET_ACCESS_KEY`, `FILES_S3_FORCE_PATH_STYLE` for MinIO/R2/R2-compatible), `FILES_SIGNING_SECRET` (required in production; >=16 chars).
-- **Optional**: `FILES_THUMBNAIL_WIDTH` (`320` or `480`), `FILES_ALLOW_PUBLIC_FILES`, `FILEVORA_MALWARE_SCAN` (`clamav`), `FILEVORA_EXIF_STRIP` (`gps`), `FILEVORA_TYPE_MAX_BYTES`, `FILEVORA_REMOTE_ALLOW_PRIVATE`, `FILEVORA_DELIVERY_URL_CACHE_ENABLED`, `FILEVORA_GEMINI_API_KEY` (explicit opt-in only; sends bytes to Google Gemini).
+- **Required**: `FILEVORA_DATABASE_URL` (`postgres://`, `mysql://`, or `sqlite://`), `REDIS_URL` (BullMQ queue + optional delivery URL cache), `FILEVORA_S3_BUCKET` (plus `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ACCESS_KEY_ID`, `FILEVORA_S3_SECRET_ACCESS_KEY`, `FILEVORA_S3_FORCE_PATH_STYLE` for MinIO/R2/S3-compatible), `FILEVORA_SIGNING_SECRET` (required in production; >=16 chars).
+- **Optional**: `FILEVORA_THUMBNAIL_WIDTH` (`320` or `480`), `FILEVORA_ALLOW_PUBLIC_FILES`, `FILEVORA_MALWARE_SCAN` (`clamav`), `FILEVORA_EXIF_STRIP` (`gps`), `FILEVORA_TYPE_MAX_BYTES`, `FILEVORA_REMOTE_ALLOW_PRIVATE`, `FILEVORA_DELIVERY_URL_CACHE_ENABLED`, `FILEVORA_GEMINI_API_KEY` (explicit opt-in only; sends bytes to Google Gemini).
 
 ## Error codes
 
@@ -36,7 +36,7 @@ Every error extends `FileSdkError` with `code`, `httpStatus`, `requestId`, and `
 
 Stop and ask the user before:
 - Enabling `FILEVORA_GEMINI_API_KEY` (external AI data egress)
-- Setting `FILES_ALLOW_PUBLIC_FILES=true` (public unauthenticated reads)
+- Setting `FILEVORA_ALLOW_PUBLIC_FILES=true` (public unauthenticated reads)
 - Enabling `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (SSRF surface)
 - Running `filevora migrate` on a production database with existing data
 - Using SQLite in production (`singleHostAcknowledged: true`)

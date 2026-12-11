@@ -6,7 +6,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 # Filevora integration
 
 1. Read `llms.txt`, then `docs/agents/capabilities.json`. Check `tested`, `productionUsage`, `productionVerified`, `maintenance`, and `unsupported` flags. Never claim a feature is tested or production-verified unless that file says so.
-2. Verify the host can provide all three required services: a supported database (`FILEVORA_DATABASE_URL`: PostgreSQL, MySQL/MariaDB, or SQLite), Redis (`REDIS_URL` for BullMQ), and S3-compatible object storage (`FILES_S3_BUCKET` plus endpoint, region, and keys; MinIO locally).
+2. Verify the host can provide all three required services: a supported database (`FILEVORA_DATABASE_URL`: PostgreSQL, MySQL/MariaDB, or SQLite), Redis (`REDIS_URL` for BullMQ), and S3-compatible object storage (`FILEVORA_S3_BUCKET` plus endpoint, region, and keys; MinIO locally).
 3. Run `npx filevora init --dry-run --json` to inspect the detected framework and proposed scaffold without writing files.
 4. Show the planned files and database tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) to the user before writing files or running a migration.
 5. Run `npx filevora migrate` after confirming the plan.
@@ -20,7 +20,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Need | Feature | Opt-in |
 | --- | --- | --- |
 | Avatar or thumbnail | Presets `avatar`, `thumbnail` | Pass `preset: 'avatar'` or `preset: 'thumbnail'` on upload |
-| Media library (HD/STD/SD ladder) | Preset `media-library` | Set `FILES_DEFAULT_PRESET=media-library` or `defaults.preset` |
+| Media library (HD/STD/SD ladder) | Preset `media-library` | Set `FILEVORA_DEFAULT_PRESET=media-library` or `defaults.preset` |
 | Video poster, thumbnails, sprites | `video.poster`, `video.thumbnails`, `video.sprite` (presets `poster`, `thumbnails`, `sprites`) | Pass preset or transform operation; requires FFmpeg |
 | PDF pages, merge, split | `pdf.pages` (`pdf-pages`, `pdf-cover`), `POST /pdf/merge`, `POST /files/:fileId/split` | Page images require Poppler `pdftoppm`; missing binary fails with `PROCESSOR_UNAVAILABLE` |
 | URL import | `POST /assets/from-url` / `createFromUrl` | Progressive `http(s)` file URLs only; SSRF-checked |
@@ -28,9 +28,9 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | AI descriptions | Gemini descriptions (`POST /files/:fileId/describe`) | Set `FILEVORA_GEMINI_API_KEY` plus `FILEVORA_DESCRIBE_ASSETS=true` or per-asset `describe: true` |
 | Semantic search | `POST /files/semantic-search` | Requires `FILEVORA_GEMINI_API_KEY`; vectors are written when a description finishes |
 | Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |
-| Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILES_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
-| Retention | `FILES_RETENTION_ENABLED`, `FILES_RETENTION_MAX_AGE_DAYS`, `FILES_RETENTION_GRACE_DAYS`, `FILES_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets |
-| Completion webhooks | Signed webhooks (`processing.*`, `description.*`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILES_WEBHOOKS_ALLOW_LOOPBACK=true` |
+| Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILEVORA_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
+| Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets |
+| Completion webhooks | Signed webhooks (`processing.*`, `description.*`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true` |
 | Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
 | EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
 
@@ -40,7 +40,7 @@ Stop and tell the user when the request needs any of these:
 
 - The host cannot run Redis or a separate worker process (serverless or edge only)
 - No S3-compatible object storage is available (`filesystemStorage` is `unsupported`)
-- UI or React components, a Filevora-hosted account, billing, or a CDN (`managed` and `hybrid` throw `FEATURE_NOT_AVAILABLE`)
+- UI or React components, a Filevora-hosted account, billing, or a CDN
 - YouTube, HLS, or DASH URL import (the host must resolve a progressive file URL first)
 - Video editing jobs (concat, timeline render)
 - OCR (`ocr` is `unsupported` and returns `OCR_NOT_CONFIGURED`)

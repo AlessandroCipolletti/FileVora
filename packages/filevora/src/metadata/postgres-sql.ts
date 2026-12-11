@@ -11,7 +11,7 @@ export async function openPostgres(
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schema)) {
     throw fail('INVALID_CONFIG', {
       message:
-        'FILES_POSTGRES_SCHEMA must be a letter or underscore followed by letters, numbers, or underscores.',
+        'FILEVORA_DATABASE_SCHEMA must be a letter or underscore followed by letters, numbers, or underscores.',
     });
   }
   const pg = await import('pg');

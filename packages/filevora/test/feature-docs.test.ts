@@ -202,7 +202,6 @@ const INTERNAL_FEATURES = new Set([
   'configValidation',
   'errorCatalog',
   'browserServerSplit',
-  'managedProviderRejected',
 ]);
 
 test('integration capabilities and tested features map to each other', () => {

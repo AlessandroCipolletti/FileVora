@@ -17,32 +17,17 @@ export function optionsFromEnv(overrides: FilesOptions = {}): FilesOptions {
   return {
     env: 'development',
     storage: {
-      driver: 's3',
       s3: {
-        endpoint:
-          process.env.FILES_S3_ENDPOINT ??
-          process.env.FILEVORA_S3_ENDPOINT ??
-          'http://127.0.0.1:9000',
-        region:
-          process.env.FILES_S3_REGION ??
-          process.env.FILEVORA_S3_REGION ??
-          'us-east-1',
-        bucket:
-          process.env.FILES_S3_BUCKET ??
-          process.env.FILEVORA_S3_BUCKET ??
-          'filevora',
-        accessKeyId:
-          process.env.FILES_S3_ACCESS_KEY_ID ??
-          process.env.FILEVORA_S3_ACCESS_KEY_ID ??
-          'minio',
+        endpoint: process.env.FILEVORA_S3_ENDPOINT ?? 'http://127.0.0.1:9000',
+        region: process.env.FILEVORA_S3_REGION ?? 'us-east-1',
+        bucket: process.env.FILEVORA_S3_BUCKET ?? 'filevora',
+        accessKeyId: process.env.FILEVORA_S3_ACCESS_KEY_ID ?? 'minio',
         secretAccessKey:
-          process.env.FILES_S3_SECRET_ACCESS_KEY ??
-          process.env.FILEVORA_S3_SECRET_ACCESS_KEY ??
-          'minio-secret',
+          process.env.FILEVORA_S3_SECRET_ACCESS_KEY ?? 'minio-secret',
         forcePathStyle: true,
       },
     },
-    metadata: {
+    database: {
       url:
         process.env.FILEVORA_DATABASE_URL ??
         process.env.FILEVORA_POSTGRES_URL ??
@@ -50,8 +35,8 @@ export function optionsFromEnv(overrides: FilesOptions = {}): FilesOptions {
     },
     queue: { redisUrl: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379' },
     upload: { chunkBytes: 64 * 1024 },
-    ...(process.env.FILES_SIGNING_SECRET
-      ? { signingSecret: process.env.FILES_SIGNING_SECRET }
+    ...(process.env.FILEVORA_SIGNING_SECRET
+      ? { signingSecret: process.env.FILEVORA_SIGNING_SECRET }
       : {}),
     ...overrides,
   };

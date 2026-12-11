@@ -239,10 +239,10 @@ test('custom presets that reuse a built-in name are rejected', () => {
     () =>
       createFiles({
         env: 'test',
-        metadata: {
-          filename: path.join(tmpdir(), 'filevora-preset-bad.sqlite'),
+        database: {
+          url: `sqlite://${path.join(tmpdir(), 'filevora-preset-bad.sqlite')}`,
         },
-        storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
+        storage: { s3: { bucket: 'filevora-test' } },
         queue: { redisUrl: TEST_REDIS_URL },
         presets: {
           thumbnail: {

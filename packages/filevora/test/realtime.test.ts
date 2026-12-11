@@ -205,7 +205,7 @@ test('image progress is one quiet event and video progress includes eta', async 
       .upload(image(64 * 1024, 'motion.png'))
       .complete();
     await files.process(videoFile.id, {}, { principal });
-    const metaFile = files.config.metadata.filename;
+    const metaFile = files.config.database.filename;
     assert.ok(metaFile);
     const sql = openSqlite(metaFile);
     await sql.run(
@@ -243,7 +243,7 @@ test('image progress is one quiet event and video progress includes eta', async 
 });
 
 async function ensureRedis(): Promise<() => Promise<void>> {
-  if (process.env.REDIS_URL || process.env.FILES_REDIS_URL) {
+  if (process.env.REDIS_URL) {
     return async () => undefined;
   }
   const { RedisMemoryServer } = await import('redis-memory-server');

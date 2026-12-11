@@ -11,7 +11,7 @@ PUT /files/:assetId/visibility
 { "visibility": "public" }
 ```
 
-`public` is rejected unless `FILES_ALLOW_PUBLIC_FILES=true` or `defaults.allowPublicFiles` is set.
+`public` is rejected unless `FILEVORA_ALLOW_PUBLIC_FILES=true` or `defaults.allowPublicFiles` is set.
 
 `visibility` is a column on `filevora_assets`. A missing row is not public.
 

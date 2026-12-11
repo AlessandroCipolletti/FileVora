@@ -11,9 +11,7 @@ function enabled(): boolean {
 }
 
 function redisUrl(): string {
-  return (
-    process.env.FILES_REDIS_URL?.trim() || process.env.REDIS_URL?.trim() || ''
-  );
+  return process.env.REDIS_URL?.trim() || '';
 }
 
 async function ready(redis: Redis): Promise<void> {

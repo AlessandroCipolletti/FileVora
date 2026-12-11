@@ -17,4 +17,4 @@ Each request is signed. `X-Filevora-Timestamp` is unix seconds. `X-Filevora-Sign
 
 Delivery is a BullMQ job on the processing queue. It retries with the queue's exponential backoff. A 4xx response is not retried. A 5xx response is.
 
-Targets use the same SSRF checks as URL import: http or https, no credentials, no private, link-local, or metadata addresses. `FILES_WEBHOOKS_ALLOW_LOOPBACK=true` (the default outside production) allows `localhost`, `127.0.0.1`, and `::1` on any port. That opt-in does not allow other private addresses, and it does not apply to URL-import redirects.
+Targets use the same SSRF checks as URL import: http or https, no credentials, no private, link-local, or metadata addresses. `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true` (the default outside production) allows `localhost`, `127.0.0.1`, and `::1` on any port. That opt-in does not allow other private addresses, and it does not apply to URL-import redirects.

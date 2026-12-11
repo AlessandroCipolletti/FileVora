@@ -71,16 +71,11 @@ test('a single presigned PUT is verified and processed', async (t) => {
       .catch(() => undefined);
     const files = createFiles({
       env: 'test',
-      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
       queue: {
-        redisUrl:
-          process.env.REDIS_URL ||
-          process.env.FILES_REDIS_URL ||
-          'redis://127.0.0.1:6379',
+        redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
       },
       storage: {
-        driver: 's3',
-        root: dir,
         s3: {
           endpoint,
           region,

@@ -1,6 +1,6 @@
 # Presets: which one to choose
 
-Named presets expand to allowlisted transform operations. Pass `preset` on upload/import or set `FILES_DEFAULT_PRESET` (`defaults.preset`).
+Named presets expand to allowlisted transform operations. Pass `preset` on upload/import or set `FILEVORA_DEFAULT_PRESET` (`defaults.preset`).
 
 ## Built-in presets
 
@@ -15,4 +15,4 @@ Named presets expand to allowlisted transform operations. Pass `preset` on uploa
 
 ## Custom presets
 
-Define custom recipes in `createFiles({ presets: { ... } })` or `FILEVORA_PRESETS` (JSON). Never pass raw FFmpeg flags; only catalog transform operations are accepted. `FILES_THUMBNAIL_WIDTH` (`320` or `480`, default `480`) controls the `thumbnail` preset and legacy video poster width.
+Define custom recipes in `createFiles({ presets: { ... } })` or `FILEVORA_PRESETS` (JSON). Never pass raw FFmpeg flags; only catalog transform operations are accepted. `FILEVORA_THUMBNAIL_WIDTH` (`320` or `480`, default `480`) controls the `thumbnail` preset and legacy video poster width.

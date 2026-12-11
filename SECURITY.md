@@ -12,7 +12,7 @@ Report vulnerabilities through a private GitHub security advisory on [Alessandro
 - Browser code must not receive S3 secret keys, the signing secret, database URLs, or a future managed API key.
 - Managed cloud configuration keys are reserved. Setting the provider to `managed` or `hybrid` fails. Leaving the keys unset is the normal path.
 - Error JSON does not include stack traces. Context objects pass through secret redaction.
-- Production SQLite metadata must set `FILES_SINGLE_HOST_ACK=true`. Object bytes are stored in S3, not on a local disk.
+- Production SQLite metadata must set `FILEVORA_SINGLE_HOST_ACK=true`. Object bytes are stored in S3, not on a local disk.
 - Serverless and edge runtimes cannot auto-spawn a worker.
 
 ## Enforced in this repository

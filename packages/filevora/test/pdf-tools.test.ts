@@ -114,7 +114,7 @@ test('a missing LibreOffice binary fails Office conversion clearly', async () =>
         error.code === 'PROCESSOR_UNAVAILABLE' &&
         error.message.includes('LibreOffice'),
     );
-    const report = await runDoctor({ env: 'test' }, { FILES_ENV: 'test' });
+    const report = await runDoctor({ env: 'test' }, { FILEVORA_ENV: 'test' });
     const office = report.checks.find((check) => check.id === 'libreoffice');
     assert.ok(office);
     assert.equal(office?.required, false);
@@ -149,8 +149,6 @@ test('a merged PDF is stored in the bucket', async (t) => {
     const files = createFiles({
       env: 'test',
       storage: {
-        driver: 's3',
-        root: dir,
         s3: {
           endpoint,
           region,
@@ -160,7 +158,7 @@ test('a merged PDF is stored in the bucket', async (t) => {
           forcePathStyle: true,
         },
       },
-      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
       queue: {
         redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
       },
@@ -171,13 +169,11 @@ test('a merged PDF is stored in the bucket', async (t) => {
       resolveConfig(
         {
           env: 'test',
-          metadata: { filename: path.join(dir, 'meta.sqlite') },
+          database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
           queue: {
             redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
           },
           storage: {
-            driver: 's3',
-            root: dir,
             s3: {
               endpoint,
               region,

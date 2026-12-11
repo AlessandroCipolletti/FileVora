@@ -1,4 +1,4 @@
-import { FILES_BASE_PATH } from './handler.ts';
+import { FILEVORA_BASE_PATH } from './handler.ts';
 
 /** 1×1 PNG. The web-optimized preset encodes it to thumbnail, optimized, and hd. */
 export const SAMPLE_PNG = Buffer.from(
@@ -39,7 +39,7 @@ export async function smokeUpload(
   headers: Record<string, string>,
   timeoutMs = 60_000,
 ): Promise<{ fileId: string; versions: string[] }> {
-  const base = `${origin}${FILES_BASE_PATH}`;
+  const base = `${origin}${FILEVORA_BASE_PATH}`;
   await expect(fetch(`${base}/files`), 401, 'unauthenticated list');
   const json = { ...headers, 'content-type': 'application/json' };
   const created = await expect(

@@ -238,7 +238,6 @@ test('private S3 originals are presigned and a bare object URL is refused', asyn
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-access-s3-'));
   const stack = await startLocalStack(dir, {
     storage: {
-      driver: 's3',
       s3: {
         bucket: 'uploads',
         accessKeyId: 'local',

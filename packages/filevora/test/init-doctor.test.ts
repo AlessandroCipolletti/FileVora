@@ -93,10 +93,9 @@ test('doctor names the mode, the storage round trip, and a missing Redis URL', a
     const report = await runDoctor(
       {
         env: 'test',
-        metadata: { filename: path.join(dir, 'meta.sqlite') },
+        database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
         queue: { redisUrl: 'redis://127.0.0.1:1' },
         storage: {
-          driver: 's3',
           s3: {
             bucket: 'filevora-test',
             endpoint: emulator.url,
@@ -108,13 +107,13 @@ test('doctor names the mode, the storage round trip, and a missing Redis URL', a
         },
         runtime: 'long-running',
       },
-      { FILES_ENV: 'test', NODE_ENV: 'test' },
+      { FILEVORA_ENV: 'test', NODE_ENV: 'test' },
     );
     const byId = Object.fromEntries(
       report.checks.map((check) => [check.id, check]),
     );
-    assert.equal(byId.mode?.status, 'pass');
-    assert.match(byId.mode?.message ?? '', /stored/);
+    assert.equal(byId.database?.status, 'pass');
+    assert.match(byId.database?.message ?? '', /sqlite/);
     assert.equal(byId.storage?.code, 'OK');
     assert.equal(byId.redis?.code, 'DOCTOR_REDIS_UNREACHABLE');
     assert.equal(byId.redis?.status, 'fail');
@@ -123,7 +122,10 @@ test('doctor names the mode, the storage round trip, and a missing Redis URL', a
   } finally {
     await emulator.close();
   }
-  const missing = await runDoctor({}, { FILES_ENV: 'test', NODE_ENV: 'test' });
+  const missing = await runDoctor(
+    {},
+    { FILEVORA_ENV: 'test', NODE_ENV: 'test' },
+  );
   const unset = missing.checks.find((check) => check.id === 'redis');
   assert.equal(unset?.code, 'DOCTOR_REDIS_UNSET');
   assert.equal(unset?.status, 'fail');
@@ -131,8 +133,8 @@ test('doctor names the mode, the storage round trip, and a missing Redis URL', a
   const bad = await runDoctor(
     {},
     {
-      FILES_ENV: 'test',
-      FILES_STORAGE_ROOT: dir,
+      FILEVORA_ENV: 'test',
+      FILEVORA_WORKER_TEMP_DIR: dir,
       REDIS_URL: 'redis://127.0.0.1:1',
     },
   );
@@ -163,7 +165,7 @@ test('the health route returns doctor JSON without authentication', async () => 
   const response = await handler(new Request('http://app.local/health'));
   const body = (await response.json()) as { checks: Array<{ id: string }> };
   assert.equal(response.status === 200 || response.status === 503, true);
-  assert.ok(body.checks.some((check) => check.id === 'mode'));
+  assert.ok(body.checks.some((check) => check.id === 'database'));
   await stack.files.close();
   await stack.closeEmulator();
   rmSync(dir, { recursive: true, force: true });

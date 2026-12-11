@@ -12,6 +12,7 @@ import {
   buildConfigSchema,
   buildDiagnosticsSchema,
   buildOpenApi,
+  renderEnvTable,
   renderErrorsTable,
   renderRestApiTable,
 } from './build-schemas.ts';
@@ -162,6 +163,14 @@ const nextErrorsRef = replaceMarked(
   renderErrorsTable(),
 );
 
+const configDocPath = path.join(root, 'docs/configuration.md');
+const currentConfigDoc = readFileSync(configDocPath, 'utf8');
+const nextConfigDoc = replaceMarked(
+  currentConfigDoc,
+  'env-table',
+  renderEnvTable(),
+);
+
 const check = process.argv.includes('--check');
 if (check) {
   const stale = generatedFiles
@@ -174,6 +183,7 @@ if (check) {
   if (currentRestApi !== nextRestApi) stale.push('docs/reference/rest-api.md');
   if (currentErrorsRef !== nextErrorsRef)
     stale.push('docs/reference/errors.md');
+  if (currentConfigDoc !== nextConfigDoc) stale.push('docs/configuration.md');
   if (stale.length > 0) {
     process.stderr.write(
       `Generated manifest, schemas, reference docs, or README regions are out of date: ${stale.join(', ')}. Run pnpm manifest.\n`,
@@ -188,4 +198,6 @@ if (check) {
   if (currentRestApi !== nextRestApi) writeFileSync(restApiPath, nextRestApi);
   if (currentErrorsRef !== nextErrorsRef)
     writeFileSync(errorsRefPath, nextErrorsRef);
+  if (currentConfigDoc !== nextConfigDoc)
+    writeFileSync(configDocPath, nextConfigDoc);
 }

@@ -100,11 +100,7 @@ export async function webhookProgress(
     visibility === 'public'
       ? `${base}${plainDeliveryPath(fileId, '_original')}`
       : signed('original');
-  if (
-    visibility === 'private' &&
-    config.storage.driver === 's3' &&
-    row.original_object_key
-  ) {
+  if (visibility === 'private' && row.original_object_key) {
     const { createS3Storage } = await import('../storage/s3.js');
     const storage = createS3Storage(config.storage.s3);
     try {

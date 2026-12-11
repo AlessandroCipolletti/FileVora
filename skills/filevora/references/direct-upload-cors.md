@@ -5,7 +5,7 @@ Direct upload lets a browser `PUT` bytes straight to S3/MinIO while Filevora sti
 ## Flow
 
 1. `POST /uploads/direct` with `{ filename, mimeType, bytes, mode? }`.
-   - `mode` is `single` or `multipart` (defaults to `multipart` at or above `FILES_S3_MULTIPART_THRESHOLD_BYTES`, default 16 MiB).
+   - `mode` is `single` or `multipart` (defaults to `multipart` at or above `FILEVORA_S3_MULTIPART_THRESHOLD_BYTES`, default 16 MiB).
    - Single mode returns `{ url, headers }`; multipart mode returns `{ uploadId, partSize, parts }`.
 2. Client `PUT`s the bytes directly to the signed URL(s) (or uses `client.uploadDirect(file, ...)` from `filevora/client`).
 3. `POST /uploads/direct/:sessionId/complete` with `{}` (single) or `{ parts: [{ partNumber, etag }] }` (multipart).

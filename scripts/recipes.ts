@@ -22,21 +22,17 @@ interface Recipe {
 const postgresReady = (): string | undefined => {
   const databaseUrl =
     process.env.FILEVORA_DATABASE_URL ?? process.env.FILEVORA_POSTGRES_URL;
-  const endpoint =
-    process.env.FILES_S3_ENDPOINT ?? process.env.FILEVORA_S3_ENDPOINT;
-  const bucket = process.env.FILES_S3_BUCKET ?? process.env.FILEVORA_S3_BUCKET;
-  const accessKeyId =
-    process.env.FILES_S3_ACCESS_KEY_ID ?? process.env.FILEVORA_S3_ACCESS_KEY_ID;
-  const secretAccessKey =
-    process.env.FILES_S3_SECRET_ACCESS_KEY ??
-    process.env.FILEVORA_S3_SECRET_ACCESS_KEY;
+  const endpoint = process.env.FILEVORA_S3_ENDPOINT;
+  const bucket = process.env.FILEVORA_S3_BUCKET;
+  const accessKeyId = process.env.FILEVORA_S3_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.FILEVORA_S3_SECRET_ACCESS_KEY;
   const missing = [
     ['FILEVORA_DATABASE_URL', databaseUrl],
     ['REDIS_URL', process.env.REDIS_URL],
-    ['FILES_S3_ENDPOINT', endpoint],
-    ['FILES_S3_BUCKET', bucket],
-    ['FILES_S3_ACCESS_KEY_ID', accessKeyId],
-    ['FILES_S3_SECRET_ACCESS_KEY', secretAccessKey],
+    ['FILEVORA_S3_ENDPOINT', endpoint],
+    ['FILEVORA_S3_BUCKET', bucket],
+    ['FILEVORA_S3_ACCESS_KEY_ID', accessKeyId],
+    ['FILEVORA_S3_SECRET_ACCESS_KEY', secretAccessKey],
   ]
     .filter(([, value]) => !value)
     .map(([name]) => name);

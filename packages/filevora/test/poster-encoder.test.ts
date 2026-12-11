@@ -35,9 +35,8 @@ test('doctor reports Sharp posters when FFmpeg has no libwebp encoder', async ()
   try {
     const report = await runDoctor({
       env: 'test',
-      metadata: { filename: path.join(dir, 'meta.sqlite') },
+      database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
       storage: {
-        driver: 's3',
         s3: {
           endpoint: emulator.url,
           region: 'us-east-1',

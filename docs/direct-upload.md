@@ -17,7 +17,7 @@ Filesystem storage cannot sign an upload. `createDirectUpload` fails with `INVAL
 }
 ```
 
-`mode` is `single` or `multipart`. When it is omitted, files at or above `FILES_S3_MULTIPART_THRESHOLD_BYTES` (default 16 MiB) use multipart. A file larger than `maxFileBytes` is `FILE_TOO_LARGE`. A signed URL expires after `uploadGrantTtlSeconds` (default 900). The session itself expires after `sessionTtlSeconds`.
+`mode` is `single` or `multipart`. When it is omitted, files at or above `FILEVORA_S3_MULTIPART_THRESHOLD_BYTES` (default 16 MiB) use multipart. A file larger than `maxFileBytes` is `FILE_TOO_LARGE`. A signed URL expires after `uploadGrantTtlSeconds` (default 900). The session itself expires after `sessionTtlSeconds`.
 
 A single upload returns `url` and `headers`. Send a `PUT` of the exact byte length with those headers. The signature includes `Content-Type` and `Content-Length`.
 

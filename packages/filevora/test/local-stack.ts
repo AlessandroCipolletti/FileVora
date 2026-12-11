@@ -5,10 +5,7 @@ import { startS3Emulator } from '../dist/storage/s3-emulator.js';
 
 const DEFAULT_SECRET = 'test-secret-value';
 
-export const TEST_REDIS_URL =
-  process.env.REDIS_URL ||
-  process.env.FILES_REDIS_URL ||
-  'redis://127.0.0.1:6379';
+export const TEST_REDIS_URL = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 
 export const TEST_SIGNING_SECRETS = ['test-signing-secret-value'];
 
@@ -18,7 +15,6 @@ export function s3StorageFromEmulator(
   secretAccessKey = DEFAULT_SECRET,
 ): NonNullable<FilesOptions['storage']> {
   return {
-    driver: 's3',
     s3: {
       endpoint: emulatorUrl,
       bucket,
@@ -30,13 +26,12 @@ export function s3StorageFromEmulator(
   };
 }
 
-export function storedSqliteMetadata(
+export function storedSqliteDatabase(
   dir: string,
   filename = 'meta.sqlite',
-): NonNullable<FilesOptions['metadata']> {
+): NonNullable<FilesOptions['database']> {
   return {
-    mode: 'stored',
-    filename: path.join(dir, filename),
+    url: `sqlite://${path.join(dir, filename)}`,
   };
 }
 
@@ -56,18 +51,15 @@ export function baseTestFilesOptions(
     queue: { redisUrl: TEST_REDIS_URL, ...overrides.queue },
     ...overrides,
     storage: s3StorageFromEmulator(emulatorUrl, bucket, secret),
-    metadata: {
-      ...storedSqliteMetadata(dir, 'meta.sqlite'),
-      ...overrides.metadata,
-      mode: 'stored',
+    database: {
+      ...storedSqliteDatabase(dir, 'meta.sqlite'),
+      ...overrides.database,
     },
     processing: {
       spawn: 'never',
       ...overrides.processing,
       mode:
-        processingMode === 'worker' ||
-        processingMode === 'distributed' ||
-        processingMode === 'inline'
+        processingMode === 'worker' || processingMode === 'distributed'
           ? processingMode
           : 'sync',
     },

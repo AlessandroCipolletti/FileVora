@@ -38,7 +38,6 @@ const requiredCodes = [
   'OCR_NOT_CONFIGURED',
   'SCHEMA_VALIDATION_FAILED',
   'RETENTION_POLICY_UNSAFE',
-  'FEATURE_NOT_AVAILABLE',
 ];
 
 const repoRoot = path.resolve(
@@ -76,28 +75,25 @@ test('explicit options override environment and defaults', () => {
   const config = resolveConfig(
     {
       defaults: { maxFileBytes: 4096 },
-      storage: { driver: 's3', root: './data/objects', s3: { bucket: 'app' } },
-      metadata: { filename: './data/meta.sqlite' },
+      storage: { s3: { bucket: 'app' } },
+      database: { url: 'sqlite://./data/meta.sqlite' },
       queue: { redisUrl: TEST_REDIS_URL },
     },
     {
-      FILES_MAX_FILE_BYTES: '99',
-      FILES_STORAGE_ROOT: './from-env',
-      FILES_ENV: 'development',
+      FILEVORA_MAX_FILE_BYTES: '99',
+      FILEVORA_ENV: 'development',
     },
   );
   assert.equal(config.defaults.maxFileBytes, 4096);
-  assert.equal(config.storage.root, './data/objects');
   assert.equal(config.defaults.visibility, 'private');
   assert.equal(config.defaults.preserveOriginal, true);
-  assert.equal(config.metadata.schema, 'filevora');
+  assert.equal(config.database.schema, 'filevora');
 });
 
 const required = {
-  metadata: { filename: './meta.sqlite' },
+  database: { url: 'sqlite://./meta.sqlite' },
   queue: { redisUrl: 'redis://127.0.0.1:6379' },
   storage: {
-    driver: 's3' as const,
     s3: { bucket: 'filevora-test', region: 'us-east-1' },
   },
 };
@@ -105,7 +101,7 @@ const required = {
 test('thumbnail width defaults to 480 and only allows 320 or 480', () => {
   assert.equal(resolveConfig(required).defaults.thumbnailWidth, 480);
   assert.equal(
-    resolveConfig(required, { FILES_THUMBNAIL_WIDTH: '320' }).defaults
+    resolveConfig(required, { FILEVORA_THUMBNAIL_WIDTH: '320' }).defaults
       .thumbnailWidth,
     320,
   );
@@ -117,13 +113,13 @@ test('thumbnail width defaults to 480 and only allows 320 or 480', () => {
   assert.equal(
     resolveConfig(
       { ...required, defaults: { thumbnailWidth: 480 } },
-      { FILES_THUMBNAIL_WIDTH: '320' },
+      { FILEVORA_THUMBNAIL_WIDTH: '320' },
     ).defaults.thumbnailWidth,
     480,
   );
   for (const env of ['640', '0', 'wide']) {
     assert.throws(
-      () => resolveConfig(required, { FILES_THUMBNAIL_WIDTH: env }),
+      () => resolveConfig(required, { FILEVORA_THUMBNAIL_WIDTH: env }),
       (error: unknown) => {
         assert.ok(error instanceof FileSdkError);
         assert.equal(error.code, 'INVALID_CONFIG');
@@ -155,7 +151,7 @@ test('doctor reports the configured thumbnail width', async () => {
       defaults: { thumbnailWidth: 320 },
       queue: { redisUrl: 'redis://127.0.0.1:1' },
     },
-    { FILES_ENV: 'test' },
+    { FILEVORA_ENV: 'test' },
   );
   const presets = report.checks.find((check) => check.id === 'presets');
   assert.match(presets?.message ?? '', /Thumbnail width is 320/);
@@ -163,21 +159,20 @@ test('doctor reports the configured thumbnail width', async () => {
 
 test('environment overrides defaults when options omit the field', () => {
   const config = resolveConfig(required, {
-    FILES_MAX_FILE_BYTES: '12345',
-    FILES_ENV: 'test',
-    FILES_RUNTIME: 'long-running',
+    FILEVORA_MAX_FILE_BYTES: '12345',
+    FILEVORA_ENV: 'test',
+    FILEVORA_RUNTIME: 'long-running',
   });
   assert.equal(config.defaults.maxFileBytes, 12345);
   assert.equal(config.env, 'test');
 });
 
-test('redacted config removes signing secrets, cloud keys, and database passwords', () => {
+test('redacted config removes signing secrets and database passwords', () => {
   const config = resolveConfig(
     {
       env: 'development',
       signingSecret: 'signing-secret-value',
       storage: {
-        driver: 's3',
         s3: {
           bucket: 'bucket-a',
           region: 'eu-west-1',
@@ -185,14 +180,13 @@ test('redacted config removes signing secrets, cloud keys, and database password
           accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
         },
       },
-      metadata: {
-        driver: 'postgres',
+      database: {
         url: 'postgresql://user:s3cret@localhost:5432/app',
       },
       queue: { redisUrl: 'redis://127.0.0.1:6379' },
-      cloud: { apiKey: 'sk-live-abcdefghijklmnopqrstuvwxyz' },
+      descriptions: { apiKey: 'sk-live-abcdefghijklmnopqrstuvwxyz' },
     },
-    { FILES_RUNTIME: 'long-running' },
+    { FILEVORA_RUNTIME: 'long-running' },
   );
   const json = JSON.stringify(redactConfig(config));
   assert.equal(json.includes('signing-secret-value'), false);
@@ -201,70 +195,39 @@ test('redacted config removes signing secrets, cloud keys, and database password
   assert.equal(json.includes('sk-live-abcdefghijklmnopqrstuvwxyz'), false);
   assert.equal(json.includes('AKIAIOSFODNN7EXAMPLE'), false);
   assert.equal(json.includes('bucket-a'), true);
-  assert.equal(config.provider, 'embedded');
 });
 
-test('managed, hybrid, and cloud processing are rejected', () => {
-  assert.throws(
-    () => resolveConfig({ provider: 'managed' }),
-    (error: unknown) => {
-      assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'FEATURE_NOT_AVAILABLE');
-      return true;
-    },
-  );
-  assert.throws(
-    () => resolveConfig({ provider: 'hybrid' }),
-    (error: unknown) => {
-      assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'FEATURE_NOT_AVAILABLE');
-      return true;
-    },
-  );
-  assert.throws(
-    () => resolveConfig({ storage: { driver: 'managed' } }),
-    (error: unknown) => {
-      assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'FEATURE_NOT_AVAILABLE');
-      return true;
-    },
-  );
-  assert.throws(
-    () => resolveConfig({ processing: { mode: 'cloud' } }),
-    (error: unknown) => {
-      assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'FEATURE_NOT_AVAILABLE');
-      return true;
-    },
-  );
+test('unknown or removed options are rejected with INVALID_CONFIG', () => {
+  for (const invalid of [
+    { ...required, provider: 'managed' },
+    { ...required, cloud: { apiKey: 'x' } },
+    { ...required, storage: { driver: 's3', s3: { bucket: 'b' } } },
+    { ...required, processing: { mode: 'cloud' } },
+    { ...required, processing: { mode: 'inline' } },
+    { ...required, metadata: { url: 'sqlite://./meta.sqlite' } },
+  ]) {
+    assert.throws(
+      () =>
+        resolveConfig(
+          invalid as unknown as Parameters<typeof resolveConfig>[0],
+        ),
+      (error: unknown) => {
+        assert.ok(error instanceof FileSdkError);
+        assert.equal(error.code, 'INVALID_CONFIG');
+        return true;
+      },
+    );
+  }
 });
 
-test('non-S3 storage drivers are rejected', () => {
-  assert.throws(
-    () =>
-      resolveConfig({
-        env: 'test',
-        metadata: { filename: '/var/lib/filevora/meta.sqlite' },
-        storage: { driver: 'filesystem' as 's3', root: '/var/lib/filevora' },
-        queue: { redisUrl: TEST_REDIS_URL },
-      } as Parameters<typeof resolveConfig>[0]),
-    (error: unknown) => {
-      assert.ok(error instanceof FileSdkError);
-      assert.equal(error.code, 'INVALID_CONFIG');
-      return true;
-    },
-  );
-});
-
-test('serverless auto-spawn is rejected and distributed metadata mode is allowed', () => {
+test('serverless auto-spawn is rejected and distributed processing mode is allowed', () => {
   assert.throws(
     () =>
       resolveConfig(
         {
           env: 'production',
-          storage: { driver: 's3', s3: { bucket: 'b', region: 'us-east-1' } },
-          metadata: {
-            driver: 'postgres',
+          storage: { s3: { bucket: 'b', region: 'us-east-1' } },
+          database: {
             url: 'postgresql://user:pass@db:5432/app',
           },
           queue: { redisUrl: 'redis://127.0.0.1:6379' },
@@ -280,11 +243,9 @@ test('serverless auto-spawn is rejected and distributed metadata mode is allowed
   const config = resolveConfig(
     {
       env: 'production',
-      provider: 'distributed',
       runtime: 'serverless',
-      storage: { driver: 's3', s3: { bucket: 'b', region: 'eu-west-1' } },
-      metadata: {
-        driver: 'postgres',
+      storage: { s3: { bucket: 'b', region: 'eu-west-1' } },
+      database: {
         url: 'postgresql://user:pass@db:5432/app',
       },
       processing: { mode: 'distributed', spawn: 'never' },
@@ -292,21 +253,17 @@ test('serverless auto-spawn is rejected and distributed metadata mode is allowed
     },
     {},
   );
-  assert.equal(config.provider, 'distributed');
+  assert.equal(config.processing.mode, 'distributed');
   assert.equal(config.processing.spawn, 'never');
   assert.equal(config.runtime, 'serverless');
 });
 
 test('createFiles validates config and does not create storage or spawn a worker', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m0-'));
-  const root = path.join(dir, 'objects');
   const { startLocalStack } = await import('./local-stack.ts');
   try {
-    const stack = await startLocalStack(dir, {
-      storage: { driver: 's3', root },
-    });
+    const stack = await startLocalStack(dir);
     assert.equal(stack.files.config.env, 'test');
-    assert.equal(existsSync(root), false);
     assert.equal(existsSync(path.join(dir, 'meta.sqlite')), false);
     await stack.files.close();
     await stack.closeEmulator();
@@ -318,8 +275,10 @@ test('createFiles validates config and does not create storage or spawn a worker
 test('handler requires policy, the worker accepts an explicit Redis URL, and the client rejects an empty endpoint', async () => {
   const files = createFiles({
     env: 'test',
-    metadata: { filename: path.join(tmpdir(), 'filevora-m0-handler.sqlite') },
-    storage: { driver: 's3', s3: { bucket: 'filevora-test' } },
+    database: {
+      url: `sqlite://${path.join(tmpdir(), 'filevora-m0-handler.sqlite')}`,
+    },
+    storage: { s3: { bucket: 'filevora-test' } },
     queue: { redisUrl: TEST_REDIS_URL },
   });
   assert.throws(() =>
@@ -341,24 +300,21 @@ test('handler requires policy, the worker accepts an explicit Redis URL, and the
   });
   assert.equal(typeof handler, 'function');
   const savedRedis = process.env.REDIS_URL;
-  const savedAlias = process.env.FILES_REDIS_URL;
   delete process.env.REDIS_URL;
-  delete process.env.FILES_REDIS_URL;
   const root = mkdtempSync(path.join(tmpdir(), 'filevora-m0-worker-'));
   try {
     await runWorker({
       once: true,
       options: {
         env: 'development',
-        metadata: { filename: path.join(root, 'meta.sqlite') },
-        storage: { driver: 's3', root, s3: { bucket: 'filevora-test' } },
+        database: { url: `sqlite://${path.join(root, 'meta.sqlite')}` },
+        storage: { s3: { bucket: 'filevora-test' } },
         queue: { redisUrl: TEST_REDIS_URL },
       },
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
     if (savedRedis) process.env.REDIS_URL = savedRedis;
-    if (savedAlias) process.env.FILES_REDIS_URL = savedAlias;
   }
   assert.throws(
     () => createUploadClient({ endpoint: '' }),
@@ -431,7 +387,6 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'configValidation',
     'errorCatalog',
     'browserServerSplit',
-    'managedProviderRejected',
     'sqliteMetadata',
     'httpUpload',
     'resumableUpload',
@@ -507,12 +462,11 @@ test('CLI capabilities and config validate return JSON', async () => {
   const ok = await runCli(
     ['config', 'validate', '--json'],
     {
-      FILES_ENV: 'test',
-      FILES_RUNTIME: 'long-running',
+      FILEVORA_ENV: 'test',
+      FILEVORA_RUNTIME: 'long-running',
       FILEVORA_DATABASE_URL: 'sqlite://./meta.sqlite',
       REDIS_URL: 'redis://127.0.0.1:6379',
-      FILES_STORAGE_DRIVER: 's3',
-      FILES_S3_BUCKET: 'filevora-test',
+      FILEVORA_S3_BUCKET: 'filevora-test',
     },
     {
       stdout: (line) => okLines.push(line),
@@ -529,7 +483,7 @@ test('CLI capabilities and config validate return JSON', async () => {
   const badLines: string[] = [];
   const bad = await runCli(
     ['config', 'validate', '--json'],
-    { FILES_PROVIDER: 'managed' },
+    { FILEVORA_PROCESSING_MODE: 'invalid' },
     {
       stdout: (line) => badLines.push(line),
       stderr: () => undefined,
@@ -541,7 +495,7 @@ test('CLI capabilities and config validate return JSON', async () => {
     error: { code: string };
   };
   assert.equal(failure.ok, false);
-  assert.equal(failure.error.code, 'FEATURE_NOT_AVAILABLE');
+  assert.equal(failure.error.code, 'INVALID_CONFIG');
 });
 
 test('fixture app can import the built package', () => {
@@ -558,7 +512,7 @@ test('fixture app can import the built package', () => {
     },
   );
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  assert.match(result.stdout, /provider=embedded/);
+  assert.match(result.stdout, /driver=sqlite/);
 });
 
 test('every catalog code has a markdown note', () => {

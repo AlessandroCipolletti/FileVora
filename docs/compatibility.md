@@ -13,9 +13,9 @@ This page lists the runtimes, services, drivers, and optional system binaries Fi
 
 | Service | Configuration | Notes |
 | --- | --- | --- |
-| Metadata database | `FILEVORA_DATABASE_URL` | `postgres://` / `postgresql://` (optional `pg` driver), `mysql://` / `mariadb://` (optional `mysql2` driver), or `sqlite://` / file path (`node:sqlite`). Production SQLite requires `FILES_SINGLE_HOST_ACK=true`. |
-| Queue & delivery cache | `REDIS_URL` (or `FILES_REDIS_URL`) | Required for BullMQ processing jobs. Also caches ready delivery URL maps under `filevora:delivery:` unless `FILEVORA_DELIVERY_URL_CACHE_ENABLED=false`. Asset rows are never stored in Redis. |
-| Object storage | `FILES_S3_BUCKET`, `FILES_S3_REGION`, `FILES_S3_ENDPOINT`, `FILES_S3_ACCESS_KEY_ID`, `FILES_S3_SECRET_ACCESS_KEY` | S3-compatible object storage via `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`. `filesystemStorage` is `unsupported`. |
+| Metadata database | `FILEVORA_DATABASE_URL` | `postgres://` / `postgresql://` (optional `pg` driver), `mysql://` / `mariadb://` (optional `mysql2` driver), or `sqlite://` / file path (`node:sqlite`). Production SQLite requires `FILEVORA_SINGLE_HOST_ACK=true`. |
+| Queue & delivery cache | `REDIS_URL` | Required for BullMQ processing jobs. Also caches ready delivery URL maps under `filevora:delivery:` unless `FILEVORA_DELIVERY_URL_CACHE_ENABLED=false`. Asset rows are never stored in Redis. |
+| Object storage | `FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, `FILEVORA_S3_SECRET_ACCESS_KEY` | S3-compatible object storage via `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`. `filesystemStorage` is `unsupported`. |
 
 ## S3 provider test status
 

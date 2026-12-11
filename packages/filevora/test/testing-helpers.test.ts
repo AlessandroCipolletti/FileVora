@@ -78,9 +78,7 @@ test('createTestFiles evaluates upload, image preset, and delivery URLs without 
       );
     }
     const redisBefore = process.env.REDIS_URL;
-    const filesRedisBefore = process.env.FILES_REDIS_URL;
     delete process.env.REDIS_URL;
-    delete process.env.FILES_REDIS_URL;
     try {
       const report = await harness.files.doctor();
       assert.equal(report.ok, false);
@@ -88,9 +86,6 @@ test('createTestFiles evaluates upload, image preset, and delivery URLs without 
       assert.equal(redisCheck?.status, 'fail');
     } finally {
       if (redisBefore !== undefined) process.env.REDIS_URL = redisBefore;
-      if (filesRedisBefore !== undefined) {
-        process.env.FILES_REDIS_URL = filesRedisBefore;
-      }
     }
   } finally {
     await harness.close();

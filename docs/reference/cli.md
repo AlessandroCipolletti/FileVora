@@ -9,7 +9,7 @@ Invoke via `npx filevora <command>` (binary: `packages/filevora/bin/filevora.js`
 | `filevora init [--dry-run] [--apply] [--json]` | Inspect the host project and scaffold Filevora wiring (`--dry-run` previews without writing). |
 | `filevora migrate [--json]` | Apply the host database schema (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) to `FILEVORA_DATABASE_URL`. |
 | `filevora doctor [--json]` | Check Node version, config, S3 round trip, database tables, Redis/BullMQ, FFmpeg/Poppler/LibreOffice binaries, signing secret, and optional features. Exits non-zero when `ok: false`. Schema: [`schemas/diagnostics.schema.json`](../../schemas/diagnostics.schema.json). |
-| `filevora worker` | Start the BullMQ processing worker against `REDIS_URL`, `FILEVORA_DATABASE_URL`, and `FILES_S3_*`. |
+| `filevora worker` | Start the BullMQ processing worker against `REDIS_URL`, `FILEVORA_DATABASE_URL`, and `FILEVORA_S3_*`. |
 | `filevora manifest [--json]` / `filevora capabilities [--json]` | Print the embedded capability manifest (`capabilities.json`). |
 | `filevora config validate [--json]` | Validate configuration and environment variables without starting a server or worker. |
 | `filevora cleanup [--dry-run] [--json]` | Run the retention sweep against expired/unused assets (`--dry-run` previews deletions). |

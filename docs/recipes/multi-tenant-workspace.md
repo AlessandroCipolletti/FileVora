@@ -5,7 +5,7 @@ Filevora does not store membership or roles. The host authenticates and passes a
 ```ts
 const files = createFiles({
   storage: { driver: 's3', /* ... */ },
-  metadata: { mode: 'stored', url: process.env.FILEVORA_DATABASE_URL },
+  database: { url: process.env.FILEVORA_DATABASE_URL },
   defaults: { preset: 'media-library' },
 });
 

@@ -5,10 +5,10 @@ export type RuntimeKind = 'long-running' | 'serverless' | 'edge';
 
 /**
  * Detect a runtime that cannot keep a child worker alive.
- * `FILES_RUNTIME` overrides detection so tests and unusual hosts can be explicit.
+ * `FILEVORA_RUNTIME` overrides detection so tests and unusual hosts can be explicit.
  */
 export function detectRuntime(env: NodeJS.ProcessEnv): RuntimeKind {
-  const forced = env.FILES_RUNTIME;
+  const forced = env.FILEVORA_RUNTIME;
   if (forced === 'long-running' || forced === 'serverless' || forced === 'edge')
     return forced;
   if (env.NEXT_RUNTIME === 'edge' || env.DENO_DEPLOYMENT_ID) return 'edge';

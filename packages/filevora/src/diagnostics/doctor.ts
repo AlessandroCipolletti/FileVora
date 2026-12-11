@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { type ResolvedConfig, resolveConfig } from '../config/load.js';
-import type { FilesOptions } from '../config/schema.js';
+import { ENV_OPTION_MAP, type FilesOptions } from '../config/schema.js';
 import { isFileSdkError } from '../errors/error.js';
 import { openBackend } from '../metadata/backend.js';
 import { migrate } from '../metadata/migrate.js';
@@ -31,6 +31,27 @@ export interface DoctorReport {
   checks: DoctorCheck[];
 }
 
+const LEGACY_ENV_PREFIX = ['FILES', ''].join('_');
+
+const NON_CONFIG_ENV_KEYS = new Set<string>([
+  'FILEVORA_CONFIG_PATH',
+  'FILEVORA_WORKER_CHILD',
+  'FILEVORA_RESUME_STRATEGY',
+  'FILEVORA_RESUME_PERSIST_BLOB',
+  'FILEVORA_RESUME_MAX_PERSISTED_BYTES',
+  'FILEVORA_PROGRESS_CHANNEL',
+  'FILEVORA_PROGRESS_POLL_MS',
+  'FILEVORA_POSTGRES_URL',
+  'FILEVORA_MYSQL_URL',
+  'FILEVORA_CALIBRATION_GEMINI_KEY',
+  'FILEVORA_CALIBRATION_FILES_DIR',
+]);
+
+const KNOWN_ENV_KEYS = new Set<string>([
+  ...Object.keys(ENV_OPTION_MAP),
+  ...NON_CONFIG_ENV_KEYS,
+]);
+
 /** Read-only-as-possible environment report. Migrations are applied because they are idempotent. */
 export async function runDoctor(
   options: FilesOptions = {},
@@ -54,6 +75,7 @@ export async function runDoctor(
       fix: 'Install Node.js 22.13 or newer and run the command again.',
     }),
   );
+  checks.push(envVarsCheck(env));
   let config: ResolvedConfig | undefined;
   try {
     config = resolveConfig(options, env);
@@ -64,18 +86,18 @@ export async function runDoctor(
         required: true,
         message: 'Configuration is valid.',
         code: 'OK',
-        explanation: `Mode is ${config.metadata.mode}.`,
+        explanation: `Database driver is ${config.database.driver}.`,
         fix: 'No change is required.',
       }),
     );
     checks.push(
       described({
-        id: 'mode',
+        id: 'database',
         status: 'pass',
         required: true,
-        message: `${config.metadata.mode} (${config.metadata.driver})`,
+        message: config.database.driver,
         code: 'OK',
-        explanation: `Metadata uses ${config.metadata.driver}.`,
+        explanation: `Metadata uses ${config.database.driver}.`,
         fix: 'No change is required.',
       }),
     );
@@ -95,7 +117,7 @@ export async function runDoctor(
       }),
     );
   }
-  if (config?.storage.driver === 's3') {
+  if (config) {
     let storage: { close?: () => Promise<void> } | undefined;
     try {
       const { openStorage } = await import('../storage/stage.js');
@@ -131,7 +153,7 @@ export async function runDoctor(
           message: 'S3 storage round trip failed.',
           code: 'DOCTOR_STORAGE_ROUNDTRIP',
           explanation: `The bucket ${config.storage.s3.bucket} did not complete a write, read, and delete. ${detail}`,
-          fix: 'Check FILES_S3_BUCKET, FILES_S3_ENDPOINT, FILES_S3_REGION, and the access key pair. Confirm the process can reach the endpoint.',
+          fix: 'Check FILEVORA_S3_BUCKET, FILEVORA_S3_ENDPOINT, FILEVORA_S3_REGION, and the access key pair. Confirm the process can reach the endpoint.',
         }),
       );
     } finally {
@@ -147,13 +169,13 @@ export async function runDoctor(
         message: 'Metadata was not checked because configuration is invalid.',
         code: 'DOCTOR_CONFIG_INVALID',
         explanation:
-          'Set FILEVORA_DATABASE_URL, REDIS_URL, and FILES_S3_BUCKET.',
+          'Set FILEVORA_DATABASE_URL, REDIS_URL, and FILEVORA_S3_BUCKET.',
         fix: 'Run npx filevora config validate --json.',
       }),
     );
-  } else if (config.metadata.driver === 'sqlite' && config.metadata.filename) {
+  } else if (config.database.driver === 'sqlite' && config.database.filename) {
     try {
-      const sql = openSqlite(config.metadata.filename);
+      const sql = openSqlite(config.database.filename);
       await migrate(sql, 'sqlite');
       await sql.get('SELECT COUNT(*) AS n FROM filevora_assets');
       await sql.close();
@@ -176,15 +198,14 @@ export async function runDoctor(
           required: true,
           message: 'The host SQLite database could not be opened.',
           code: 'DOCTOR_DATABASE_UNREACHABLE',
-          explanation:
-            'Stored SQLite did not accept a connection or migration.',
+          explanation: 'SQLite did not accept a connection or migration.',
           fix: 'Check FILEVORA_DATABASE_URL and run npx filevora migrate.',
         }),
       );
     }
   } else if (
-    config.metadata.driver === 'postgres' ||
-    config.metadata.driver === 'mysql'
+    config.database.driver === 'postgres' ||
+    config.database.driver === 'mysql'
   ) {
     try {
       const sql = await openBackend(config);
@@ -195,7 +216,7 @@ export async function runDoctor(
           id: 'metadata',
           status: 'pass',
           required: true,
-          message: `${config.metadata.driver} is reachable and migrated.`,
+          message: `${config.database.driver} is reachable and migrated.`,
           code: 'OK',
           explanation: 'The host database answered and filevora_assets exists.',
           fix: 'No change is required.',
@@ -207,10 +228,10 @@ export async function runDoctor(
           id: 'metadata',
           status: 'fail',
           required: true,
-          message: `${config.metadata.driver} could not be queried.`,
+          message: `${config.database.driver} could not be queried.`,
           code: 'DOCTOR_DATABASE_UNREACHABLE',
           explanation:
-            'Stored mode could not connect or the Filevora tables are missing.',
+            'Filevora could not connect or the Filevora tables are missing.',
           fix: 'Check FILEVORA_DATABASE_URL and run npx filevora migrate.',
         }),
       );
@@ -310,19 +331,19 @@ export async function runDoctor(
         code: 'OK',
         explanation:
           custom.length === 0
-            ? 'Built-in image and video presets are available. No custom presets are configured. FILES_THUMBNAIL_WIDTH is 320 or 480.'
-            : `Custom presets: ${custom.map((preset) => preset.name).join(', ')}. FILES_THUMBNAIL_WIDTH is 320 or 480.`,
-        fix: 'Set FILES_DEFAULT_PRESET or define presets in config. See docs/presets.md.',
+            ? 'Built-in image and video presets are available. No custom presets are configured. FILEVORA_THUMBNAIL_WIDTH is 320 or 480.'
+            : `Custom presets: ${custom.map((preset) => preset.name).join(', ')}. FILEVORA_THUMBNAIL_WIDTH is 320 or 480.`,
+        fix: 'Set FILEVORA_DEFAULT_PRESET or define presets in config. See docs/presets.md.',
       }),
     );
-    const describedReady = Boolean(config.gemini.apiKey);
+    const describedReady = Boolean(config.descriptions.apiKey);
     checks.push(
       described({
         id: 'descriptions',
         status: describedReady ? 'pass' : 'warn',
         required: false,
         message: describedReady
-          ? `Gemini descriptions use ${config.gemini.model}. Semantic search embeds them with ${config.gemini.embeddingModel} at ${config.gemini.embeddingDimensions} dimensions. Content is sent to Google only when a description or a search query runs. Embedding sends a rendition of the file with its description when Google accepts the type.`
+          ? `Gemini descriptions use ${config.descriptions.model}. Semantic search embeds them with ${config.search.embeddingModel} at ${config.search.embeddingDimensions} dimensions. Content is sent to Google only when a description or a search query runs. Embedding sends a rendition of the file with its description when Google accepts the type.`
           : 'Descriptions are off. Set FILEVORA_GEMINI_API_KEY to send assets to Google Gemini.',
         code: describedReady ? 'OK' : 'DESCRIPTION_NOT_CONFIGURED',
         explanation:
@@ -337,6 +358,87 @@ export async function runDoctor(
     metadataExportVersion: METADATA_EXPORT_VERSION,
     checks,
   };
+}
+
+function envVarsCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const warnings: string[] = [];
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined || value === '') continue;
+    if (key.startsWith('FILEVORA_') && !KNOWN_ENV_KEYS.has(key)) {
+      const suggestion = closestEnvKey(key);
+      warnings.push(`${key} (did you mean ${suggestion}?)`);
+      continue;
+    }
+    if (key.startsWith(LEGACY_ENV_PREFIX)) {
+      const suggestion = suggestLegacyReplacement(key);
+      warnings.push(`${key} (legacy prefix; use ${suggestion})`);
+    }
+  }
+  if (warnings.length === 0) {
+    return described({
+      id: 'env',
+      status: 'pass',
+      required: false,
+      message: 'All FILEVORA_* environment variables are recognized.',
+      code: 'OK',
+      explanation:
+        'Every FILEVORA_* variable in the process environment maps to a known option.',
+      fix: 'No change is required.',
+    });
+  }
+  return described({
+    id: 'env',
+    status: 'warn',
+    required: false,
+    message: `Unrecognized or legacy environment variables: ${warnings.join('; ')}.`,
+    code: 'DOCTOR_UNKNOWN_ENV',
+    explanation:
+      'Filevora 1.0 uses FILEVORA_* environment variables plus REDIS_URL. Unknown or legacy variables are ignored.',
+    fix: `Rename or remove: ${warnings.join('; ')}. See docs/configuration.md.`,
+  });
+}
+
+function suggestLegacyReplacement(key: string): string {
+  const tail = key.slice(LEGACY_ENV_PREFIX.length);
+  if (tail === 'REDIS_URL') return 'REDIS_URL';
+  if (tail === 'POSTGRES_URL' || tail === 'SQLITE_PATH') {
+    return 'FILEVORA_DATABASE_URL';
+  }
+  if (tail === 'POSTGRES_SCHEMA') return 'FILEVORA_DATABASE_SCHEMA';
+  const renamed = `FILEVORA_${tail}`;
+  if (KNOWN_ENV_KEYS.has(renamed)) return renamed;
+  return closestEnvKey(renamed);
+}
+
+function closestEnvKey(input: string): string {
+  let best = 'FILEVORA_DATABASE_URL';
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const candidate of KNOWN_ENV_KEYS) {
+    const distance = levenshtein(input, candidate);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const row = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j += 1) row[j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    let prev = i - 1;
+    row[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const temp = row[j] ?? 0;
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      row[j] = Math.min((row[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return row[n] ?? 0;
 }
 
 function described(check: DoctorCheck): DoctorCheck {
@@ -371,7 +473,7 @@ function deliveryCacheCheck(env: NodeJS.ProcessEnv): DoctorCheck {
   const flag = env.FILEVORA_DELIVERY_URL_CACHE_ENABLED?.toLowerCase();
   const disabled =
     flag === '0' || flag === 'false' || flag === 'off' || flag === 'no';
-  const redis = Boolean(env.REDIS_URL || env.FILES_REDIS_URL);
+  const redis = Boolean(env.REDIS_URL);
   const active = !disabled && redis;
   return described({
     id: 'delivery-url-cache',
@@ -392,8 +494,7 @@ async function redisCheck(
   config: ResolvedConfig | undefined,
   env: NodeJS.ProcessEnv,
 ): Promise<DoctorCheck> {
-  const url =
-    env.REDIS_URL || env.FILES_REDIS_URL || config?.queue.redisUrl || '';
+  const url = env.REDIS_URL || config?.queue.redisUrl || '';
   if (!url) {
     return described({
       id: 'redis',
@@ -613,7 +714,7 @@ async function webhookCheck(config: ResolvedConfig): Promise<DoctorCheck> {
       message,
       code: 'DOCTOR_WEBHOOK_INVALID',
       explanation: message,
-      fix: 'Use an https URL. Localhost needs FILES_WEBHOOKS_ALLOW_LOOPBACK=true.',
+      fix: 'Use an https URL. Localhost needs FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true.',
     });
   }
 }

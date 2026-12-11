@@ -1,6 +1,6 @@
 # Retention and cleanup
 
-Retention is off until `FILES_RETENTION_ENABLED=true`. It also needs `FILES_RETENTION_MAX_AGE_DAYS` or `FILES_UNUSED_RETENTION_DAYS`. `FILES_RETENTION_GRACE_DAYS` defaults to 7. `0` deletes on the first sweep. `FILES_CLEANUP_INTERVAL_MINUTES` defaults to 60.
+Retention is off until `FILEVORA_RETENTION_ENABLED=true`. It also needs `FILEVORA_RETENTION_MAX_AGE_DAYS` or `FILEVORA_UNUSED_RETENTION_DAYS`. `FILEVORA_RETENTION_GRACE_DAYS` defaults to 7. `0` deletes on the first sweep. `FILEVORA_CLEANUP_INTERVAL_MINUTES` defaults to 60.
 
 `maxAgeDays` is measured from creation. `unusedAfterDays` is measured from the last request. A file is removed only when one of those windows has fully elapsed. Pins are kept.
 
@@ -18,7 +18,7 @@ That column is `last_accessed_at` on `filevora_assets`. `filevora migrate` adds 
 
 ## How to run it
 
-The worker schedules a BullMQ job on the processing queue at `FILES_CLEANUP_INTERVAL_MINUTES` when retention is enabled. The job is not a dry-run.
+The worker schedules a BullMQ job on the processing queue at `FILEVORA_CLEANUP_INTERVAL_MINUTES` when retention is enabled. The job is not a dry-run.
 
 On demand:
 

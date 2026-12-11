@@ -21,7 +21,6 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`DESCRIPTION_NOT_CONFIGURED`](../errors/DESCRIPTION_NOT_CONFIGURED.md) | 422 | no |
 | [`DESCRIPTION_REQUIRES_DATABASE`](../errors/DESCRIPTION_REQUIRES_DATABASE.md) | 422 | no |
 | [`EMBEDDING_UNAVAILABLE`](../errors/EMBEDDING_UNAVAILABLE.md) | 503 | yes |
-| [`FEATURE_NOT_AVAILABLE`](../errors/FEATURE_NOT_AVAILABLE.md) | 501 | no |
 | [`FEATURE_REQUIRES_STORED_MODE`](../errors/FEATURE_REQUIRES_STORED_MODE.md) | 400 | no |
 | [`FFMPEG_FAILED`](../errors/FFMPEG_FAILED.md) | 422 | no |
 | [`FFMPEG_NOT_FOUND`](../errors/FFMPEG_NOT_FOUND.md) | 501 | no |

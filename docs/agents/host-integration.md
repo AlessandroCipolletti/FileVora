@@ -2,7 +2,7 @@
 
 Read this when you are adding Filevora to a project you are building. Do not invent a second upload, encode, or signed-URL stack beside it.
 
-Filevora is a library. The host authenticates. Filevora stores library items (binary objects and text assets), encodes versions, and signs download URLs. It does not create accounts, bill, or render UI. `provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+Filevora is a library. The host authenticates. Filevora stores library items (binary objects and text assets), encodes versions, and signs download URLs. It does not create accounts, bill, or render UI.
 
 `createFiles` refuses to start unless `FILEVORA_DATABASE_URL` (or `metadata.url`), `REDIS_URL`, and S3 bucket settings are set. A SQLite database is `sqlite://` plus a file path, or the file path alone. Object bytes are only stored in S3 (MinIO locally). Processing jobs run on BullMQ. Run `npx filevora migrate` once, then `npx filevora worker` as a separate process. Do not encode inside the HTTP process. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set.
 
@@ -20,15 +20,15 @@ const files = createFiles({
   storage: {
     driver: 's3',
     s3: {
-      endpoint: process.env.FILES_S3_ENDPOINT,
-      region: process.env.FILES_S3_REGION,
-      bucket: process.env.FILES_S3_BUCKET,
-      accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID,
-      secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY,
+      endpoint: process.env.FILEVORA_S3_ENDPOINT,
+      region: process.env.FILEVORA_S3_REGION,
+      bucket: process.env.FILEVORA_S3_BUCKET,
+      accessKeyId: process.env.FILEVORA_S3_ACCESS_KEY_ID,
+      secretAccessKey: process.env.FILEVORA_S3_SECRET_ACCESS_KEY,
       forcePathStyle: true,
     },
   },
-  metadata: { url: process.env.FILEVORA_DATABASE_URL },
+  database: { url: process.env.FILEVORA_DATABASE_URL },
   queue: { redisUrl: process.env.REDIS_URL },
   defaults: { preset: 'media-library' },
 });
@@ -61,9 +61,9 @@ Every call needs the host database, Redis, and S3. Tags, favorites, descriptions
 
 ## Choose a preset
 
-`FILES_DEFAULT_PRESET` defaults to `web-optimized`. Versions are `thumbnail`, `optimized`, and `hd`.
+`FILEVORA_DEFAULT_PRESET` defaults to `web-optimized`. Versions are `thumbnail`, `optimized`, and `hd`.
 
-Set `defaults.preset` or `FILES_DEFAULT_PRESET` to `media-library` when the product needs the standard media ladder. Pass `preset: 'media-library'` on one upload when only that file should use it.
+Set `defaults.preset` or `FILEVORA_DEFAULT_PRESET` to `media-library` when the product needs the standard media ladder. Pass `preset: 'media-library'` on one upload when only that file should use it.
 
 `media-library` version names:
 

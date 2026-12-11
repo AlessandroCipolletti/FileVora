@@ -116,15 +116,14 @@ const SORT_COLUMN = {
 } as const;
 
 export function descriptionsEnabled(config: {
-  metadata: { mode: string };
-  gemini: { apiKey: string };
+  descriptions: { apiKey: string };
 }): boolean {
-  return config.gemini.apiKey.length > 0;
+  return config.descriptions.apiKey.length > 0;
 }
 
 export function parseListQuery(
   input: ListQueryInput,
-  config: { metadata: { mode: string }; gemini: { apiKey: string } },
+  config: { descriptions: { apiKey: string } },
 ): ParsedListQuery {
   const types = unique(
     [...listValues(input.type), ...listValues(input.types)].map((value) =>

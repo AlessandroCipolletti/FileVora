@@ -85,14 +85,14 @@ async function describeAsset(
     );
     if (!source) return;
     const { short, long, tags } = await describeBytes({
-      apiKey: config.gemini.apiKey,
-      model: config.gemini.model,
+      apiKey: config.descriptions.apiKey,
+      model: config.descriptions.model,
       mime,
       sourceMime: source.mime,
       bytes: source.bytes,
-      retryDelayMs: config.gemini.retryDelayMs,
-      ...(config.gemini.fetchImpl
-        ? { fetchImpl: config.gemini.fetchImpl }
+      retryDelayMs: config.descriptions.retryDelayMs,
+      ...(config.descriptions.fetchImpl
+        ? { fetchImpl: config.descriptions.fetchImpl }
         : {}),
     });
     const now = nowIso();
@@ -101,7 +101,7 @@ async function describeAsset(
       await sql.run(
         `UPDATE files SET description_long = ?, description_short = ?,
          description_error = NULL, description_model = ?, updated_at = ? WHERE id = ?`,
-        [long, short, config.gemini.model, now, fileId],
+        [long, short, config.descriptions.model, now, fileId],
       );
       await sql.run(
         `DELETE FROM filevora_asset_tags WHERE asset_id = ? AND (origin IS NULL OR origin = 'gemini')`,
@@ -229,11 +229,11 @@ async function sourceBytes(
     const mono = await monoAudio(bytes, config.processing.ffmpegPath);
     if (mono) return { bytes: mono, mime: 'audio/mp4' };
   }
-  if (mime.startsWith('video/') && config.gemini.videoHeight !== 720) {
+  if (mime.startsWith('video/') && config.descriptions.videoHeight !== 720) {
     const scaled = await scaleVideo(
       bytes,
       config.processing.ffmpegPath,
-      config.gemini.videoHeight,
+      config.descriptions.videoHeight,
     );
     if (scaled) return { bytes: scaled, mime: 'video/mp4' };
   }

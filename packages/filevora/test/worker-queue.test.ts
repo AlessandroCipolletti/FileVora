@@ -18,7 +18,7 @@ const principal = { id: 'user-a', tenantId: 'tenant-a' };
 async function filesFor(dir: string, spawn: 'on-demand' | 'never') {
   return startLocalStack(dir, {
     upload: { chunkBytes: 64 * 1024 },
-    queue: { leaseSeconds: 2, pollIntervalMs: 50, maxAttempts: 5 },
+    queue: { leaseSeconds: 2, maxAttempts: 5 },
     processing: { mode: 'worker', spawn },
     defaults: { allowedMimeTypes: ['image/png'] },
   });
@@ -108,14 +108,14 @@ test('an image preset publishes variants, and doctor reports json', async () => 
     const code = await runCli(
       ['doctor', '--json'],
       {
-        FILES_ENV: 'test',
-        FILES_RUNTIME: 'long-running',
+        FILEVORA_ENV: 'test',
+        FILEVORA_RUNTIME: 'long-running',
         FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
-        FILES_S3_BUCKET: 'filevora-test',
-        FILES_S3_ENDPOINT: stack.emulatorUrl,
-        FILES_S3_ACCESS_KEY_ID: 'test',
-        FILES_S3_SECRET_ACCESS_KEY: 'test-secret-value',
-        FILES_S3_FORCE_PATH_STYLE: 'true',
+        FILEVORA_S3_BUCKET: 'filevora-test',
+        FILEVORA_S3_ENDPOINT: stack.emulatorUrl,
+        FILEVORA_S3_ACCESS_KEY_ID: 'test',
+        FILEVORA_S3_SECRET_ACCESS_KEY: 'test-secret-value',
+        FILEVORA_S3_FORCE_PATH_STYLE: 'true',
         REDIS_URL: TEST_REDIS_URL,
       },
       { stdout: (line) => lines.push(line), stderr: () => undefined },
@@ -135,7 +135,7 @@ test('an image preset publishes variants, and doctor reports json', async () => 
     const bad: string[] = [];
     const failed = await runCli(
       ['doctor', '--json'],
-      { FILES_PROVIDER: 'managed' },
+      { FILEVORA_ENV: 'production' },
       {
         stdout: (line) => bad.push(line),
         stderr: () => undefined,

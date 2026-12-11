@@ -15,7 +15,7 @@ const PNG = Buffer.from(
   'base64',
 );
 
-test('stored config requires database, Redis, and S3 bucket', () => {
+test('config requires database, Redis, and S3 bucket', () => {
   assert.throws(
     () => resolveConfig({}),
     (error: unknown) =>
@@ -26,8 +26,8 @@ test('stored config requires database, Redis, and S3 bucket', () => {
   assert.throws(
     () =>
       resolveConfig({
-        metadata: { filename: '/tmp/host.sqlite' },
-        storage: { driver: 's3', s3: { bucket: 'b' } },
+        database: { url: 'sqlite:///tmp/host.sqlite' },
+        storage: { s3: { bucket: 'b' } },
       }),
     (error: unknown) =>
       error instanceof FileSdkError &&
@@ -37,7 +37,7 @@ test('stored config requires database, Redis, and S3 bucket', () => {
   assert.throws(
     () =>
       resolveConfig({
-        metadata: { filename: '/tmp/host.sqlite' },
+        database: { url: 'sqlite:///tmp/host.sqlite' },
         queue: { redisUrl: TEST_REDIS_URL },
       }),
     (error: unknown) =>
@@ -48,10 +48,10 @@ test('stored config requires database, Redis, and S3 bucket', () => {
   assert.throws(
     () =>
       resolveConfig({
-        metadata: { filename: '/tmp/host.sqlite' },
-        storage: { driver: 'filesystem' as 's3', root: '/tmp' },
+        database: { url: 'sqlite:///tmp/host.sqlite' },
+        storage: { driver: 'filesystem', root: '/tmp' },
         queue: { redisUrl: TEST_REDIS_URL },
-      } as Parameters<typeof resolveConfig>[0]),
+      } as unknown as Parameters<typeof resolveConfig>[0]),
     (error: unknown) =>
       error instanceof FileSdkError &&
       error.code === 'INVALID_CONFIG' &&
@@ -59,52 +59,51 @@ test('stored config requires database, Redis, and S3 bucket', () => {
   );
 });
 
-test('database URL selects the driver and stored mode', () => {
+test('database URL selects the driver', () => {
   assert.equal(
     resolveConfig(
       {
-        storage: { driver: 's3', s3: { bucket: 'b' } },
+        storage: { s3: { bucket: 'b' } },
         queue: { redisUrl: TEST_REDIS_URL },
       },
       { FILEVORA_DATABASE_URL: 'postgres://u:p@db/app' },
-    ).metadata.driver,
+    ).database.driver,
     'postgres',
   );
   assert.equal(
     resolveConfig(
       {
-        storage: { driver: 's3', s3: { bucket: 'b' } },
+        storage: { s3: { bucket: 'b' } },
         queue: { redisUrl: TEST_REDIS_URL },
       },
       { FILEVORA_DATABASE_URL: 'postgresql://u:p@db/app' },
-    ).metadata.driver,
+    ).database.driver,
     'postgres',
   );
   assert.equal(
     resolveConfig(
       {
-        storage: { driver: 's3', s3: { bucket: 'b' } },
+        storage: { s3: { bucket: 'b' } },
         queue: { redisUrl: TEST_REDIS_URL },
       },
       { FILEVORA_DATABASE_URL: 'mysql://u:p@db/app' },
-    ).metadata.driver,
+    ).database.driver,
     'mysql',
   );
   const sqlite = resolveConfig(
     {
-      storage: { driver: 's3', s3: { bucket: 'b' } },
+      storage: { s3: { bucket: 'b' } },
       queue: { redisUrl: TEST_REDIS_URL },
     },
     { FILEVORA_DATABASE_URL: 'sqlite:///tmp/host.sqlite' },
   );
-  assert.equal(sqlite.metadata.mode, 'stored');
-  assert.equal(sqlite.metadata.driver, 'sqlite');
-  assert.equal(sqlite.metadata.filename, '/tmp/host.sqlite');
+  assert.equal(sqlite.database.driver, 'sqlite');
+  assert.equal(sqlite.database.filename, '/tmp/host.sqlite');
   assert.throws(
     () =>
       resolveConfig(
         {
-          storage: { driver: 's3', s3: { bucket: 'b' } },
+          storage: { s3: { bucket: 'b' } },
           queue: { redisUrl: TEST_REDIS_URL },
         },
         { FILEVORA_DATABASE_URL: 'mongodb://localhost/db' },
@@ -118,7 +117,7 @@ test('database URL selects the driver and stored mode', () => {
   );
 });
 
-test('stored mode lists ids from the host database', async () => {
+test('stored database lists ids from the host database', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-stored-'));
   const stack = await startLocalStack(dir, {
     defaults: { allowedMimeTypes: ['image/png'] },
@@ -164,7 +163,7 @@ test('migrate refuses to run without a database URL', async () => {
   const lines: string[] = [];
   const code = await runCli(
     ['migrate', '--json'],
-    { FILES_ENV: 'test' },
+    { FILEVORA_ENV: 'test' },
     { stdout: (line) => lines.push(line), stderr: () => undefined },
   );
   assert.equal(code, 1);

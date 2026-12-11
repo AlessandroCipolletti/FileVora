@@ -27,7 +27,6 @@ import {
 import { applyAssetTransform } from '../transform/apply.js';
 import type { AssetTransformOperation } from '../transform/schema.js';
 import {
-  bindProcessingQueueRoot,
   type ProcessingJobData,
   redisUrlFor,
   closeProcessingQueue,
@@ -67,7 +66,6 @@ export interface WorkerRunOptions {
 export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
   const options = run.options ?? (await readChildOptions());
   const config = resolveConfig(options, process.env);
-  bindProcessingQueueRoot(config.storage.root);
   const scope = queueScope(config);
   const redisUrl = await redisUrlFor({
     env: config.env,
@@ -222,7 +220,6 @@ async function executeJob(
       const payload = data.payload as { dryRun?: boolean };
       const report = await runCleanup({
         sql,
-        root: config.storage.root,
         storage,
         retention: config.retention,
         sessionTtlSeconds: config.upload.sessionTtlSeconds,

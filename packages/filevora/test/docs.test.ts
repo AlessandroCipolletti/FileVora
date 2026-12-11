@@ -216,8 +216,8 @@ test('AGENTS.md publishing claims match README.md', () => {
 test('env vars mentioned in top-level agent docs exist in capabilities.json or source', () => {
   const manifest = JSON.parse(
     readFileSync(path.join(root, 'docs/agents/capabilities.json'), 'utf8'),
-  ) as { envVars: string[] };
-  const known = new Set<string>(manifest.envVars);
+  ) as { catalog: { env: Array<{ key: string }> } };
+  const known = new Set<string>(manifest.catalog.env.map((item) => item.key));
 
   function collectSourceText(dir: string): string {
     let acc = '';
@@ -237,14 +237,14 @@ test('env vars mentioned in top-level agent docs exist in capabilities.json or s
     path.join(root, 'llms-full.txt'),
     ...walkMarkdown(path.join(root, 'skills/filevora')),
   ];
-  const envRe = /\b((?:FILEVORA|FILES)_[A-Z0-9_]+|REDIS_URL)\b/g;
+  const envRe = /\b(FILEVORA_[A-Z0-9_]+|REDIS_URL)\b/g;
   const unknown: string[] = [];
 
   for (const file of docFiles) {
     const content = readFileSync(file, 'utf8');
     for (const match of content.matchAll(envRe)) {
       const name = match[1] ?? '';
-      if (!name || name.endsWith('_') || name === 'FILES_S3_') continue;
+      if (!name || name.endsWith('_') || name === 'FILEVORA_S3_') continue;
       if (!known.has(name) && !srcText.includes(name)) {
         unknown.push(`${path.relative(root, file)}: ${name}`);
       }
@@ -262,7 +262,7 @@ test('ADR file numbers are unique and contiguous from 0000', () => {
   const numbers = readdirSync(path.join(root, 'adr'))
     .filter((file) => file.endsWith('.md'))
     .map((file) => {
-      const match = /^(\d{4})-[a-z0-9-]+\.md$/.exec(file);
+      const match = /^(\d{4})-[a-z0-9.-]+\.md$/.exec(file);
       assert.ok(match, `ADR file name must be NNNN-slug.md: ${file}`);
       return Number(match[1]);
     })

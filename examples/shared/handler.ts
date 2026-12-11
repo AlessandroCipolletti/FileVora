@@ -2,7 +2,7 @@ import type { FilesHandlerOptions } from 'filevora/http';
 import type { Files } from 'filevora/server';
 
 /** Path the example mounts Filevora under. */
-export const FILES_BASE_PATH = '/api/files';
+export const FILEVORA_BASE_PATH = '/api/files';
 
 /**
  * Host wiring shared by the HTTP examples. The host decides who the caller is,
@@ -16,7 +16,7 @@ export const FILES_BASE_PATH = '/api/files';
 export function exampleHandlerOptions(files: Files): FilesHandlerOptions {
   return {
     files,
-    basePath: FILES_BASE_PATH,
+    basePath: FILEVORA_BASE_PATH,
     async authenticate(request) {
       const id = request.headers.get('x-user');
       const tenantId = request.headers.get('x-tenant');

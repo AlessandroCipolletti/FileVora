@@ -106,7 +106,6 @@ test('describeRecipeFailure flags exit 0 without a matching success line', () =>
 test('pnpm run recipes exits before the first recipe when REDIS_URL is unset', () => {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.REDIS_URL;
-  delete env.FILES_REDIS_URL;
   const run = spawnSync(
     process.execPath,
     [

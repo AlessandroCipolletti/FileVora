@@ -19,16 +19,15 @@ export type Files = FileService;
  * import { createFiles } from 'filevora/server';
  *
  * const files = createFiles({
- *   metadata: { url: process.env.FILEVORA_DATABASE_URL },
+ *   database: { url: process.env.FILEVORA_DATABASE_URL },
  *   queue: { redisUrl: process.env.REDIS_URL },
  *   storage: {
- *     driver: 's3',
  *     s3: {
- *       endpoint: process.env.FILES_S3_ENDPOINT,
- *       region: process.env.FILES_S3_REGION,
- *       bucket: process.env.FILES_S3_BUCKET,
- *       accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID,
- *       secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY,
+ *       endpoint: process.env.FILEVORA_S3_ENDPOINT,
+ *       region: process.env.FILEVORA_S3_REGION,
+ *       bucket: process.env.FILEVORA_S3_BUCKET,
+ *       accessKeyId: process.env.FILEVORA_S3_ACCESS_KEY_ID,
+ *       secretAccessKey: process.env.FILEVORA_S3_SECRET_ACCESS_KEY,
  *       forcePathStyle: true,
  *     },
  *   },

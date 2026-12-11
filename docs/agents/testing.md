@@ -42,7 +42,7 @@ try {
 
 `uploadBytes` performs one chunked upload as `harness.principal` (`user-test` / `tenant-test`).
 
-Pass `createTestFiles({ metadata: { filename: './local.sqlite' } })` to keep the SQLite file after `close()`. Otherwise the helper deletes the temporary directory it created.
+Pass `createTestFiles({ database: { url: 'sqlite://./local.sqlite' } })` to keep the SQLite file after `close()`. Otherwise the helper deletes the temporary directory it created.
 
 For a copy-pasteable 60-second evaluation snippet, see [Quickstart](../quickstart.md#try-it-in-60-seconds-no-docker).
 

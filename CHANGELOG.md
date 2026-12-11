@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Breaking
+
+- **Unified environment variables to `FILEVORA_*` (with `REDIS_URL` as the sole exception).** All legacy `FILES_*` environment variables have been renamed to `FILEVORA_*` (`FILES_POSTGRES_SCHEMA` is now `FILEVORA_DATABASE_SCHEMA`, `FILES_S3_*` is now `FILEVORA_S3_*`, etc.). Duplicate env vars (`FILES_SIGNING_SECRET`, `FILES_DEFAULT_VISIBILITY`, `FILES_REDIS_URL`, `FILES_POSTGRES_URL`, `FILES_SQLITE_PATH`) have been removed.
+- **Removed dead configuration options and `FEATURE_NOT_AVAILABLE`.** Removed `provider` / `FILES_PROVIDER`, `cloud` / `FILES_CLOUD_*`, `ManagedProvider`, `storage.driver` / `FILES_STORAGE_DRIVER`, `storage.root` / `FILES_STORAGE_ROOT`, `metadata.driver` / `FILES_METADATA_DRIVER`, `metadata.mode`, `metadata.filename`, `queue.driver` / `FILES_QUEUE_DRIVER`, `queue.pollIntervalMs` / `FILES_QUEUE_POLL_INTERVAL_MS`, `processing.mode: 'inline' | 'cloud'`, `FEATURE_NOT_AVAILABLE`, and `modes: ['stored']` from the HTTP route table. Worker supervisor state now lives under `processing.tempDir` (`FILEVORA_WORKER_TEMP_DIR`).
+- **Coherent `.strict()` `FilesOptions` groups.** Renamed `metadata` to `database` (`{ url, schema, autoMigrate }`), split `gemini` into `descriptions` (`{ enabled, apiKey, model, videoHeight, retryDelayMs, fetchImpl }`) and `search` (`{ embeddingModel, embeddingDimensions, minScore, maxResults }`), added `delivery.cacheEnabled` / `delivery.cacheTtlSeconds` (`FILEVORA_DELIVERY_URL_CACHE_ENABLED`, `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS`) and `safety.malwareScan` / `safety.clamavHost` / `safety.clamavPort`, and enabled `.strict()` Zod validation on all option objects so unknown keys throw `INVALID_CONFIG`.
+- **`filevora doctor` warns on unknown `FILEVORA_*` and legacy `FILES_*` env vars** (`DOCTOR_UNKNOWN_ENV`) with the closest valid variable name. See [ADR 0027](adr/0027-configuration-surface-1.0.md).
+
 ## 0.5.5 - 2026-12-11
 
 ### Added

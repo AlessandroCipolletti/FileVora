@@ -10,7 +10,7 @@ No zero-infrastructure path: Postgres has to be running. The recipe needs:
 
 - `FILEVORA_DATABASE_URL` as a `postgres://` or `postgresql://` URL
 - `REDIS_URL`
-- `FILES_S3_ENDPOINT`, `FILES_S3_BUCKET` (must exist), `FILES_S3_ACCESS_KEY_ID`, `FILES_S3_SECRET_ACCESS_KEY`
+- `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_BUCKET` (must exist), `FILEVORA_S3_ACCESS_KEY_ID`, `FILEVORA_S3_SECRET_ACCESS_KEY`
 
 `pnpm run recipes` skips this recipe when those are missing and prints the reason. Set `RECIPES_REQUIRE_SERVICES=1` to fail instead. CI does that.
 
@@ -20,12 +20,12 @@ No zero-infrastructure path: Postgres has to be running. The recipe needs:
 pnpm services:up
 FILEVORA_DATABASE_URL=postgres://filevora:filevora@127.0.0.1:15432/filevora \
 REDIS_URL=redis://127.0.0.1:16379 \
-FILES_S3_ENDPOINT=http://127.0.0.1:19000 \
-FILES_S3_BUCKET=filevora-recipes \
-FILES_S3_ACCESS_KEY_ID=local \
-FILES_S3_SECRET_ACCESS_KEY=localpassword \
-FILES_S3_REGION=us-east-1 \
-FILES_S3_FORCE_PATH_STYLE=true \
+FILEVORA_S3_ENDPOINT=http://127.0.0.1:19000 \
+FILEVORA_S3_BUCKET=filevora-recipes \
+FILEVORA_S3_ACCESS_KEY_ID=local \
+FILEVORA_S3_SECRET_ACCESS_KEY=localpassword \
+FILEVORA_S3_REGION=us-east-1 \
+FILEVORA_S3_FORCE_PATH_STYLE=true \
 node --experimental-strip-types examples/distributed-postgres/run.ts
 ```
 

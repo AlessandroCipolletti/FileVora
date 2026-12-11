@@ -24,7 +24,7 @@ const DAY_MS = 86_400_000;
  */
 export async function runCleanup(input: {
   sql: Sql;
-  root: string;
+  root?: string;
   retention: RetentionInput & { cleanupIntervalMinutes: number };
   sessionTtlSeconds: number;
   tenantId?: string;
@@ -128,7 +128,7 @@ export async function runCleanup(input: {
           body: Buffer.from(previous + line),
           contentType: 'text/plain',
         });
-      } else {
+      } else if (input.root) {
         const logDir = path.join(input.root, '.filevora');
         await mkdir(logDir, { recursive: true });
         await appendFile(path.join(logDir, 'cleanup.log'), line);
@@ -151,7 +151,7 @@ export async function runCleanup(input: {
 
 async function removeKey(
   input: {
-    root: string;
+    root?: string;
     storage?: StorageDriver;
     remove?: (key: string) => Promise<void>;
   },
@@ -165,12 +165,16 @@ async function removeKey(
     await input.storage.deleteObject(key).catch(() => undefined);
     return;
   }
-  await rm(path.join(input.root, key), { force: true }).catch(() => undefined);
+  if (input.root) {
+    await rm(path.join(input.root, key), { force: true }).catch(
+      () => undefined,
+    );
+  }
 }
 
 async function orphanFiles(
   input: {
-    root: string;
+    root?: string;
     retention: { cleanupIntervalMinutes: number };
     sessionTtlSeconds: number;
     sql: Sql;
@@ -207,7 +211,7 @@ async function orphanFiles(
         });
       }
     }
-  } else {
+  } else if (input.root) {
     const folders = await readdir(input.root, { withFileTypes: true }).catch(
       () => [],
     );

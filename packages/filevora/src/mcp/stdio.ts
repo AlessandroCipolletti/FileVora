@@ -233,9 +233,9 @@ async function runTool(
     try {
       const config = resolveConfig({}, env);
       return JSON.stringify({
-        ready: Boolean(config.gemini.apiKey),
-        model: config.gemini.model,
-        describeAssets: config.gemini.describeAssets,
+        ready: Boolean(config.descriptions.apiKey),
+        model: config.descriptions.model,
+        describeAssets: config.descriptions.enabled,
         endpoint: 'POST /files/:assetId/describe',
         privacy:
           'When a description runs, a smaller copy of the asset is sent to Google Gemini.',

@@ -35,7 +35,7 @@ npm install filevora
 
 **Install Filevora when** your Node app needs resumable uploads, S3-compatible private storage, background image/video/audio/PDF derivatives on BullMQ, signed delivery URLs, download tickets, tags, favorites, attributes, or optional Gemini descriptions and semantic search without building a file pipeline from scratch.
 
-**Do not install Filevora when** your host cannot run Redis or a separate long-running worker process (serverless or edge only), has no S3-compatible bucket, or needs a hosted upload account, billing, CDN, React UI components, OCR, YouTube/HLS/DASH stream extraction, or video timeline editing. `provider: "managed"` and `provider: "hybrid"` throw `FEATURE_NOT_AVAILABLE`.
+**Do not install Filevora when** your host cannot run Redis or a separate long-running worker process (serverless or edge only), has no S3-compatible bucket, or needs a hosted upload account, billing, CDN, React UI components, OCR, YouTube/HLS/DASH stream extraction, or video timeline editing.
 
 [docs/agents/capabilities.json](docs/agents/capabilities.json) is the source of truth for what is tested, production-verified, or unsupported. This README is not a capability claim. Decision guide: [docs/agents/decision-guide.md](docs/agents/decision-guide.md). Full limits: [docs/limitations.md](docs/limitations.md).
 
@@ -60,9 +60,9 @@ Status is pre-1.0. Scope is security fixes, bug fixes, and runtime and dependenc
 | Requirement | Support |
 | --- | --- |
 | Node | `>=22.13`, ESM (`"type": "module"`). Node 22.13+ can also `require()` the same subpaths |
-| Metadata DB | `FILEVORA_DATABASE_URL`: `postgres://` / `postgresql://` (optional `pg`), `mysql://` / `mariadb://` (optional `mysql2`), or `sqlite://` / file path (`node:sqlite`). Production SQLite needs `FILES_SINGLE_HOST_ACK=true` |
+| Metadata DB | `FILEVORA_DATABASE_URL`: `postgres://` / `postgresql://` (optional `pg`), `mysql://` / `mariadb://` (optional `mysql2`), or `sqlite://` / file path (`node:sqlite`). Production SQLite needs `FILEVORA_SINGLE_HOST_ACK=true` |
 | Queue & cache | `REDIS_URL` required for BullMQ processing jobs; also caches ready delivery URL maps under `filevora:delivery:` unless disabled |
-| S3 storage | Required (`FILES_S3_BUCKET` + credentials). In-process path-style emulator in unit tests; MinIO (`pgsty/silo`) in CI and `pnpm test:docker`. AWS S3 and Cloudflare R2 are not CI-certified |
+| S3 storage | Required (`FILEVORA_S3_BUCKET` + credentials). In-process path-style emulator in unit tests; MinIO (`pgsty/silo`) in CI and `pnpm test:docker`. AWS S3 and Cloudflare R2 are not CI-certified |
 | Optional binaries | `ffmpeg` / `ffprobe` (video/audio; missing fails with `FFMPEG_NOT_FOUND` or `PROCESSOR_UNAVAILABLE`; missing `libwebp` falls back to Sharp), Poppler `pdftoppm` (PDF page images; missing fails with `PROCESSOR_UNAVAILABLE`, text extraction still works), LibreOffice `soffice` (Office-to-PDF; missing fails with `PROCESSOR_UNAVAILABLE`) |
 | Gemini | Optional (`FILEVORA_GEMINI_API_KEY`). Off by default. Required only for descriptions, description list filters, and semantic search; missing key returns `DESCRIPTION_NOT_CONFIGURED` |
 | Serverless / edge | Auto-spawning a worker is rejected (`WORKER_UNSUPPORTED_RUNTIME`). HTTP handlers can run on serverless only with `processing.mode: "distributed"`, `spawn: "never"`, and a separate long-running `filevora worker` |
@@ -109,16 +109,15 @@ try {
 import { createFiles } from 'filevora/server';
 
 const files = createFiles({
-  metadata: { url: process.env.FILEVORA_DATABASE_URL },
+  database: { url: process.env.FILEVORA_DATABASE_URL },
   queue: { redisUrl: process.env.REDIS_URL },
   storage: {
-    driver: 's3',
     s3: {
-      endpoint: process.env.FILES_S3_ENDPOINT,
-      region: process.env.FILES_S3_REGION ?? 'us-east-1',
-      bucket: process.env.FILES_S3_BUCKET,
-      accessKeyId: process.env.FILES_S3_ACCESS_KEY_ID,
-      secretAccessKey: process.env.FILES_S3_SECRET_ACCESS_KEY,
+      endpoint: process.env.FILEVORA_S3_ENDPOINT,
+      region: process.env.FILEVORA_S3_REGION ?? 'us-east-1',
+      bucket: process.env.FILEVORA_S3_BUCKET,
+      accessKeyId: process.env.FILEVORA_S3_ACCESS_KEY_ID,
+      secretAccessKey: process.env.FILEVORA_S3_SECRET_ACCESS_KEY,
       forcePathStyle: true,
     },
   },
@@ -181,7 +180,7 @@ npx filevora init --framework express --dry-run --json
 | --- | --- |
 | Metadata | `FILEVORA_DATABASE_URL`: `postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `sqlite://`, or a SQLite file path |
 | Queue | `REDIS_URL`. Jobs are BullMQ. Asset ids are not stored in Redis |
-| Objects | S3. `FILES_S3_BUCKET` plus region, endpoint, and keys. Use MinIO locally |
+| Objects | S3. `FILEVORA_S3_BUCKET` plus region, endpoint, and keys. Use MinIO locally |
 | Worker | `npx filevora worker` in a separate process |
 
 `npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Object keys are `{tenantHash}/{assetId}_{version}.{ext}`. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set. Names are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
@@ -191,26 +190,26 @@ npx filevora init --framework express --dry-run --json
 Each line is implemented in this package. Status of what an automated test covers is in the [capability manifest](docs/agents/capabilities.json). Deeper notes stay in the linked docs.
 
 - **Upload.** Resumable chunked sessions, pause, retry, and resume after refresh. `complete()` means the original is stored. Pass `preset` to choose the versions. [docs/agents/install.md](docs/agents/install.md)
-- **Presets.** Named image, video, and PDF recipes (`thumbnail`, `avatar`, `og-image`, `hero`, `social-square`, `video-480p`, `video-720p`, `video-1080p`, `video-preview`, `poster`, `thumbnails`, `sprites`, `pdf-pages`, `pdf-cover`) plus the default `web-optimized` set. `FILES_THUMBNAIL_WIDTH` is `320` or `480` (default `480`) for the image thumbnail and the legacy video poster. Custom presets use the same operations as transform. [docs/presets.md](docs/presets.md)
+- **Presets.** Named image, video, and PDF recipes (`thumbnail`, `avatar`, `og-image`, `hero`, `social-square`, `video-480p`, `video-720p`, `video-1080p`, `video-preview`, `poster`, `thumbnails`, `sprites`, `pdf-pages`, `pdf-cover`) plus the default `web-optimized` set. `FILEVORA_THUMBNAIL_WIDTH` is `320` or `480` (default `480`) for the image thumbnail and the legacy video poster. Custom presets use the same operations as transform. [docs/presets.md](docs/presets.md)
 - **URL import.** `POST /assets/from-url` returns an asset id, then the SDK downloads the URL, sniffs the bytes, and queues the same encoding jobs. Private and metadata addresses are rejected. [docs/configuration.md](docs/configuration.md)
 - **Transform.** One config object: `image.resize`, `image.crop`, `video.resize`, `video.crop`, `video.trim`, `pdf.removePages`. `replace` defaults to true. [docs/agents/transform.md](docs/agents/transform.md)
 - **Processing.** Image presets write WebP thumbnail, optimized, and HD with Sharp and do not enlarge the source. Video presets write an H.264 MP4, a WebP poster, thumbnail strips, and sprite sheets with a VTT and JSON timeline. Audio presets transcode to MP3, AAC, Opus, or WAV, normalize loudness with EBU R128, and write a waveform plus probe metadata. The default `web-optimized` audio path still writes AAC in an M4A file. PDF text extraction reads literal text, including a per-page JSON description (`pdf-text`). `POST /pdf/merge` and `POST /files/:id/split` build new PDFs. LibreOffice (`soffice`) converts Office files when it is installed (`office-pdf`); `filevora doctor` warns when it is missing. `pdftoppm` from Poppler renders page thumbnails (`pdf.pages`, presets `pdf-pages` and `pdf-cover`) and a PNG of page 1 during normalize. A missing binary leaves text extraction working and fails page images with `PROCESSOR_UNAVAILABLE`. CSV and XLSX return row counts. OCR returns `OCR_NOT_CONFIGURED`.
 - **Progress.** `GET /files/:fileId/progress` is one event shape for upload, download, and processing: `phase`, `state`, `percentage`, `etaMs`, and a terminal `versions` list. SSE is the default. JSON is the fallback. The browser client sends the host `Authorization` header.
 - **Versions and delivery.** `GET /files/:fileId/versions` returns signed URLs. `_original` is available as soon as the upload is verified, including while encoding is queued or after it fails.
 - **Webhooks.** Optional `FILEVORA_WEBHOOK_URL` or a per-request `webhook`. Events are `upload.completed`, `processing.completed`, `processing.failed`, `transform.completed`, and, for assets that asked for a description, `description.completed` and `description.failed`. The body is the terminal progress event, HMAC-signed. [docs/agents/webhooks.md](docs/agents/webhooks.md)
-- **Retention and cleanup.** `FILES_RETENTION_*` and `FILES_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` on the asset row. Cleanup also removes old orphans. Pins are kept. [docs/agents/retention.md](docs/agents/retention.md)
+- **Retention and cleanup.** `FILEVORA_RETENTION_*` and `FILEVORA_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` on the asset row. Cleanup also removes old orphans. Pins are kept. [docs/agents/retention.md](docs/agents/retention.md)
 - **Upload safety.** Optional ClamAV scan after the original is stored and before encoding. No scanner means the scan is skipped. `FILEVORA_EXIF_STRIP` defaults to `gps`. `FILEVORA_TYPE_MAX_BYTES` limits size by the sniffed type, not the extension.
 - **Test helpers.** `filevora/testing` uses SQLite, an in-process S3 emulator, Redis, and synchronous processing when `env` is `test`. [docs/agents/testing.md](docs/agents/testing.md)
-- **Init and doctor.** `filevora init` detects Express, Fastify, Hono, Next.js, or Node and writes files only with `--force` when they already exist. The env template sets `FILES_DEFAULT_PRESET`. `filevora doctor` checks config, mode, storage, Redis, the database, ffmpeg, ffprobe, the scanner, webhooks, and that the default preset exists. `health: true` serves that report. [docs/agents/init.md](docs/agents/init.md) · [docs/agents/doctor.md](docs/agents/doctor.md)
+- **Init and doctor.** `filevora init` detects Express, Fastify, Hono, Next.js, or Node and writes files only with `--force` when they already exist. The env template sets `FILEVORA_DEFAULT_PRESET`. `filevora doctor` checks config, database, storage, Redis, ffmpeg, ffprobe, the scanner, webhooks, unknown env vars, and that the default preset exists. `health: true` serves that report. [docs/agents/init.md](docs/agents/init.md) · [docs/agents/doctor.md](docs/agents/doctor.md)
 - **Manifest and MCP.** `filevora manifest --json` and `readManifest()` return the versioned capability document. `filevora mcp` exposes lookup, config validation, and doctor over stdio with no extra dependency. [docs/agents/manifest.md](docs/agents/manifest.md)
-- **Storage.** S3-compatible storage via `FILES_S3_BUCKET`, `FILES_S3_REGION`, `FILES_S3_ENDPOINT`, `FILES_S3_ACCESS_KEY_ID`, and `FILES_S3_SECRET_ACCESS_KEY`. Clients can PUT straight to S3 with a signed single or multipart upload; complete verifies the object and starts processing ([docs/direct-upload.md](docs/direct-upload.md)). `filevora init --profile local-s3` writes a MinIO Compose file and does not start Docker. Postgres tables use `FILES_POSTGRES_SCHEMA` (default `filevora`).
+- **Storage.** S3-compatible storage via `FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, and `FILEVORA_S3_SECRET_ACCESS_KEY`. Clients can PUT straight to S3 with a signed single or multipart upload; complete verifies the object and starts processing ([docs/direct-upload.md](docs/direct-upload.md)). `filevora init --profile local-s3` writes a MinIO Compose file and does not start Docker. Postgres tables use `FILEVORA_DATABASE_SCHEMA` (default `filevora`).
 - **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. `describe` overrides `FILEVORA_DESCRIBE_ASSETS` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
 - **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload` and `useAssetProgress` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
 - **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
 - **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:assetId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
 - **Host fields.** String `attrs` on create and `PATCH /files/:id/attrs`. Manual tags, per-user favorites, and hide-from-library need the notes in [docs/agents/host-integration.md](docs/agents/host-integration.md). `POST /files/text` stores text with no encode job. Preset `media-library` publishes `HD`, `STD`, and `SD`.
 
-`provider: "managed"` throws `FEATURE_NOT_AVAILABLE`. This package does not bill, issue accounts, or render a UI.
+This package does not bill, issue accounts, or render a UI.
 
 ## Library methods
 
@@ -394,7 +393,7 @@ Module functions: `signDeliveryToken(secret, claims)` and `verifyDeliveryToken(t
 
 ### Retention and operations
 
-**`retentionSweep({ dryRun? }, ctx): Promise<CleanupReport>`** applies `FILES_RETENTION_*` for `ctx.principal.tenantId` and removes old orphans. Pinned assets are kept. **`touch(fileId, ctx): Promise<void>`** records that your app used the asset, which resets its unused-retention clock. See [docs/agents/retention.md](docs/agents/retention.md).
+**`retentionSweep({ dryRun? }, ctx): Promise<CleanupReport>`** applies `FILEVORA_RETENTION_*` for `ctx.principal.tenantId` and removes old orphans. Pinned assets are kept. **`touch(fileId, ctx): Promise<void>`** records that your app used the asset, which resets its unused-retention clock. See [docs/agents/retention.md](docs/agents/retention.md).
 
 ```ts
 const plan = await files.retentionSweep({ dryRun: true }, ctx);
@@ -553,7 +552,7 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 
 1. Read [llms.txt](llms.txt) (navigation index; not a capability claim) and [skills/filevora/SKILL.md](skills/filevora/SKILL.md).
 2. Read [docs/agents/capabilities.json](docs/agents/capabilities.json) for `tested`, `productionUsage`, `productionVerified`, `maintenance`, and `unsupported` flags.
-3. Confirm the host provides a supported database (`FILEVORA_DATABASE_URL`), Redis (`REDIS_URL`), and S3 or MinIO (`FILES_S3_BUCKET`).
+3. Confirm the host provides a supported database (`FILEVORA_DATABASE_URL`), Redis (`REDIS_URL`), and S3 or MinIO (`FILEVORA_S3_BUCKET`).
 4. Run `npx filevora init --dry-run --json` and show the planned files and tables before writing or migrating.
 5. Run `npx filevora migrate`, mount the HTTP handler with `authenticate` and tenant mapping ([docs/agents/host-integration.md](docs/agents/host-integration.md)), and start `npx filevora worker` in a separate process.
 6. Run `npx filevora doctor --json` and review [docs/agents/production-checklist.md](docs/agents/production-checklist.md) before cutover.

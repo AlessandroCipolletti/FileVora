@@ -214,34 +214,36 @@ export function createMockGemini(): MockGemini {
   return state;
 }
 
+export type SearchFilesOverrides = {
+  descriptions?: Partial<NonNullable<FilesOptions['descriptions']>>;
+  search?: Partial<NonNullable<FilesOptions['search']>>;
+};
+
 export type SearchFilesHandle = {
   files: Files;
   closeFiles: () => Promise<void>;
-  reopen: (
-    overrides?: Partial<NonNullable<FilesOptions['gemini']>>,
-  ) => Promise<Files>;
+  reopen: (overrides?: SearchFilesOverrides) => Promise<Files>;
   close: () => Promise<void>;
 };
 
 export async function openSearchFiles(
   dir: string,
   gemini: MockGemini,
-  overrides: Partial<NonNullable<FilesOptions['gemini']>> = {},
+  overrides: SearchFilesOverrides = {},
 ): Promise<SearchFilesHandle> {
-  const geminiOptions = (
-    extra: Partial<NonNullable<FilesOptions['gemini']>> = {},
-  ): FilesOptions => ({
+  const options = (extra: SearchFilesOverrides = {}): FilesOptions => ({
     processing: { mode: 'sync', spawn: 'never' },
     upload: { chunkBytes: 64 * 1024 },
-    gemini: {
+    descriptions: {
       apiKey: 'test-key',
       fetchImpl: gemini.fetchImpl,
       retryDelayMs: 0,
-      describeAssets: true,
-      ...extra,
+      enabled: true,
+      ...extra.descriptions,
     },
+    ...(extra.search ? { search: extra.search } : {}),
   });
-  const stack = await startLocalStack(dir, geminiOptions(overrides));
+  const stack = await startLocalStack(dir, options(overrides));
   let current = stack.files;
   return {
     get files() {
@@ -251,7 +253,7 @@ export async function openSearchFiles(
       await current.close();
     },
     async reopen(extra = {}) {
-      current = reopenLocalFiles(dir, stack.emulatorUrl, geminiOptions(extra));
+      current = reopenLocalFiles(dir, stack.emulatorUrl, options(extra));
       return current;
     },
     async close() {

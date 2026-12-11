@@ -23,10 +23,7 @@ export const TEST_ENV: Readonly<Record<string, string>> = {
 };
 
 /** Variables removed so a stray value cannot override the Docker services. */
-export const SCRUBBED_ENV_KEYS: readonly string[] = [
-  'FILES_REDIS_URL',
-  'FILEVORA_DATABASE_URL',
-];
+export const SCRUBBED_ENV_KEYS: readonly string[] = ['FILEVORA_DATABASE_URL'];
 
 export const COMPOSE_FILE = 'docker-compose.test.yml';
 export const COMPOSE_PROJECT = 'filevora-test';
