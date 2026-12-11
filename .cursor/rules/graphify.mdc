@@ -1,0 +1,16 @@
+---
+description: graphify knowledge graph context
+alwaysApply: true
+---
+
+This project has a graphify knowledge graph at `graphify-out/` (repo root).
+
+When exploring the codebase or planning changes across files, query graphify from the Filevora repo root first:
+- `graphify query "<question>"` — scoped subgraph for codebase or architecture questions
+- `graphify path "<A>" "<B>"` — dependency path between two symbols
+- `graphify explain "<concept>"` — all nodes related to a concept
+
+Use Read/Grep/Glob directly once graphify has oriented you (or when editing specific known lines, or if `graphify-out/graph.json` does not exist).
+
+- Read `graphify-out/GRAPH_REPORT.md` only for broad architecture review when `query`/`path`/`explain` do not surface enough context.
+- Do **not** rebuild or update `graphify-out/` after code edits unless the user explicitly asks to update graphify.
