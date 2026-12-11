@@ -163,6 +163,19 @@ export function setFilevoraVersionSource(
   return versionTsText.replace(pattern, `$1${version}$2`);
 }
 
+export function setIntegrationManifestVersion(
+  manifestText: string,
+  version: string,
+): string {
+  const pattern = /^(\s*"package_version":\s*")[^"]*(")/m;
+  if (!pattern.test(manifestText)) {
+    throw new ReleaseError(
+      'filevora.integration.json has no "package_version" field to update.',
+    );
+  }
+  return manifestText.replace(pattern, `$1${version}$2`);
+}
+
 export function readPackageVersion(packageJsonText: string): string {
   const parsed = JSON.parse(packageJsonText) as { version?: unknown };
   if (typeof parsed.version !== 'string') {

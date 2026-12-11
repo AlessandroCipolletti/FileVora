@@ -15,6 +15,7 @@ import {
   rewriteChangelog,
   scrubSecrets,
   setFilevoraVersionSource,
+  setIntegrationManifestVersion,
   setPackageVersion,
   stripSecretEnv,
   verifyPackFiles,
@@ -31,6 +32,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkgDir = path.join(root, 'packages/filevora');
 const pkgJsonPath = path.join(pkgDir, 'package.json');
 const versionSourcePath = path.join(pkgDir, 'src/version.ts');
+const integrationManifestPath = path.join(root, 'filevora.integration.json');
 const changelogPath = path.join(root, 'CHANGELOG.md');
 const tokenFile = path.join(root, '.env.release.local');
 
@@ -262,7 +264,7 @@ function build(): void {
   run('pnpm', ['build']);
 }
 
-function verifyPack(): void {
+function verifyPack(expectedVersion: string): void {
   step('Verify the packed file list');
   const packed = npm(['pack', '--json', '--dry-run'], {
     cwd: pkgDir,
@@ -278,13 +280,29 @@ function verifyPack(): void {
     );
   }
   const problems = verifyPackFiles(files);
+  const packedIntegration = JSON.parse(
+    readFileSync(path.join(pkgDir, 'filevora.integration.json'), 'utf8'),
+  ) as { package_version?: unknown };
+  if (packedIntegration.package_version !== expectedVersion) {
+    problems.push(
+      `packages/filevora/filevora.integration.json package_version is "${String(packedIntegration.package_version)}", expected "${expectedVersion}".`,
+    );
+  }
+  const packedOpenApi = JSON.parse(
+    readFileSync(path.join(pkgDir, 'schemas/openapi.json'), 'utf8'),
+  ) as { info?: { version?: unknown } };
+  if (packedOpenApi.info?.version !== expectedVersion) {
+    problems.push(
+      `packages/filevora/schemas/openapi.json info.version is "${String(packedOpenApi.info?.version)}", expected "${expectedVersion}".`,
+    );
+  }
   if (problems.length > 0) {
     throw new ReleaseError(
       `The npm tarball is wrong:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
     );
   }
   log(
-    `Tarball has ${files.length} files. LICENSE, README, bin, dist, schemas, and integration manifest present; no tests or sources.`,
+    `Tarball has ${files.length} files. LICENSE, README, bin, dist, schemas, and integration manifest present and synced to ${expectedVersion}; no tests or sources.`,
   );
 }
 
@@ -360,7 +378,7 @@ async function main(): Promise<void> {
 
   if (dry) {
     build();
-    verifyPack();
+    verifyPack(current);
     publish(next, tag);
     log(
       `\nDry run finished. Skipped: version bump, CHANGELOG edit, commit, tag, push, publish. Next: pnpm release ${target}.`,
@@ -377,6 +395,13 @@ async function main(): Promise<void> {
         versionSourcePath,
         setFilevoraVersionSource(readFileSync(versionSourcePath, 'utf8'), next),
       );
+      writeFileSync(
+        integrationManifestPath,
+        setIntegrationManifestVersion(
+          readFileSync(integrationManifestPath, 'utf8'),
+          next,
+        ),
+      );
     }
     if (changelog.changed) writeFileSync(changelogPath, changelog.text);
     // The CLI, doctor, and capability manifest read FILEVORA_VERSION from dist.
@@ -384,7 +409,7 @@ async function main(): Promise<void> {
     build();
     step('Refresh capability manifest');
     run('pnpm', ['manifest']);
-    verifyPack();
+    verifyPack(next);
     git([
       'add',
       'packages/filevora/package.json',
@@ -393,6 +418,7 @@ async function main(): Promise<void> {
       'docs/agents/capabilities.json',
       'schemas/openapi.json',
       'packages/filevora/schemas/openapi.json',
+      'filevora.integration.json',
       'CHANGELOG.md',
     ]);
     git(['commit', '--no-verify', '--allow-empty', '-m', `release: ${gitTag}`]);
