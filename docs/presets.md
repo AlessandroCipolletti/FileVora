@@ -58,7 +58,7 @@ The preset is stored on the asset and expanded when the original is verified. An
 { "preset": "thumbnail" }
 ```
 
-A single-output preset becomes its operations and follows `replace` (default true). Extra operations run after the preset:
+A single-output preset becomes its operations and follows `replace` (default `false`; pass `replace: true` to overwrite in place). Extra operations run after the preset:
 
 ```json
 {

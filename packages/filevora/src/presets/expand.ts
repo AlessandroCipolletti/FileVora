@@ -131,7 +131,7 @@ export function expandTransform(
     return {
       mode: 'operations',
       operations: parsed.operations,
-      replace: parsed.replace !== false,
+      replace: parsed.replace === true,
     };
   }
   const parsed = requestSchema.safeParse(input);
@@ -189,7 +189,7 @@ export function expandTransform(
   return {
     mode: 'operations',
     operations: [...base, ...extra],
-    replace: parsed.data.replace !== false,
+    replace: parsed.data.replace === true,
   };
 }
 

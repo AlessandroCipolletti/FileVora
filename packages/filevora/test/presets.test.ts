@@ -118,8 +118,15 @@ test('avatar and a custom preset publish versions in stored mode', async () => {
     { preset: 'og-image' },
     { principal: files.principal },
   );
-  assert.equal(transformed.replace, true);
-  assert.equal(transformed.fileId, badge.id);
+  assert.equal(transformed.replace, false);
+  assert.notEqual(transformed.fileId, badge.id);
+  const replaced = await files.files.transform(
+    badge.id,
+    { preset: 'og-image', replace: true },
+    { principal: files.principal },
+  );
+  assert.equal(replaced.replace, true);
+  assert.equal(replaced.fileId, badge.id);
   await files.close();
 });
 

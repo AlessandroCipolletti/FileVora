@@ -38,6 +38,7 @@ Stop and ask the user before:
 - Enabling `FILEVORA_GEMINI_API_KEY` (external AI data egress)
 - Setting `FILEVORA_ALLOW_PUBLIC_FILES=true` (public unauthenticated reads)
 - Enabling `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (SSRF surface)
+- Destructive transforms (`POST /files/:fileId/transform` defaults `replace` to `false`; pass `replace: true` only when overwriting the original is intended)
 - Running `filevora migrate` on a production database with existing data
 - Using SQLite in production (`singleHostAcknowledged: true`)
 

@@ -183,7 +183,7 @@ export function isAudioToolOperation(op: string): boolean {
   );
 }
 
-/** One transform request. `replace` defaults to true. */
+/** One transform request. `replace` defaults to false. */
 export const assetTransformSchema = z
   .object({
     replace: z.boolean().optional(),
@@ -295,7 +295,7 @@ export function parseAssetTransform(input: unknown): AssetTransform {
     assertFrameOptions(operation, `operations[${index}]`),
   );
   return {
-    replace: parsed.data.replace !== false,
+    replace: parsed.data.replace === true,
     operations,
   };
 }

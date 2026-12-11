@@ -156,7 +156,22 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
       .png()
       .toBuffer();
     const image = await upload(files, 'wide.png', 'image/png', png);
+    const defaultCopy = await transformOf(files, image.id, {
+      operations: [{ op: 'image.resize', width: 8, height: 8 }],
+    });
+    assert.equal(defaultCopy.launched, true);
+    assert.equal(defaultCopy.replace, false);
+    assert.notEqual(defaultCopy.fileId, image.id);
+    assert.equal(defaultCopy.sourceFileId, image.id);
+    assert.equal(defaultCopy.jobId.startsWith('job_'), true);
+    await runWorker({ once: true, options: workerConfigOptions(files.config) });
+    const created = await files.get(defaultCopy.fileId, { principal });
+    assert.equal(created.processingState, 'ready');
+    const sourceAfterCopy = await files.get(image.id, { principal });
+    assert.equal(sourceAfterCopy.bytes, image.bytes);
+
     const launched = await transformOf(files, image.id, {
+      replace: true,
       operations: [
         { op: 'image.crop', x: 0, y: 0, width: 20, height: 20 },
         { op: 'image.resize', width: 10, height: 10 },
@@ -187,17 +202,6 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
       /\/content\/|X-Amz-Algorithm/,
     );
 
-    const copy = await transformOf(files, image.id, {
-      replace: false,
-      operations: [{ op: 'image.resize', width: 8, height: 8 }],
-    });
-    assert.notEqual(copy.fileId, image.id);
-    await runWorker({ once: true, options: workerConfigOptions(files.config) });
-    const created = await files.get(copy.fileId, { principal });
-    assert.equal(created.processingState, 'ready');
-    const source = await files.get(image.id, { principal });
-    assert.equal(source.bytes, replaced.bytes);
-
     const videoPath = path.join(dir, 'clip.mp4');
     const generated = spawnSync(
       'ffmpeg',
@@ -223,13 +227,15 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
       'video/mp4',
       readFileSync(videoPath),
     );
-    await transformOf(files, video.id, {
+    const videoJob = await transformOf(files, video.id, {
+      replace: true,
       operations: [
         { op: 'video.crop', x: 0, y: 0, width: 32, height: 32 },
         { op: 'video.trim', startMs: 0, endMs: 200 },
         { op: 'video.resize', width: 16, height: 16 },
       ],
     });
+    assert.equal(videoJob.fileId, video.id);
     await runWorker({ once: true, options: workerConfigOptions(files.config) });
     const videoReady = await files.get(video.id, { principal });
     assert.equal(videoReady.detectedMime, 'video/mp4');
@@ -246,6 +252,7 @@ test('image, video, and PDF transforms run on the queue in stored mode', async (
       pdfBytes,
     );
     const pdfJob = await transformOf(stored, document.id, {
+      replace: true,
       operations: [{ op: 'pdf.removePages', pages: [2] }],
     });
     assert.equal(pdfJob.fileId, document.id);

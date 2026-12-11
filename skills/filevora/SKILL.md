@@ -33,6 +33,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Completion webhooks | Signed webhooks (`processing.*`, `description.*`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true` |
 | Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
 | EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
+| Transforms | `POST /files/:fileId/transform` (`files.transform`) | `replace` defaults to `false` (creates a new asset and preserves the source); pass `replace: true` to overwrite in place |
 
 ## Stop conditions
 

@@ -8,17 +8,17 @@
   "jobId": "job_…",
   "fileId": "file_…",
   "sourceFileId": "file_…",
-  "replace": true
+  "replace": false
 }
 ```
 
-`replace` defaults to `true`: the same `fileId` is kept, the original file is replaced, and the database row is updated. `false` creates a new `fileId` and leaves the source asset in place.
+`replace` defaults to `false`: a new `fileId` is created and the source asset is left in place. Pass `"replace": true` to keep the same `fileId`, overwrite the original file, and update the database row in place.
 
 The config is one object. `operations` is a list of discriminated steps. Unknown keys are rejected.
 
 ```json
 {
-  "replace": true,
+  "replace": false,
   "operations": [
     { "op": "image.crop", "x": 0, "y": 0, "width": 200, "height": 200 },
     { "op": "image.resize", "width": 320, "height": 320, "fit": "cover" }

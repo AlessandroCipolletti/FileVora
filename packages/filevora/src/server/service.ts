@@ -939,8 +939,9 @@ export class FileService {
   }
 
   /**
-   * Queue a transform and return immediately. `replace` defaults to true and
-   * keeps the same asset id. `false` creates a new asset id.
+   * Queue a transform and return immediately. `replace` defaults to false and
+   * creates a new asset id. Pass `replace: true` to overwrite the existing
+   * asset id in place.
    */
   async transform(
     assetId: string,
@@ -1028,7 +1029,7 @@ export class FileService {
       this.config.processing.ffprobePath,
     );
     assertTransformFits(config.operations, detected, bounds);
-    const replace = config.replace !== false;
+    const replace = config.replace === true;
     const targetId = replace ? assetId : createId('file');
     const now = nowIso();
     const jobId =
