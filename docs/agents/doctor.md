@@ -15,6 +15,9 @@ Each check has `id`, `status` (`pass`, `fail`, or `warn`), `code`, `explanation`
 | `scanner` | When `FILEVORA_MALWARE_SCAN=clamav`, opens a TCP connection to clamd. |
 | `webhook` | Checks that a configured URL has a secret and passes the URL-import SSRF rules. |
 | `signing` | Warns `DOCTOR_SIGNING_SECRET` when visibility is private and `FILEVORA_SIGNING_SECRET` is unset. |
+| `trash` | Reports whether trash is enabled and the retention days. |
+| `trash-cleanup` | Warns `DOCTOR_TRASH_CLEANUP` when trash is enabled but this process will not auto-run the cleanup loop (distributed / no autosspawn). |
+| `trash-expired-backlog` | Counts expired trash waiting for purge; warns `DOCTOR_TRASH_EXPIRED_BACKLOG` when the backlog is large or stale. |
 
 `runDoctor` from `filevora/server` is not a public export. Import it from the package diagnostics through the CLI, or mount the health route:
 

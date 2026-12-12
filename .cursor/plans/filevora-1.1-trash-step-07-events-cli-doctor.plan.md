@@ -4,13 +4,13 @@ overview: "Add webhook events, audit rows, CLI trash commands, doctor checks; MC
 todos:
   - id: webhooks-audit
     content: "file.trashed/restored/purged events + schemas; audit for trash/restore/purge/empty"
-    status: pending
+    status: completed
   - id: cli-doctor
     content: "filevora trash purge-expired/stats; doctor trash status and backlog warnings"
-    status: pending
+    status: completed
   - id: mcp
     content: "MCP: trash_file/restore_file or trash list filter; never purge/empty tools"
-    status: pending
+    status: completed
 isProject: true
 ---
 

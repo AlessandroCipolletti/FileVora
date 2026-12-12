@@ -10,6 +10,11 @@ Events:
 - `processing.completed` or `processing.failed` when encoding finishes
 - `transform.completed` when a transform finishes
 - `description.completed` or `description.failed` when a requested description finishes. Only assets that asked for a description send them. They can arrive before `processing.completed`.
+- `file.trashed` when a file enters trash (user, DELETE with trash enabled, or retention grace). Body may include `trashReason` and `purgeAfter`.
+- `file.restored` when a file leaves trash.
+- `file.purged` when a trashed file is permanently deleted (purge, empty trash, or the automatic sweep). Body may include `trashReason` and `purgeAfter`.
+
+Ignore unknown event types. New event names are additive in minor releases.
 
 The JSON body (`WebhookBody`, validated by `schemas/webhook-body.schema.json`) extends the terminal `ProgressEvent` (`schemaVersion: 1`, `fileId`, `phase`, `state`, `percentage`, `terminal`, and `versions` with URLs) with:
 
@@ -17,6 +22,7 @@ The JSON body (`WebhookBody`, validated by `schemas/webhook-body.schema.json`) e
 - `eventId`: unique id (`evt_...`) generated once per event for idempotent consumers across retries
 - `event`: event type, matching the `X-Filevora-Event` header
 - `timestamp`: ISO-8601 UTC timestamp when the event was created
+- `trashReason` / `purgeAfter`: optional on trash lifecycle events
 
 An asset that asked for a description also has `description: { status, terminal, errorCode? }`. `errorCode` is the constant `DESCRIPTION_FAILED`, never the provider message.
 

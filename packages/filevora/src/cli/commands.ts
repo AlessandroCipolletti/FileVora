@@ -7,6 +7,8 @@ export const CLI_COMMANDS = [
   'mcp',
   'migrate',
   'cleanup [--dry-run] [--json]',
+  'trash purge-expired [--dry-run] [--json]',
+  'trash stats --json',
   'init [--framework express|fastify|hono|next|node] [--database-url url] [--dry-run] [--json]',
   'init --profile local-s3',
   'worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]',

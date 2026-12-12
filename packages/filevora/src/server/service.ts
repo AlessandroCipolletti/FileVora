@@ -86,7 +86,11 @@ import {
   enqueueWebhookJob,
   type WebhookEventName,
 } from '../webhooks/deliver.js';
-import { buildWebhookBody } from '../webhooks/payload.js';
+import {
+  buildWebhookBody,
+  webhookProgress,
+  type WebhookBodyExtras,
+} from '../webhooks/payload.js';
 import {
   assertWebhookUrl,
   webhookFields,
@@ -111,11 +115,13 @@ import type {
   GetFileOptions,
   Page,
   Principal,
+  PurgeExpiredTrashReport,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,
   ProcessingJob,
   StorageDriver,
   TrashReason,
+  TrashStatsReport,
   UploadPartRecord,
   UploadPolicy,
   Upload,
@@ -1147,7 +1153,7 @@ export class FileService {
 
   /**
    * Cross-tenant retention + expired-trash sweep for the worker scheduler.
-   * Uses purgeFile so audit rows exist; webhooks stay on step 07.
+   * Uses purgeFile so audit rows and file.trashed / file.purged webhooks fire.
    */
   async retentionCleanupAll(opts: { dryRun?: boolean } = {}) {
     return this.runRetentionCleanup({
@@ -1232,6 +1238,12 @@ export class FileService {
         await this.cancelJobsForTrashedFile(updated, {
           principal: { id: input.actorId, tenantId },
         });
+        await this.queueTrashWebhook(
+          row.id,
+          { principal: { id: input.actorId, tenantId } },
+          'file.trashed',
+          { trashReason: 'retention', purgeAfter: purgeAfterIso },
+        );
         return true;
       },
     });
@@ -2691,6 +2703,10 @@ export class FileService {
     const claimParams = opts.requireExpired
       ? [now, now, row.id, now]
       : [now, now, row.id];
+    const trashExtras: WebhookBodyExtras = {
+      trashReason: mapTrashReason(row.trash_reason),
+      purgeAfter: row.purge_after ?? null,
+    };
     let claimed = false;
     await sql.transaction(async () => {
       await sql.run(
@@ -2722,6 +2738,14 @@ export class FileService {
       row.original_object_key,
     );
     await invalidateDeliveryCache(row.tenant_id, row.id);
+    if (auditAction === 'file.purge') {
+      await this.queueTrashWebhook(
+        row.id,
+        { principal },
+        'file.purged',
+        trashExtras,
+      );
+    }
     return true;
   }
 
@@ -2802,7 +2826,13 @@ export class FileService {
     // S3 caveat: already-issued S3 presigned URLs cannot be revoked before their TTL;
     // hosts that need instant cut-off should use proxy delivery (signProxyUrl).
     await invalidateDeliveryCache(row.tenant_id, row.id);
-    if (applied) await this.cancelJobsForTrashedFile(row, ctx);
+    if (applied) {
+      await this.cancelJobsForTrashedFile(row, ctx);
+      await this.queueTrashWebhook(row.id, ctx, 'file.trashed', {
+        trashReason: 'user',
+        purgeAfter,
+      });
+    }
     return this.get(fileId, ctx, { includeTrashed: true });
   }
 
@@ -2849,10 +2879,17 @@ export class FileService {
       // Concurrent restore already cleared trash: live no-op, skip duplicate audit.
       if (updated.url_salt !== salt) return;
       applied = true;
-      await this.audit(sql, ctx.principal, row.id, 'file.restore', {});
+      await this.audit(sql, ctx.principal, row.id, 'file.restore', {
+        ...(row.trash_reason
+          ? { trashReason: mapTrashReason(row.trash_reason) }
+          : {}),
+      });
     });
     await invalidateDeliveryCache(row.tenant_id, row.id);
-    if (applied) await this.resumeProcessingAfterRestore(fileId, ctx);
+    if (applied) {
+      await this.resumeProcessingAfterRestore(fileId, ctx);
+      await this.queueTrashWebhook(fileId, ctx, 'file.restored');
+    }
     return this.get(fileId, ctx);
   }
 
@@ -2915,6 +2952,112 @@ export class FileService {
       filesPurged: items.length,
       bytesPurged,
       items,
+    };
+  }
+
+  /**
+   * Permanently delete trashed files whose purge_after has elapsed.
+   * Scoped to the request tenant. Does not run retention max-age/unused.
+   */
+  async purgeExpiredTrash(
+    opts: { dryRun?: boolean } = {},
+    ctx: RequestContext,
+  ): Promise<PurgeExpiredTrashReport> {
+    const sql = await this.db();
+    const now = nowIso();
+    const rows = await sql.all<FileRow>(
+      `SELECT * FROM files WHERE tenant_id = ? AND ${TRASHED_FILE_PREDICATE}
+        AND purge_after IS NOT NULL AND purge_after <= ?`,
+      [ctx.principal.tenantId, now],
+    );
+    if (opts.dryRun) {
+      const items = rows.map((row) => ({
+        fileId: row.id,
+        bytes: row.bytes,
+      }));
+      return {
+        dryRun: true,
+        filesPurged: items.length,
+        bytesPurged: items.reduce((sum, item) => sum + item.bytes, 0),
+        items,
+      };
+    }
+    const items: PurgeExpiredTrashReport['items'] = [];
+    for (const row of rows) {
+      const purged = await this.purgeFile(
+        row,
+        ctx.principal,
+        'file.purge',
+        { retention: true, reason: 'trash-expired' },
+        { requireExpired: true, now },
+      );
+      if (purged) items.push({ fileId: row.id, bytes: row.bytes });
+    }
+    return {
+      dryRun: false,
+      filesPurged: items.length,
+      bytesPurged: items.reduce((sum, item) => sum + item.bytes, 0),
+      items,
+    };
+  }
+
+  /** Counts and bytes of trashed files, optionally scoped to one tenant. */
+  async trashStats(
+    ctx: RequestContext,
+    opts: { allTenants?: boolean } = {},
+  ): Promise<TrashStatsReport> {
+    const sql = await this.db();
+    const now = nowIso();
+    const rows = opts.allTenants
+      ? await sql.all<{
+          tenant_id: string;
+          bytes: number;
+          purge_after: string | null;
+        }>(
+          `SELECT tenant_id, bytes, purge_after FROM files WHERE ${TRASHED_FILE_PREDICATE}`,
+        )
+      : await sql.all<{
+          tenant_id: string;
+          bytes: number;
+          purge_after: string | null;
+        }>(
+          `SELECT tenant_id, bytes, purge_after FROM files
+           WHERE tenant_id = ? AND ${TRASHED_FILE_PREDICATE}`,
+          [ctx.principal.tenantId],
+        );
+    const byTenant = new Map<
+      string,
+      {
+        tenantId: string;
+        files: number;
+        bytes: number;
+        expiredFiles: number;
+        expiredBytes: number;
+      }
+    >();
+    for (const row of rows) {
+      const current = byTenant.get(row.tenant_id) ?? {
+        tenantId: row.tenant_id,
+        files: 0,
+        bytes: 0,
+        expiredFiles: 0,
+        expiredBytes: 0,
+      };
+      current.files += 1;
+      current.bytes += row.bytes;
+      if (row.purge_after && row.purge_after <= now) {
+        current.expiredFiles += 1;
+        current.expiredBytes += row.bytes;
+      }
+      byTenant.set(row.tenant_id, current);
+    }
+    const tenants = [...byTenant.values()].sort((a, b) =>
+      a.tenantId.localeCompare(b.tenantId),
+    );
+    return {
+      tenants,
+      totalFiles: tenants.reduce((sum, item) => sum + item.files, 0),
+      totalBytes: tenants.reduce((sum, item) => sum + item.bytes, 0),
     };
   }
 
@@ -3836,6 +3979,43 @@ export class FileService {
       body: JSON.stringify(payload),
     });
     if (this.config.processing.mode !== 'sync') this.ensureWorker();
+  }
+
+  /**
+   * Queue trash lifecycle webhooks. Uses webhookProgress so trashed and
+   * tombstoned rows still produce a body (get()/processingSnapshot do not).
+   */
+  private async queueTrashWebhook(
+    fileId: string,
+    ctx: RequestContext,
+    event: 'file.trashed' | 'file.restored' | 'file.purged',
+    extras: WebhookBodyExtras = {},
+  ): Promise<void> {
+    try {
+      const sql = await this.db();
+      const row = await sql.get<{ metadata_json: string }>(
+        'SELECT metadata_json FROM files WHERE id = ?',
+        [fileId],
+      );
+      const meta = safeMeta(row?.metadata_json);
+      const url = meta.filevoraWebhookUrl || this.config.webhooks.url;
+      const secret = meta.filevoraWebhookSecret || this.config.webhooks.secret;
+      if (!url || !secret) return;
+      const progress = await webhookProgress(sql, this.config, fileId);
+      const payload = buildWebhookBody(progress, event, extras);
+      await enqueueWebhookJob({
+        config: this.config,
+        fileId,
+        tenantId: ctx.principal.tenantId,
+        event,
+        url,
+        secret,
+        body: JSON.stringify(payload),
+      });
+      if (this.config.processing.mode !== 'sync') this.ensureWorker();
+    } catch {
+      // Asset state is already stored; webhook delivery must not fail the mutation.
+    }
   }
 
   /** BullMQ in every mode except test `sync`, which finishes the job before returning. */

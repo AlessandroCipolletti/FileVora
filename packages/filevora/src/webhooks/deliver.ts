@@ -11,6 +11,9 @@ export const WEBHOOK_EVENT_NAMES = [
   'transform.completed',
   'description.completed',
   'description.failed',
+  'file.trashed',
+  'file.restored',
+  'file.purged',
 ] as const;
 
 export type WebhookEventName = (typeof WEBHOOK_EVENT_NAMES)[number];

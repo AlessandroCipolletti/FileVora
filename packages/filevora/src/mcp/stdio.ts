@@ -49,7 +49,7 @@ const tools = [
   {
     name: 'list_files',
     description:
-      'Validate GET /files filters and return the query to send. Does not open the database. Tag filters do not need a Gemini key. q, descriptionStatus, and hasDescription need FILEVORA_GEMINI_API_KEY. favorited is per principal.',
+      'Validate GET /files filters and return the query to send. Does not open the database. Tag filters do not need a Gemini key. q, descriptionStatus, and hasDescription need FILEVORA_GEMINI_API_KEY. favorited is per principal. Use trashed=only to list trash, trashed=include to include trashed with live files (default exclude). MCP does not expose trash, restore, purge, or empty-trash mutations.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -57,7 +57,7 @@ const tools = [
         query: {
           type: 'object',
           description:
-            'type (image, video, document, audio, text), createdFrom, createdTo, updatedFrom, updatedTo, tags, tagsAll, tagCategory, q, mime, filename, sizeMin, sizeMax, durationMin, durationMax, widthMin, heightMin, status, descriptionStatus, visibility, preset, hasDescription, favorited, includeHidden, sort, order, limit, cursor',
+            'type (image, video, document, audio, text), createdFrom, createdTo, updatedFrom, updatedTo, tags, tagsAll, tagCategory, q, mime, filename, sizeMin, sizeMax, durationMin, durationMax, widthMin, heightMin, status, descriptionStatus, visibility, preset, hasDescription, favorited, includeHidden, trashed (exclude|include|only), sort (including trashedAt), order, limit, cursor',
         },
       },
     },
@@ -198,9 +198,12 @@ async function runTool(
       endpoint: 'GET /files',
       descriptions: descriptionsEnabled(config),
       query: parsed,
+      trash:
+        'Read trash with trashed=only or trashed=include. MCP never exposes purge or empty-trash tools.',
       examples: [
         'GET /files?type=video&tags=joyful&tagCategory=emotion&createdFrom=2026-10-01&createdTo=2026-10-31',
         'GET /files?type=audio&tagsAll=kind:speech&tagsAll=language:italian',
+        'GET /files?trashed=only&sort=trashedAt&order=desc',
       ],
     });
   }

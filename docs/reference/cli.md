@@ -13,7 +13,9 @@ Invoke via `npx filevora <command>` (binary: `packages/filevora/bin/filevora.js`
 | `filevora manifest [--json]` / `filevora capabilities [--json]` | Print the embedded capability manifest (`capabilities.json`). |
 | `filevora config validate [--json]` | Validate configuration and environment variables without starting a server or worker. |
 | `filevora cleanup [--dry-run] [--json]` | Run the retention sweep against expired/unused assets (`--dry-run` previews deletions). |
-| `filevora mcp` | Start the stdio MCP server for coding agents. |
+| `filevora trash purge-expired [--dry-run] [--json]` | Permanently delete trashed files whose `purge_after` has elapsed for one tenant (`--tenant`, default `tenant`). Does not run retention max-age/unused. |
+| `filevora trash stats --json` | Print trash counts and bytes per tenant. Pass `--tenant` to scope to one tenant; omit it to include every tenant. |
+| `filevora mcp` | Start the stdio MCP server for coding agents. MCP exposes trash only as a `list_files` `trashed` filter — never purge or empty-trash tools. |
 | `filevora --help` / `filevora --version` | Print CLI usage or the installed package version. |
 
 ## Exit codes

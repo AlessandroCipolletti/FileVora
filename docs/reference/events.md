@@ -55,6 +55,11 @@ Configure per-upload (`webhook: { url, secret? }`) or globally (`FILEVORA_WEBHOO
 - `processing.failed` — processing failed (includes a safe catalog `errorCode`; never raw stack traces or secrets).
 - `transform.completed` — an on-demand transform finished.
 - `description.completed` / `description.failed` — optional Gemini description finished or failed (never changes the asset's `state` or `terminal`).
+- `file.trashed` — the file entered trash (user trash, DELETE when `trash.enabled`, or retention grace). Includes optional `trashReason` (`user` | `retention`) and `purgeAfter`.
+- `file.restored` — the file left trash and is live again.
+- `file.purged` — the file was permanently removed from trash (explicit purge, empty trash, or the automatic expired-trash sweep). May include `trashReason` and `purgeAfter` from before the purge.
+
+Consumers must ignore unknown event types (see schema evolution below).
 
 ### Request headers and signature verification
 
@@ -96,6 +101,7 @@ Every webhook body extends `ProgressEvent` with an event envelope:
 - `eventId`: unique opaque id (`evt_...`) generated once per event; use it as an idempotency key across BullMQ delivery retries.
 - `event`: webhook event type, matching `X-Filevora-Event`.
 - `timestamp`: ISO-8601 UTC timestamp when the event was created.
+- `trashReason` / `purgeAfter`: optional additive fields on trash lifecycle events (`file.trashed`, `file.purged`).
 
 ## Schema evolution rules
 

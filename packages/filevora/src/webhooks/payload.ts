@@ -10,7 +10,15 @@ import {
   signDeliveryToken,
   versionTokenName,
 } from '../security/delivery.js';
+import type { TrashReason } from '../types/index.js';
 import type { WebhookEventName } from './deliver.js';
+
+export interface WebhookBodyExtras {
+  /** Present on `file.trashed` (and optionally `file.purged`). */
+  trashReason?: TrashReason | null;
+  /** Present on `file.trashed` (and optionally `file.purged`). */
+  purgeAfter?: string | null;
+}
 
 export interface WebhookBody extends ProgressEvent {
   schemaVersion: 1;
@@ -20,12 +28,17 @@ export interface WebhookBody extends ProgressEvent {
   event: WebhookEventName;
   /** ISO-8601 UTC timestamp when the webhook event was created. */
   timestamp: string;
+  /** Why the file was trashed; set on trash lifecycle events when known. */
+  trashReason?: TrashReason | null;
+  /** Earliest auto-purge time; set on trash lifecycle events when known. */
+  purgeAfter?: string | null;
 }
 
 /** Wrap a progress snapshot in the versioned webhook body envelope. */
 export function buildWebhookBody(
   progress: ProgressEvent,
   event: WebhookEventName,
+  extras: WebhookBodyExtras = {},
 ): WebhookBody {
   return {
     ...progress,
@@ -33,6 +46,12 @@ export function buildWebhookBody(
     eventId: createId('evt'),
     event,
     timestamp: nowIso(),
+    ...(extras.trashReason !== undefined
+      ? { trashReason: extras.trashReason }
+      : {}),
+    ...(extras.purgeAfter !== undefined
+      ? { purgeAfter: extras.purgeAfter }
+      : {}),
   };
 }
 
@@ -64,10 +83,12 @@ export async function webhookProgress(
     visibility: string | null;
     url_salt: string | null;
     description_status?: string | null;
+    trashed_at?: string | null;
+    deleted_at?: string | null;
   }>(
     `SELECT upload_state, processing_state, detected_mime, declared_mime, bytes, checksum,
             metadata_json, original_name, original_object_key, visibility, url_salt,
-            description_status
+            description_status, trashed_at, deleted_at
      FROM files WHERE id = ?`,
     [fileId],
   );
@@ -106,7 +127,18 @@ export async function webhookProgress(
       : {}),
     ...(description ? { description } : {}),
   };
-  if (!terminal || row.upload_state !== 'verified' || failed || !row.checksum) {
+  // Trash lifecycle webhooks (file.trashed / file.purged) must not mint delivery
+  // URLs or bump last_accessed_at: delivery is revoked while trashed, and purged
+  // rows no longer have object bytes.
+  if (
+    row.trashed_at ||
+    row.deleted_at ||
+    row.processing_state === 'deleted' ||
+    !terminal ||
+    row.upload_state !== 'verified' ||
+    failed ||
+    !row.checksum
+  ) {
     return event;
   }
   const base = (config.publicBaseUrl ?? 'http://localhost').replace(/\/$/, '');

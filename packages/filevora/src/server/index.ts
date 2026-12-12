@@ -64,7 +64,9 @@ export type {
   EmptyTrashReport,
   FileRecord,
   GetFileOptions,
+  PurgeExpiredTrashReport,
   TrashReason,
+  TrashStatsReport,
   TrashedListFilter,
 } from '../types/index.js';
 export type { FilesOptions, ResolvedConfig };

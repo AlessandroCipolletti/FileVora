@@ -141,11 +141,32 @@
         "processing.failed",
         "transform.completed",
         "description.completed",
-        "description.failed"
+        "description.failed",
+        "file.trashed",
+        "file.restored",
+        "file.purged"
       ]
     },
     "timestamp": {
       "type": "string",
+      "format": "date-time"
+    },
+    "trashReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "user",
+        "retention",
+        null
+      ]
+    },
+    "purgeAfter": {
+      "type": [
+        "string",
+        "null"
+      ],
       "format": "date-time"
     }
   }

@@ -384,6 +384,30 @@ export interface EmptyTrashReport {
   }>;
 }
 
+/** Report from `files.purgeExpiredTrash` / `filevora trash purge-expired`. */
+export interface PurgeExpiredTrashReport {
+  dryRun: boolean;
+  filesPurged: number;
+  bytesPurged: number;
+  items: Array<{
+    fileId: string;
+    bytes: number;
+  }>;
+}
+
+/** Per-tenant trash counts from `files.trashStats` / `filevora trash stats`. */
+export interface TrashStatsReport {
+  tenants: Array<{
+    tenantId: string;
+    files: number;
+    bytes: number;
+    expiredFiles: number;
+    expiredBytes: number;
+  }>;
+  totalFiles: number;
+  totalBytes: number;
+}
+
 export interface RetentionReport {
   dryRun: boolean;
   filesEligible: number;

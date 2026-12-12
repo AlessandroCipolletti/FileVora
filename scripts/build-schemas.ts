@@ -468,6 +468,60 @@ export function buildCliOutputSchema(): Record<string, unknown> {
         additionalProperties: true,
       },
       {
+        title: 'Trash purge-expired report',
+        type: 'object',
+        required: ['dryRun', 'filesPurged', 'bytesPurged', 'items'],
+        additionalProperties: true,
+        properties: {
+          dryRun: { type: 'boolean' },
+          filesPurged: { type: 'integer', minimum: 0 },
+          bytesPurged: { type: 'integer', minimum: 0 },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['fileId', 'bytes'],
+              additionalProperties: true,
+              properties: {
+                fileId: { type: 'string', minLength: 1 },
+                bytes: { type: 'integer', minimum: 0 },
+              },
+            },
+          },
+        },
+      },
+      {
+        title: 'Trash stats report',
+        type: 'object',
+        required: ['tenants', 'totalFiles', 'totalBytes'],
+        additionalProperties: true,
+        properties: {
+          totalFiles: { type: 'integer', minimum: 0 },
+          totalBytes: { type: 'integer', minimum: 0 },
+          tenants: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: [
+                'tenantId',
+                'files',
+                'bytes',
+                'expiredFiles',
+                'expiredBytes',
+              ],
+              additionalProperties: true,
+              properties: {
+                tenantId: { type: 'string', minLength: 1 },
+                files: { type: 'integer', minimum: 0 },
+                bytes: { type: 'integer', minimum: 0 },
+                expiredFiles: { type: 'integer', minimum: 0 },
+                expiredBytes: { type: 'integer', minimum: 0 },
+              },
+            },
+          },
+        },
+      },
+      {
         title: 'Doctor report',
         $ref: './diagnostics.schema.json',
       },
@@ -584,6 +638,11 @@ export function buildWebhookBodySchema(): Record<string, unknown> {
       eventId: { type: 'string', minLength: 1 },
       event: { type: 'string', enum: [...WEBHOOK_EVENT_NAMES] },
       timestamp: { type: 'string', format: 'date-time' },
+      trashReason: {
+        type: ['string', 'null'],
+        enum: ['user', 'retention', null],
+      },
+      purgeAfter: { type: ['string', 'null'], format: 'date-time' },
     },
   };
 }

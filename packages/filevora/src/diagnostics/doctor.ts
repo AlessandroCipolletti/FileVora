@@ -319,6 +319,9 @@ export async function runDoctor(
   if (config) checks.push(await webhookCheck(config));
   if (config) checks.push(signingSecretCheck(config));
   if (config) {
+    checks.push(...(await trashChecks(config)));
+  }
+  if (config) {
     const custom = listPresets(config.presets).filter(
       (preset) => preset.source === 'custom',
     );
@@ -676,6 +679,135 @@ function signingSecretCheck(config: ResolvedConfig): DoctorCheck {
       'The default visibility is private, so downloads need an HMAC secret. Without one, each process invents a key and other processes cannot verify the URLs.',
     fix: 'Set FILEVORA_SIGNING_SECRET to a long random string. During rotation, keep the previous key in the comma-separated list.',
   });
+}
+
+/** Backlog size that implies the cleanup loop is not draining expired trash. */
+const TRASH_EXPIRED_BACKLOG_WARN = 25;
+/** Age past purge_after (ms) that implies the cleanup loop is stalled. */
+const TRASH_EXPIRED_STALE_MS = 2 * 86_400_000;
+
+async function trashChecks(config: ResolvedConfig): Promise<DoctorCheck[]> {
+  const checks: DoctorCheck[] = [];
+  checks.push(
+    described({
+      id: 'trash',
+      status: 'pass',
+      required: false,
+      message: config.trash.enabled
+        ? `Trash is enabled. Retention is ${config.trash.retentionDays} day(s). DELETE soft-trashes.`
+        : `Trash APIs are available. FILEVORA_TRASH_ENABLED is false (DELETE stays permanent). Retention days: ${config.trash.retentionDays}.`,
+      code: 'OK',
+      explanation:
+        'trash.enabled only changes whether DELETE soft-trashes. Explicit trash, restore, purge, and empty-trash always work.',
+      fix: 'Set FILEVORA_TRASH_ENABLED=true to soft-trash on DELETE. Set FILEVORA_TRASH_RETENTION_DAYS for the purge window.',
+    }),
+  );
+
+  const needsDedicatedWorker =
+    config.processing.mode === 'distributed' ||
+    config.processing.spawn === 'never';
+  if (config.trash.enabled && needsDedicatedWorker) {
+    checks.push(
+      described({
+        id: 'trash-cleanup',
+        status: 'warn',
+        required: false,
+        message:
+          'Trash is enabled but this process does not auto-run the cleanup loop that purges expired trash.',
+        code: 'DOCTOR_TRASH_CLEANUP',
+        explanation:
+          'Expired trash is purged by the BullMQ retention scheduler inside `filevora worker`, or by `filevora trash purge-expired` / `filevora cleanup`.',
+        fix: 'Run `filevora worker` beside the host, or schedule `filevora trash purge-expired` / `filevora cleanup`.',
+      }),
+    );
+  } else {
+    checks.push(
+      described({
+        id: 'trash-cleanup',
+        status: 'pass',
+        required: false,
+        message: config.trash.enabled
+          ? 'Expired trash is purged by the worker cleanup loop (or CLI).'
+          : 'Trash cleanup loop is optional while FILEVORA_TRASH_ENABLED is false.',
+        code: 'OK',
+        explanation:
+          'The worker upserts a retention scheduler that purges expired trash even when retention.enabled is false.',
+        fix: 'No change is required.',
+      }),
+    );
+  }
+
+  try {
+    const sql = await openBackend(config);
+    try {
+      const now = new Date().toISOString();
+      const rows = await sql.all<{
+        n: number | string;
+        oldest: string | null;
+      }>(
+        `SELECT COUNT(*) AS n, MIN(purge_after) AS oldest FROM files
+         WHERE deleted_at IS NULL AND trashed_at IS NOT NULL
+           AND purge_after IS NOT NULL AND purge_after <= ?`,
+        [now],
+      );
+      const row = rows[0];
+      const count = Number(row?.n ?? 0);
+      const oldest = row?.oldest ?? null;
+      const stale =
+        oldest !== null &&
+        Date.now() - Date.parse(oldest) >= TRASH_EXPIRED_STALE_MS;
+      const large = count >= TRASH_EXPIRED_BACKLOG_WARN;
+      if (count > 0 && (large || stale)) {
+        checks.push(
+          described({
+            id: 'trash-expired-backlog',
+            status: 'warn',
+            required: false,
+            message: stale
+              ? `${count} expired trash file(s) waiting for purge; oldest purge_after is ${oldest}.`
+              : `${count} expired trash file(s) waiting for purge.`,
+            code: 'DOCTOR_TRASH_EXPIRED_BACKLOG',
+            explanation:
+              'A large or old expired-trash backlog usually means the worker cleanup loop is not running.',
+            fix: 'Start `filevora worker`, or run `filevora trash purge-expired`.',
+          }),
+        );
+      } else {
+        checks.push(
+          described({
+            id: 'trash-expired-backlog',
+            status: 'pass',
+            required: false,
+            message:
+              count === 0
+                ? 'No expired trash files are waiting for purge.'
+                : `${count} expired trash file(s) are waiting for purge (within normal backlog).`,
+            code: 'OK',
+            explanation:
+              'Expired trash is purged by the worker retention scheduler or by CLI.',
+            fix: 'No change is required.',
+          }),
+        );
+      }
+    } finally {
+      await sql.close();
+    }
+  } catch {
+    checks.push(
+      described({
+        id: 'trash-expired-backlog',
+        status: 'warn',
+        required: false,
+        message: 'Could not count expired trash files.',
+        code: 'DOCTOR_TRASH_EXPIRED_BACKLOG',
+        explanation:
+          'The database was unreachable or the trash columns are missing.',
+        fix: 'Check FILEVORA_DATABASE_URL and run npx filevora migrate.',
+      }),
+    );
+  }
+
+  return checks;
 }
 
 async function webhookCheck(config: ResolvedConfig): Promise<DoctorCheck> {

@@ -232,6 +232,69 @@ export async function runCli(
       }
       return 0;
     }
+    if (command === 'trash' && sub === 'purge-expired') {
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        const report = await files.purgeExpiredTrash(
+          { dryRun: args.includes('--dry-run') },
+          {
+            principal: {
+              id: 'cli',
+              tenantId: readOption(args, '--tenant') ?? 'tenant',
+            },
+          },
+        );
+        out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+      } finally {
+        await files.close();
+      }
+      return 0;
+    }
+    if (command === 'trash' && sub === 'stats') {
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        const tenant = readOption(args, '--tenant');
+        const report = await files.trashStats(
+          {
+            principal: {
+              id: 'cli',
+              tenantId: tenant ?? 'tenant',
+            },
+          },
+          { allTenants: !tenant },
+        );
+        out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+      } finally {
+        await files.close();
+      }
+      return 0;
+    }
+    if (command === 'trash') {
+      out.stderr(
+        'Unknown trash command. Use filevora trash purge-expired or filevora trash stats.\n',
+      );
+      return 2;
+    }
     if (command === 'migrate') {
       const { migrateHost } = await import('../metadata/migrate-host.js');
       const config = resolveConfig({}, env);
