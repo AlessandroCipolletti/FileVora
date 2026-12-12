@@ -2460,6 +2460,22 @@
         "retryable": false,
         "cause": "The asset or version in the token does not exist or was deleted.",
         "fix": "Use _original or a version name returned by the versions route."
+      },
+      {
+        "code": "TRASH_EXPIRED",
+        "httpStatus": 410,
+        "category": "storage",
+        "retryable": false,
+        "cause": "Restore is only allowed while now is before purge_after. After that time the file can only be purged, even if the automatic sweep has not run yet.",
+        "fix": "Call purge on the file id, or wait for the cleanup loop to permanently delete expired trash."
+      },
+      {
+        "code": "TRASH_INCOMPLETE_UPLOAD",
+        "httpStatus": 409,
+        "category": "upload",
+        "retryable": false,
+        "cause": "Trash requires a completed, verified upload. Abort an in-progress upload with the upload abort API instead.",
+        "fix": "Call POST /uploads/:uploadId/abort, or finish the upload and then trash the file."
       }
     ],
     "progress": {

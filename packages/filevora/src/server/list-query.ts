@@ -1,4 +1,6 @@
 import { fail } from '../errors/error.js';
+import type { TrashedListFilter } from '../types/index.js';
+import { trashVisibilityPredicate } from './live-file.js';
 
 export const ASSET_TYPES = [
   'image',
@@ -7,8 +9,15 @@ export const ASSET_TYPES = [
   'audio',
   'text',
 ] as const;
-export const SORT_FIELDS = ['created', 'updated', 'size', 'filename'] as const;
+export const SORT_FIELDS = [
+  'created',
+  'updated',
+  'size',
+  'filename',
+  'trashedAt',
+] as const;
 export const SORT_ORDERS = ['asc', 'desc'] as const;
+export const TRASHED_FILTERS = ['exclude', 'include', 'only'] as const;
 export const DESCRIPTION_STATUSES = ['pending', 'done', 'failed'] as const;
 export const PROCESSING_STATUSES = [
   'none',
@@ -67,6 +76,8 @@ export interface ListQueryInput {
   hasDescription?: boolean;
   favorited?: boolean;
   includeHidden?: boolean;
+  /** Trash visibility; default `exclude` when omitted. */
+  trashed?: TrashedListFilter | string;
   sort?: string;
   order?: string;
 }
@@ -104,6 +115,7 @@ export interface ParsedListQuery {
   hasDescription?: boolean;
   favorited: boolean;
   includeHidden: boolean;
+  trashed: TrashedListFilter;
   sort: SortField;
   order: SortOrder;
 }
@@ -113,6 +125,7 @@ const SORT_COLUMN = {
   updated: 'updated_at',
   size: 'bytes',
   filename: 'original_name',
+  trashedAt: 'trashed_at',
 } as const;
 
 export function descriptionsEnabled(config: {
@@ -238,13 +251,22 @@ export function parseListQuery(
     }
     visibility = input.visibility;
   }
-  const sort = (input.sort ?? 'created').toLowerCase();
+  const sortRaw = (input.sort ?? 'created').toLowerCase();
+  const sort = sortRaw === 'trashedat' ? 'trashedAt' : sortRaw;
   if (!SORT_FIELDS.includes(sort as SortField)) {
     throw queryError(`sort must be one of ${SORT_FIELDS.join(', ')}.`);
   }
   const order = (input.order ?? 'desc').toLowerCase();
   if (!SORT_ORDERS.includes(order as SortOrder)) {
     throw queryError('order must be asc or desc.');
+  }
+  let trashed: TrashedListFilter = 'exclude';
+  if (input.trashed !== undefined && input.trashed !== '') {
+    const value = String(input.trashed).toLowerCase();
+    if (!TRASHED_FILTERS.includes(value as TrashedListFilter)) {
+      throw queryError(`trashed must be one of ${TRASHED_FILTERS.join(', ')}.`);
+    }
+    trashed = value as TrashedListFilter;
   }
   const limit = input.limit ?? 20;
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -280,6 +302,7 @@ export function parseListQuery(
       : {}),
     favorited: input.favorited === true,
     includeHidden: input.includeHidden === true,
+    trashed,
     sort: sort as SortField,
     order: order as SortOrder,
   };
@@ -371,6 +394,9 @@ export function parseListSearchParams(params: URLSearchParams): ListQueryInput {
     ...(bool('includeHidden') !== undefined
       ? { includeHidden: bool('includeHidden') }
       : {}),
+    ...(params.get('trashed')
+      ? { trashed: params.get('trashed') ?? undefined }
+      : {}),
     ...(params.get('sort') ? { sort: params.get('sort') ?? undefined } : {}),
     ...(params.get('order') ? { order: params.get('order') ?? undefined } : {}),
   };
@@ -383,7 +409,11 @@ export function storedFilterWhere(
   principalId?: string,
 ): { where: string[]; params: unknown[] } {
   const params: unknown[] = [tenantId, 'verified'];
-  const where = ['tenant_id = ?', 'deleted_at IS NULL', 'upload_state = ?'];
+  const where = [
+    'tenant_id = ?',
+    trashVisibilityPredicate(query.trashed),
+    'upload_state = ?',
+  ];
   if (!query.includeHidden) {
     where.push('(library_hidden IS NULL OR library_hidden = 0)');
   }
@@ -523,6 +553,8 @@ export interface ListRow {
   preset: string | null;
   library_hidden?: number | null;
   text_content?: string | null;
+  trashed_at?: string | null;
+  deleted_at?: string | null;
 }
 
 export interface ListVariant {
@@ -551,6 +583,9 @@ export function rowMatches(
     return false;
   }
   if (!query.includeHidden && row.library_hidden === 1) return false;
+  if (query.trashed === 'exclude' && row.trashed_at) return false;
+  if (query.trashed === 'only' && !row.trashed_at) return false;
+  if (row.deleted_at) return false;
   if (query.createdFrom && row.created_at < query.createdFrom) return false;
   if (query.createdTo && row.created_at > query.createdTo) return false;
   if (query.updatedFrom && row.updated_at < query.updatedFrom) return false;
@@ -630,6 +665,7 @@ export function cursorValue(row: ListRow, sort: SortField): string {
   if (sort === 'size') return String(row.bytes);
   if (sort === 'updated') return row.updated_at;
   if (sort === 'filename') return row.original_name;
+  if (sort === 'trashedAt') return row.trashed_at ?? '';
   return row.created_at;
 }
 
@@ -652,6 +688,7 @@ function cursorRow(query: ParsedListQuery): ListRow {
     updated_at: query.sort === 'updated' ? value : '',
     bytes: query.sort === 'size' ? Number(value) : 0,
     original_name: query.sort === 'filename' ? value : '',
+    trashed_at: query.sort === 'trashedAt' ? value : null,
     detected_mime: null,
     declared_mime: '',
     processing_state: '',
@@ -667,7 +704,9 @@ function compareSort(left: ListRow, right: ListRow, sort: SortField): number {
       ? 'updated_at'
       : sort === 'filename'
         ? 'original_name'
-        : 'created_at';
+        : sort === 'trashedAt'
+          ? 'trashed_at'
+          : 'created_at';
   const a = String(left[column] ?? '');
   const b = String(right[column] ?? '');
   if (a === b) return 0;

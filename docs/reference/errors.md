@@ -50,6 +50,8 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`SEMANTIC_SEARCH_QUERY_INVALID`](../errors/SEMANTIC_SEARCH_QUERY_INVALID.md) | 400 | no |
 | [`STORAGE_UNAVAILABLE`](../errors/STORAGE_UNAVAILABLE.md) | 503 | yes |
 | [`TRANSFORM_REJECTED`](../errors/TRANSFORM_REJECTED.md) | 400 | no |
+| [`TRASH_EXPIRED`](../errors/TRASH_EXPIRED.md) | 410 | no |
+| [`TRASH_INCOMPLETE_UPLOAD`](../errors/TRASH_INCOMPLETE_UPLOAD.md) | 409 | no |
 | [`UNAUTHORIZED`](../errors/UNAUTHORIZED.md) | 401 | no |
 | [`UNSAFE_PRODUCTION_CONFIG`](../errors/UNSAFE_PRODUCTION_CONFIG.md) | 500 | no |
 | [`UNSUPPORTED_MIME`](../errors/UNSUPPORTED_MIME.md) | 415 | no |

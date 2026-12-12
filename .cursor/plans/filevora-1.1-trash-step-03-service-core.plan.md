@@ -4,13 +4,13 @@ overview: "Central live-file predicate, factor purgeFile from delete, implement 
 todos:
   - id: predicate
     content: "Add live-file helper; audit all service queries that used deleted_at IS NULL only"
-    status: pending
+    status: completed
   - id: purge-factor
     content: "Factor today's delete into internal purgeFile used by permanent delete/purge/empty/sweep"
-    status: pending
+    status: completed
   - id: apis
     content: "Implement trash, restore, purge, emptyTrash, trashMany, restoreMany; delete options; no-ops and TRASH_EXPIRED"
-    status: pending
+    status: completed
 isProject: true
 ---
 

@@ -898,6 +898,38 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  TRASH_EXPIRED: {
+    httpStatus: 410,
+    category: 'storage',
+    retryable: false,
+    message: 'The trash retention window for this file has ended.',
+    resolution: resolution(
+      'docs/errors/TRASH_EXPIRED.md',
+      'Restore is only allowed while now is before purge_after. After that time the file can only be purged, even if the automatic sweep has not run yet.',
+      [
+        action(
+          'purge_or_wait',
+          'Call purge on the file id, or wait for the cleanup loop to permanently delete expired trash.',
+        ),
+      ],
+    ),
+  },
+  TRASH_INCOMPLETE_UPLOAD: {
+    httpStatus: 409,
+    category: 'upload',
+    retryable: false,
+    message: 'Only verified uploads can be moved to trash.',
+    resolution: resolution(
+      'docs/errors/TRASH_INCOMPLETE_UPLOAD.md',
+      'Trash requires a completed, verified upload. Abort an in-progress upload with the upload abort API instead.',
+      [
+        action(
+          'abort_or_finish',
+          'Call POST /uploads/:uploadId/abort, or finish the upload and then trash the file.',
+        ),
+      ],
+    ),
+  },
 } as const satisfies Record<string, ErrorSpec>;
 
 for (const spec of Object.values(ERROR_CATALOG)) {

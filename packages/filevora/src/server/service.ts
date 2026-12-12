@@ -9,6 +9,11 @@ import {
   storedListSql,
   type ListQueryInput,
 } from './list-query.js';
+import {
+  LIVE_FILE_PREDICATE,
+  NOT_TOMBSTONE_PREDICATE,
+  TRASHED_FILE_PREDICATE,
+} from './live-file.js';
 import { describeIntent } from '../descriptions/policy.js';
 import { DESCRIPTION_KEY_MESSAGE } from '../descriptions/messages.js';
 import {
@@ -96,15 +101,21 @@ import {
 } from '../security/delivery.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import type {
+  BatchFileOpResult,
+  DeleteFileOptions,
   DeliveryResult,
+  EmptyTrashOptions,
+  EmptyTrashReport,
   FileRecord,
   FileVariant,
+  GetFileOptions,
   Page,
   Principal,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,
   ProcessingJob,
   StorageDriver,
+  TrashReason,
   UploadPartRecord,
   UploadPolicy,
   Upload,
@@ -220,6 +231,10 @@ interface FileRow {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  trashed_at?: string | null;
+  purge_after?: string | null;
+  trash_reason?: string | null;
+  trashed_by?: string | null;
   url_salt?: string | null;
   description_long?: string | null;
   description_short?: string | null;
@@ -343,7 +358,7 @@ export class FileService {
   ): Promise<{ row: FileRow | null; key: string }> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
-      'SELECT * FROM files WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
+      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${LIVE_FILE_PREDICATE}`,
       [assetId, ctx.principal.tenantId],
     );
     if (!row?.original_object_key) {
@@ -2191,12 +2206,15 @@ export class FileService {
   async get(
     fileId: string,
     ctx: RequestContext,
-    opts?: { detailed?: boolean },
+    opts?: GetFileOptions & { detailed?: boolean },
   ): Promise<FileRecord> {
+    const visibility = opts?.includeTrashed
+      ? NOT_TOMBSTONE_PREDICATE
+      : LIVE_FILE_PREDICATE;
     const row = await (
       await this.db()
     ).get<FileRow>(
-      'SELECT * FROM files WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
+      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${visibility}`,
       [fileId, ctx.principal.tenantId],
     );
     if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
@@ -2223,6 +2241,7 @@ export class FileService {
   async getMany(
     assetIds: string[],
     ctx: RequestContext,
+    opts?: GetFileOptions,
   ): Promise<FileRecord[]> {
     const ids = Array.isArray(assetIds) ? assetIds : [];
     const detailed = ids.length <= SUMMARY_BATCH_CAP;
@@ -2230,7 +2249,12 @@ export class FileService {
     for (const id of ids) {
       if (typeof id !== 'string') continue;
       try {
-        assets.push(await this.get(id, ctx, { detailed }));
+        assets.push(
+          await this.get(id, ctx, {
+            detailed,
+            ...(opts?.includeTrashed ? { includeTrashed: true } : {}),
+          }),
+        );
       } catch (error) {
         if (!isFileSdkError(error) || error.code !== 'FILE_NOT_FOUND')
           throw error;
@@ -2294,6 +2318,8 @@ export class FileService {
       maxResults: search.maxResults,
       config: this.config,
     });
+    // Trashed rows never appear in semantic search (embeddings stay for restore).
+    parsed.filters.trashed = 'exclude';
     const fingerprint = fingerprintFor(
       parsed,
       search.embeddingModel,
@@ -2339,7 +2365,7 @@ export class FileService {
     });
     const rows = ranked.hits.length
       ? await sql.all<FileRow>(
-          `SELECT * FROM files WHERE tenant_id = ? AND deleted_at IS NULL AND id IN (${ranked.hits.map(() => '?').join(', ')})`,
+          `SELECT * FROM files WHERE tenant_id = ? AND ${LIVE_FILE_PREDICATE} AND id IN (${ranked.hits.map(() => '?').join(', ')})`,
           [ctx.principal.tenantId, ...ranked.hits.map((hit) => hit.assetId)],
         )
       : [];
@@ -2391,24 +2417,41 @@ export class FileService {
     return (await this.db()).all<FileRow>(compiled.sql, compiled.params);
   }
 
-  async delete(fileId: string, ctx: RequestContext): Promise<void> {
+  /**
+   * Permanent delete (S3 objects, embeddings, variant tombstones, asset
+   * tombstone, audit, delivery cache). Shared by DELETE, purge, emptyTrash,
+   * and the retention sweep.
+   *
+   * Claims the row with a conditional UPDATE before removing object bytes so a
+   * concurrent restore cannot leave a live file without storage.
+   * Returns false when another writer already purged or restored the row.
+   */
+  private async purgeFile(
+    row: FileRow,
+    principal: Principal,
+    auditAction: string = 'file.delete',
+    details: Record<string, unknown> = {},
+    opts: { onlyIfTrashed?: boolean } = {},
+  ): Promise<boolean> {
     const sql = await this.db();
-    const row = await sql.get<FileRow>(
-      'SELECT * FROM files WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
-      [fileId, ctx.principal.tenantId],
-    );
-    if (!row) throw fail('FILE_NOT_FOUND');
-    await this.deleteAssetObjects(
-      row.tenant_id,
-      row.id,
-      row.original_object_key,
-    );
     const now = nowIso();
+    const claimWhere = opts.onlyIfTrashed
+      ? `id = ? AND ${TRASHED_FILE_PREDICATE}`
+      : `id = ? AND ${NOT_TOMBSTONE_PREDICATE}`;
+    let claimed = false;
     await sql.transaction(async () => {
       await sql.run(
-        `UPDATE files SET deleted_at = ?, processing_state = 'deleted', updated_at = ? WHERE id = ?`,
+        `UPDATE files SET deleted_at = ?, processing_state = 'deleted', updated_at = ?,
+          trashed_at = NULL, purge_after = NULL, trash_reason = NULL, trashed_by = NULL
+         WHERE ${claimWhere}`,
         [now, now, row.id],
       );
+      const updated = await sql.get<FileRow>(
+        'SELECT * FROM files WHERE id = ?',
+        [row.id],
+      );
+      if (!updated || updated.deleted_at !== now) return;
+      claimed = true;
       await sql.run(
         `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
         [row.id],
@@ -2417,9 +2460,249 @@ export class FileService {
         'DELETE FROM filevora_asset_embeddings WHERE asset_id = ?',
         [row.id],
       );
-      await this.audit(sql, ctx.principal, row.id, 'file.delete', {});
+      await this.audit(sql, principal, row.id, auditAction, details);
+    });
+    if (!claimed) return false;
+    await this.deleteAssetObjects(
+      row.tenant_id,
+      row.id,
+      row.original_object_key,
+    );
+    await invalidateDeliveryCache(row.tenant_id, row.id);
+    return true;
+  }
+
+  async delete(
+    fileId: string,
+    ctx: RequestContext,
+    opts?: DeleteFileOptions,
+  ): Promise<void> {
+    const permanent = opts?.permanent === true || !this.config.trash.enabled;
+    if (!permanent) {
+      await this.trash(fileId, ctx);
+      return;
+    }
+    const sql = await this.db();
+    const row = await sql.get<FileRow>(
+      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
+      [fileId, ctx.principal.tenantId],
+    );
+    if (!row) throw fail('FILE_NOT_FOUND');
+    const purged = await this.purgeFile(row, ctx.principal, 'file.delete');
+    if (!purged) throw fail('FILE_NOT_FOUND');
+  }
+
+  async trash(fileId: string, ctx: RequestContext): Promise<FileRecord> {
+    const sql = await this.db();
+    const row = await sql.get<FileRow>(
+      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
+      [fileId, ctx.principal.tenantId],
+    );
+    if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
+    if (row.trashed_at) {
+      return this.get(fileId, ctx, { includeTrashed: true });
+    }
+    if (row.upload_state !== 'verified') {
+      throw fail('TRASH_INCOMPLETE_UPLOAD', {
+        context: { fileId, uploadState: row.upload_state },
+      });
+    }
+    const now = nowIso();
+    const purgeAfter = addSeconds(
+      now,
+      this.config.trash.retentionDays * 86_400,
+    );
+    const salt = this.freshSalt();
+    await sql.transaction(async () => {
+      await sql.run(
+        `UPDATE files SET trashed_at = ?, purge_after = ?, trash_reason = ?, trashed_by = ?,
+          url_salt = ?, updated_at = ?
+         WHERE id = ? AND ${LIVE_FILE_PREDICATE}`,
+        [
+          now,
+          purgeAfter,
+          'user' satisfies TrashReason,
+          ctx.principal.id,
+          salt,
+          now,
+          row.id,
+        ],
+      );
+      const updated = await sql.get<FileRow>(
+        'SELECT * FROM files WHERE id = ?',
+        [row.id],
+      );
+      if (!updated || updated.deleted_at) throw fail('FILE_NOT_FOUND');
+      // Concurrent trash won: treat as the documented no-op (do not extend purge_after).
+      if (updated.trashed_at && updated.url_salt !== salt) return;
+      if (!updated.trashed_at) throw fail('FILE_NOT_FOUND');
+      await this.audit(sql, ctx.principal, row.id, 'file.trash', {
+        trashReason: 'user',
+        purgeAfter,
+      });
     });
     await invalidateDeliveryCache(row.tenant_id, row.id);
+    return this.get(fileId, ctx, { includeTrashed: true });
+  }
+
+  async restore(fileId: string, ctx: RequestContext): Promise<FileRecord> {
+    const sql = await this.db();
+    const row = await sql.get<FileRow>(
+      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
+      [fileId, ctx.principal.tenantId],
+    );
+    if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
+    if (!row.trashed_at) {
+      return this.get(fileId, ctx);
+    }
+    const now = nowIso();
+    if (row.purge_after && now >= row.purge_after) {
+      throw fail('TRASH_EXPIRED', {
+        context: { fileId, purgeAfter: row.purge_after },
+      });
+    }
+    const salt = this.freshSalt();
+    await sql.transaction(async () => {
+      await sql.run(
+        `UPDATE files SET trashed_at = NULL, purge_after = NULL, trash_reason = NULL,
+          trashed_by = NULL, url_salt = ?, updated_at = ?
+         WHERE id = ? AND ${TRASHED_FILE_PREDICATE}
+           AND (purge_after IS NULL OR purge_after > ?)`,
+        [salt, now, row.id, now],
+      );
+      const updated = await sql.get<FileRow>(
+        'SELECT * FROM files WHERE id = ?',
+        [row.id],
+      );
+      if (!updated || updated.deleted_at) throw fail('FILE_NOT_FOUND');
+      if (updated.trashed_at) {
+        if (updated.purge_after && now >= updated.purge_after) {
+          throw fail('TRASH_EXPIRED', {
+            context: { fileId, purgeAfter: updated.purge_after },
+          });
+        }
+        throw fail('FILE_NOT_FOUND');
+      }
+      // Concurrent restore already cleared trash: live no-op, skip duplicate audit.
+      if (updated.url_salt !== salt) return;
+      await this.audit(sql, ctx.principal, row.id, 'file.restore', {});
+    });
+    await invalidateDeliveryCache(row.tenant_id, row.id);
+    return this.get(fileId, ctx);
+  }
+
+  async purge(fileId: string, ctx: RequestContext): Promise<void> {
+    const sql = await this.db();
+    const row = await sql.get<FileRow>(
+      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
+      [fileId, ctx.principal.tenantId],
+    );
+    if (!row) throw fail('FILE_NOT_FOUND');
+    const purged = await this.purgeFile(row, ctx.principal, 'file.purge', {
+      fromTrash: Boolean(row.trashed_at),
+    });
+    if (!purged) throw fail('FILE_NOT_FOUND');
+  }
+
+  async emptyTrash(
+    ctx: RequestContext,
+    options: EmptyTrashOptions = {},
+  ): Promise<EmptyTrashReport> {
+    const sql = await this.db();
+    const params: unknown[] = [ctx.principal.tenantId];
+    let query = `SELECT * FROM files WHERE tenant_id = ? AND ${TRASHED_FILE_PREDICATE}`;
+    if (options.ownerId) {
+      query += ' AND owner_id = ?';
+      params.push(options.ownerId);
+    }
+    const rows = await sql.all<FileRow>(query, params);
+    if (options.dryRun) {
+      const items = rows.map((row) => ({
+        fileId: row.id,
+        bytes: row.bytes,
+      }));
+      return {
+        dryRun: true,
+        filesPurged: items.length,
+        bytesPurged: items.reduce((sum, item) => sum + item.bytes, 0),
+        items,
+      };
+    }
+    const items: EmptyTrashReport['items'] = [];
+    for (const row of rows) {
+      const purged = await this.purgeFile(
+        row,
+        ctx.principal,
+        'file.purge',
+        { emptyTrash: true },
+        { onlyIfTrashed: true },
+      );
+      if (purged) items.push({ fileId: row.id, bytes: row.bytes });
+    }
+    const bytesPurged = items.reduce((sum, item) => sum + item.bytes, 0);
+    await this.audit(sql, ctx.principal, '', 'trash.empty', {
+      filesPurged: items.length,
+      bytesPurged,
+      ...(options.ownerId ? { ownerId: options.ownerId } : {}),
+    });
+    return {
+      dryRun: false,
+      filesPurged: items.length,
+      bytesPurged,
+      items,
+    };
+  }
+
+  async trashMany(
+    fileIds: string[],
+    ctx: RequestContext,
+  ): Promise<BatchFileOpResult[]> {
+    return this.runBatchFileOp(fileIds, (fileId) => this.trash(fileId, ctx));
+  }
+
+  async restoreMany(
+    fileIds: string[],
+    ctx: RequestContext,
+  ): Promise<BatchFileOpResult[]> {
+    return this.runBatchFileOp(fileIds, (fileId) => this.restore(fileId, ctx));
+  }
+
+  private async runBatchFileOp(
+    fileIds: string[],
+    op: (fileId: string) => Promise<unknown>,
+  ): Promise<BatchFileOpResult[]> {
+    const ids = Array.isArray(fileIds) ? fileIds : [];
+    const max = this.config.defaults.maxFilesPerBatch;
+    if (ids.length > max) {
+      throw fail('INVALID_CONFIG', {
+        message: `At most ${max} file ids are allowed per batch (FILEVORA_MAX_FILES_PER_BATCH).`,
+        context: { maxFilesPerBatch: max, received: ids.length },
+      });
+    }
+    const results: BatchFileOpResult[] = [];
+    for (const fileId of ids) {
+      if (typeof fileId !== 'string' || !fileId) {
+        results.push({
+          fileId: String(fileId ?? ''),
+          ok: false,
+          errorCode: 'INVALID_CONFIG',
+        });
+        continue;
+      }
+      try {
+        await op(fileId);
+        results.push({ fileId, ok: true });
+      } catch (error) {
+        results.push({
+          fileId,
+          ok: false,
+          errorCode: isFileSdkError(error)
+            ? String(error.code)
+            : 'INVALID_CONFIG',
+        });
+      }
+    }
+    return results;
   }
 
   async getDeliveryUrls(
@@ -2574,7 +2857,7 @@ export class FileService {
   ): Promise<OpenedContent> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
-      'SELECT * FROM files WHERE id = ? AND deleted_at IS NULL',
+      `SELECT * FROM files WHERE id = ? AND ${LIVE_FILE_PREDICATE}`,
       [assetId],
     );
     if (!row || row.visibility !== 'public') {
@@ -2951,9 +3234,10 @@ export class FileService {
     }
     const row = await (
       await this.db()
-    ).get<FileRow>('SELECT * FROM files WHERE id = ? AND deleted_at IS NULL', [
-      claims.fileId,
-    ]);
+    ).get<FileRow>(
+      `SELECT * FROM files WHERE id = ? AND ${LIVE_FILE_PREDICATE}`,
+      [claims.fileId],
+    );
     if (!row?.text_content) return null;
     if ((row.url_salt ?? '') !== claims.salt) throw fail('DELIVERY_REVOKED');
     const body = new TextEncoder().encode(row.text_content);
@@ -2983,7 +3267,7 @@ export class FileService {
   }> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
-      'SELECT * FROM files WHERE id = ? AND deleted_at IS NULL',
+      `SELECT * FROM files WHERE id = ? AND ${LIVE_FILE_PREDICATE}`,
       [assetId],
     );
     if (!row?.original_object_key) throw fail('DELIVERY_NOT_FOUND');
@@ -3060,7 +3344,7 @@ export class FileService {
     const files = await (
       await this.db()
     ).get<{ total: number }>(
-      'SELECT COALESCE(SUM(bytes), 0) AS total FROM files WHERE tenant_id = ? AND deleted_at IS NULL',
+      `SELECT COALESCE(SUM(bytes), 0) AS total FROM files WHERE tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
       [tenantId],
     );
     if (Number(files?.total ?? 0) + incoming > quota)
@@ -3437,6 +3721,11 @@ async function attachTags(sql: Sql, record: FileRecord): Promise<void> {
   if (record.description) record.description.tags = tags;
 }
 
+function mapTrashReason(value: string | null | undefined): TrashReason | null {
+  if (value === 'user' || value === 'retention') return value;
+  return null;
+}
+
 function mapFile(row: FileRow): FileRecord {
   return {
     id: row.id,
@@ -3459,7 +3748,10 @@ function mapFile(row: FileRow): FileRecord {
     pinned: row.pinned === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    deletedAt: row.deleted_at,
+    deletedAt: row.deleted_at ?? null,
+    trashedAt: row.trashed_at ?? null,
+    purgeAfter: row.purge_after ?? null,
+    trashReason: mapTrashReason(row.trash_reason),
     ...(row.describe_requested || row.description_status
       ? {
           description: {
