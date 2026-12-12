@@ -4,7 +4,7 @@ overview: "Add UploadPolicy.tenantQuotaBytes (and ownerQuotaBytes if clean); res
 todos:
   - id: policy
     content: "Extend UploadPolicy and assertQuota resolution from ctx.policy"
-    status: pending
+    status: completed
 isProject: true
 ---
 

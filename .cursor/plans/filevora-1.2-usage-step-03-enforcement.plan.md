@@ -4,7 +4,7 @@ overview: "Enforce quota on all creation paths; atomic pending reservation; QUOT
 todos:
   - id: enforce
     content: "Assert quota on chunked, direct grant+complete, URL, text, and new-file transform/split/merge if counted"
-    status: pending
+    status: completed
 isProject: true
 ---
 

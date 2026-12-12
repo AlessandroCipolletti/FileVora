@@ -7,10 +7,10 @@ todos:
     status: completed
   - id: step-02
     content: "UploadPolicy tenantQuotaBytes (+ ownerQuotaBytes if clean) and ctx.policy wiring"
-    status: pending
+    status: completed
   - id: step-03
     content: "Enforce quota on all creation paths + concurrency"
-    status: pending
+    status: completed
   - id: step-04
     content: "getUsage computation, byType, trash, Redis cache + invalidation"
     status: pending

@@ -159,7 +159,8 @@ async function dispatch(
   origin: string,
   requestId: string,
 ): Promise<Response> {
-  const ctx = { principal };
+  const policy = await options.policy({ principal, request });
+  const ctx = { principal, policy };
   if (route.name === 'cleanup') {
     if (options.allowRetentionCleanup !== true) {
       throw fail('FORBIDDEN', {
@@ -350,7 +351,6 @@ async function dispatch(
         requestId,
       });
     }
-    const policy = await options.policy({ principal, request });
     const upload = await options.files.createUpload(
       {
         filename,
@@ -376,7 +376,7 @@ async function dispatch(
           ? { webhook: webhookFrom(record.webhook) }
           : {}),
       },
-      { principal, policy },
+      ctx,
     );
     const prefix = `${origin}${basePath}`;
     return json(

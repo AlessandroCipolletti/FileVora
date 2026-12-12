@@ -15,6 +15,7 @@ import {
   recordProcessingProgress,
   recordRunnerPid,
 } from '../queue/processing-queue.js';
+import { assertQuotaLimits, type ResolvedQuota } from '../server/quota.js';
 import { materialize } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import type { ExifMode } from '../safety/exif.js';
@@ -76,6 +77,9 @@ export async function applyAssetTransform(input: {
   operations: FileTransformOperation[];
   exif?: ExifMode;
   scanner?: MalwareScanner;
+  /** When set, re-check quota before writing final original bytes. */
+  quota?: ResolvedQuota;
+  ownerId?: string;
 }): Promise<void> {
   const local = await materialize(input.storage, input.sourceKey);
   const sourcePath = local.path;
@@ -161,20 +165,30 @@ export async function applyAssetTransform(input: {
         now,
       ],
     );
-    await input.sql.run(
-      `UPDATE files SET detected_mime = ?, declared_mime = ?, bytes = ?, checksum = ?,
-      original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ?
-     WHERE id = ?`,
-      [
-        outMime,
-        outMime,
-        body.byteLength,
-        sha256(body),
-        key,
-        now,
-        input.targetId,
-      ],
-    );
+    await input.sql.transaction(async () => {
+      if (input.quota) {
+        await assertQuotaLimits(input.sql, input.quota, {
+          tenantId: input.tenantId,
+          ownerId: input.ownerId ?? input.tenantId,
+          incomingBytes: body.byteLength,
+          excludeFileId: input.targetId,
+        });
+      }
+      await input.sql.run(
+        `UPDATE files SET detected_mime = ?, declared_mime = ?, bytes = ?, checksum = ?,
+        original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ?
+       WHERE id = ?`,
+        [
+          outMime,
+          outMime,
+          body.byteLength,
+          sha256(body),
+          key,
+          now,
+          input.targetId,
+        ],
+      );
+    });
   } finally {
     await local.cleanup();
   }

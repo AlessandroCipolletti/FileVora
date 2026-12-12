@@ -258,6 +258,17 @@ export interface UploadPolicy {
   maxFileBytes?: number;
   allowedMimeTypes?: string[];
   preset?: string;
+  /**
+   * Per-tenant storage quota in bytes (originals + pending).
+   * `null` = unlimited for this tenant; `undefined` = fall back to
+   * `defaults.tenantQuotaBytes` / `FILEVORA_TENANT_QUOTA_BYTES`.
+   */
+  tenantQuotaBytes?: number | null;
+  /**
+   * Optional per-owner cap inside the tenant, enforced in addition to the
+   * tenant quota. `null` = unlimited for that owner; `undefined` = no owner cap.
+   */
+  ownerQuotaBytes?: number | null;
 }
 
 export interface Page<T> {

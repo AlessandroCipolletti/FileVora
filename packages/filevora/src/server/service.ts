@@ -14,6 +14,12 @@ import {
   NOT_TOMBSTONE_PREDICATE,
   TRASHED_FILE_PREDICATE,
 } from './live-file.js';
+import {
+  assertQuotaLimits,
+  quotaJobFields,
+  resolveQuota,
+  type ResolvedQuota,
+} from './quota.js';
 import { describeIntent } from '../descriptions/policy.js';
 import { DESCRIPTION_KEY_MESSAGE } from '../descriptions/messages.js';
 import {
@@ -142,7 +148,11 @@ export interface RequestContext {
   principal: Principal;
   /** Server policy owner. Ignored when absent. Never taken from the browser body. */
   ownerId?: string;
-  /** Server-owned upload limits. They narrow the config limits and never widen them. */
+  /**
+   * Server-owned upload limits (mime, size, tenant/owner quota).
+   * They narrow the config limits and never widen them. Quota fields:
+   * `tenantQuotaBytes` / `ownerQuotaBytes` — `null` unlimited, `undefined` config fallback.
+   */
   policy?: UploadPolicy;
 }
 
@@ -587,7 +597,12 @@ export class FileService {
     if (input.preset) assertKnownPreset(input.preset, this.config.presets);
     const hostMeta = hostMetadataJson(input.attrs ?? input.metadata);
     const sql = await this.db();
+    const reservedOwner = this.quotaOwnerId(ctx);
     await sql.transaction(async () => {
+      await this.assertQuota(ctx, input.bytes, {
+        sql,
+        ownerId: reservedOwner,
+      });
       await sql.run(
         `INSERT INTO files (
           id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
@@ -597,7 +612,7 @@ export class FileService {
         [
           fileId,
           ctx.principal.tenantId,
-          ctx.principal.id,
+          reservedOwner,
           filename,
           mimeType,
           input.bytes,
@@ -784,25 +799,28 @@ export class FileService {
     }
     const now = nowIso();
     const checksum = sha256(bytes);
-    await (
-      await this.db()
-    ).run(
-      `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
-      [
-        detected,
-        bytes.byteLength,
-        checksum,
-        session.object_key,
-        now,
-        session.file_id,
-      ],
-    );
-    await (
-      await this.db()
-    ).run('UPDATE upload_sessions SET status = ? WHERE id = ?', [
-      'verified',
-      session.id,
-    ]);
+    const sql = await this.db();
+    await sql.transaction(async () => {
+      await this.assertQuota(ctx, bytes.byteLength, {
+        sql,
+        excludeFileId: session.file_id,
+      });
+      await sql.run(
+        `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
+        [
+          detected,
+          bytes.byteLength,
+          checksum,
+          session.object_key,
+          now,
+          session.file_id,
+        ],
+      );
+      await sql.run('UPDATE upload_sessions SET status = ? WHERE id = ?', [
+        'verified',
+        session.id,
+      ]);
+    });
     if (
       await this.acceptOriginal(
         session.file_id,
@@ -838,6 +856,7 @@ export class FileService {
         },
       });
     }
+    let estimateBytes = 0;
     for (const assetId of assetIds) {
       const record = await this.get(assetId, ctx);
       if (record.detectedMime !== 'application/pdf') {
@@ -851,20 +870,27 @@ export class FileService {
           },
         });
       }
+      estimateBytes += record.bytes;
     }
     const assetId = createId('file');
     const jobId =
       this.config.processing.mode === 'sync'
         ? `inline_${assetId}`
         : createId('job');
-    await this.insertQueuedPdf(assetId, 'merged.pdf', ctx);
+    const quota = quotaJobFields(this.resolvedQuota(ctx));
+    await this.insertQueuedPdf(assetId, 'merged.pdf', ctx, estimateBytes);
     if (describeIntent(describe, this.config)) await this.markDescribe(assetId);
     await this.dispatchJob({
       id: jobId,
       fileId: assetId,
       tenantId: ctx.principal.tenantId,
       type: 'pdf.merge',
-      payload: { schemaVersion: 1, sourceIds: assetIds },
+      payload: {
+        schemaVersion: 1,
+        sourceIds: assetIds,
+        quota,
+        ownerId: this.quotaOwnerId(ctx),
+      },
       maxAttempts: 1,
     });
     return { fileId: assetId, jobId, sourceFileIds: assetIds };
@@ -906,8 +932,19 @@ export class FileService {
     }
     const assetIds = ranges.map(() => createId('file'));
     const wanted = describeIntent(describe, this.config);
+    const quota = quotaJobFields(this.resolvedQuota(ctx));
+    const perPiece =
+      ranges.length > 0
+        ? Math.ceil(source.bytes / ranges.length)
+        : source.bytes;
+    // One transaction so a mid-loop quota failure cannot leave orphan reserved rows.
+    const sql = await this.db();
+    await sql.transaction(async () => {
+      for (const id of assetIds) {
+        await this.insertQueuedPdf(id, 'split.pdf', ctx, perPiece, { sql });
+      }
+    });
     for (const id of assetIds) {
-      await this.insertQueuedPdf(id, 'split.pdf', ctx);
       if (wanted) await this.markDescribe(id);
     }
     const jobId =
@@ -925,6 +962,8 @@ export class FileService {
           assetId: id,
           pages: ranges[index] ?? [],
         })),
+        quota,
+        ownerId: this.quotaOwnerId(ctx),
       },
       maxAttempts: 1,
     });
@@ -935,29 +974,46 @@ export class FileService {
     id: string,
     name: string,
     ctx: RequestContext,
+    reserveBytes = 0,
+    opts?: { sql?: Sql },
   ): Promise<void> {
     const now = nowIso();
-    await (
-      await this.db()
-    ).run(
-      `INSERT INTO files (
-        id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
-        original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
-        pinned, created_at, updated_at, deleted_at
-      ) VALUES (?, ?, ?, ?, 'application/pdf', 'application/pdf', 0, NULL, NULL, 'private', 'verified', 'queued', ?, '{}', 0, ?, ?, NULL)`,
-      [
+    const reservedOwner = this.quotaOwnerId(ctx);
+    const write = async (sql: Sql) => {
+      if (reserveBytes > 0) {
+        await this.assertQuota(ctx, reserveBytes, {
+          sql,
+          ownerId: reservedOwner,
+        });
+      }
+      await sql.run(
+        `INSERT INTO files (
+          id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+          original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
+          pinned, created_at, updated_at, deleted_at
+        ) VALUES (?, ?, ?, ?, 'application/pdf', 'application/pdf', ?, NULL, NULL, 'private', 'verified', 'queued', ?, '{}', 0, ?, ?, NULL)`,
+        [
+          id,
+          ctx.principal.tenantId,
+          reservedOwner,
+          name,
+          reserveBytes,
+          'pdf-text',
+          now,
+          now,
+        ],
+      );
+      await sql.run('UPDATE files SET url_salt = ? WHERE id = ?', [
+        this.freshSalt(),
         id,
-        ctx.principal.tenantId,
-        ctx.principal.id,
-        name,
-        'pdf-text',
-        now,
-        now,
-      ],
-    );
-    await (
-      await this.db()
-    ).run('UPDATE files SET url_salt = ? WHERE id = ?', [this.freshSalt(), id]);
+      ]);
+    };
+    if (opts?.sql) {
+      await write(opts.sql);
+      return;
+    }
+    const sql = await this.db();
+    await sql.transaction(async () => write(sql));
   }
 
   /**
@@ -1064,34 +1120,43 @@ export class FileService {
       filevoraTransform: '1',
       ...(await this.checkedWebhook(webhook)),
     };
+    const quota = quotaJobFields(this.resolvedQuota(ctx));
+    const reservedOwner = this.quotaOwnerId(ctx);
+    const reserveBytes = located.row?.bytes ?? 0;
     if (!replace) {
-      await (
-        await this.db()
-      ).run(
-        `INSERT INTO files (
-          id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
-          original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
-          pinned, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, NULL, 'private', 'verified', 'queued', ?, ?, 0, ?, ?, NULL)`,
-        [
+      const sql = await this.db();
+      await sql.transaction(async () => {
+        if (reserveBytes > 0) {
+          await this.assertQuota(ctx, reserveBytes, {
+            sql,
+            ownerId: reservedOwner,
+          });
+        }
+        await sql.run(
+          `INSERT INTO files (
+            id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+            original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
+            pinned, created_at, updated_at, deleted_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'private', 'verified', 'queued', ?, ?, 0, ?, ?, NULL)`,
+          [
+            targetId,
+            ctx.principal.tenantId,
+            reservedOwner,
+            located.row?.original_name ?? 'transform',
+            detected,
+            detected,
+            reserveBytes,
+            this.config.defaults.preset,
+            JSON.stringify(metadata),
+            now,
+            now,
+          ],
+        );
+        await sql.run('UPDATE files SET url_salt = ? WHERE id = ?', [
+          this.freshSalt(),
           targetId,
-          ctx.principal.tenantId,
-          ctx.principal.id,
-          located.row?.original_name ?? 'transform',
-          detected,
-          detected,
-          this.config.defaults.preset,
-          JSON.stringify(metadata),
-          now,
-          now,
-        ],
-      );
-      await (
-        await this.db()
-      ).run('UPDATE files SET url_salt = ? WHERE id = ?', [
-        this.freshSalt(),
-        targetId,
-      ]);
+        ]);
+      });
     } else {
       await (
         await this.db()
@@ -1119,6 +1184,8 @@ export class FileService {
         sourceKey: located.key,
         mime: detected,
         operations: config.operations,
+        quota,
+        ownerId: reservedOwner,
       },
       maxAttempts: 1,
     });
@@ -1800,7 +1867,6 @@ export class FileService {
     assertKnownPreset(preset, this.config.presets);
     const wanted = describeIntent(input.describe, this.config);
     const visibility = this.resolveVisibility(input.visibility);
-    await this.assertQuota(ctx.principal.tenantId, input.bytes);
     if (input.idempotencyKey) {
       const existing = await sql.get<SessionRow>(
         'SELECT * FROM upload_sessions WHERE tenant_id = ? AND idempotency_key = ?',
@@ -1825,7 +1891,12 @@ export class FileService {
     const partCount = Math.ceil(input.bytes / partSize);
     if (partCount > 10_000) throw fail('FILE_TOO_LARGE');
     const expiresAt = addSeconds(now, this.config.upload.ttlSeconds);
+    const reservedOwner = ownerId || ctx.principal.id;
     await sql.transaction(async () => {
+      await this.assertQuota(ctx, input.bytes, {
+        sql,
+        ownerId: reservedOwner,
+      });
       await sql.run(
         `INSERT INTO files (
           id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
@@ -1835,7 +1906,7 @@ export class FileService {
         [
           fileId,
           ctx.principal.tenantId,
-          ownerId || ctx.principal.id,
+          reservedOwner,
           filename,
           mimeType,
           input.bytes,
@@ -1919,6 +1990,7 @@ export class FileService {
     const now = nowIso();
     const fileId = createId('file');
     const filename = sanitizeFilename(remoteFilename(input.url));
+    const reservedOwner = this.quotaOwnerId(ctx);
     await sql.run(
       `INSERT INTO files (
         id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
@@ -1928,7 +2000,7 @@ export class FileService {
       [
         fileId,
         ctx.principal.tenantId,
-        ctx.principal.id,
+        reservedOwner,
         filename,
         visibility,
         preset,
@@ -2013,13 +2085,18 @@ export class FileService {
         this.config.defaults.maxFileBytes,
       );
       const now = nowIso();
-      await (
-        await this.db()
-      ).run(
-        `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
-         updated_at = ? WHERE id = ?`,
-        [remote.mime, stored.bytes, stored.checksum, key, now, fileId],
-      );
+      const sql = await this.db();
+      await sql.transaction(async () => {
+        await this.assertQuota(ctx, stored.bytes, {
+          sql,
+          excludeFileId: fileId,
+        });
+        await sql.run(
+          `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
+           updated_at = ? WHERE id = ?`,
+          [remote.mime, stored.bytes, stored.checksum, key, now, fileId],
+        );
+      });
       if (await this.acceptOriginal(fileId, key, remote.mime, stored.bytes)) {
         const row = await (
           await this.db()
@@ -2178,12 +2255,13 @@ export class FileService {
     if (input.checksum && input.checksum.toLowerCase() !== checksum)
       throw fail('CHECKSUM_MISMATCH');
     const now = nowIso();
-    await (
-      await this.db()
-    ).transaction(async () => {
-      await (
-        await this.db()
-      ).run(
+    const sql = await this.db();
+    await sql.transaction(async () => {
+      await this.assertQuota(ctx, stored.bytes, {
+        sql,
+        excludeFileId: session.file_id,
+      });
+      await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
         [
           detected,
@@ -2194,22 +2272,14 @@ export class FileService {
           session.file_id,
         ],
       );
-      await (
-        await this.db()
-      ).run('UPDATE upload_sessions SET status = ? WHERE id = ?', [
+      await sql.run('UPDATE upload_sessions SET status = ? WHERE id = ?', [
         'verified',
         session.id,
       ]);
-      await this.audit(
-        await this.db(),
-        ctx.principal,
-        session.file_id,
-        'upload.complete',
-        {
-          checksum,
-          transport: 's3-multipart',
-        },
-      );
+      await this.audit(sql, ctx.principal, session.file_id, 'upload.complete', {
+        checksum,
+        transport: 's3-multipart',
+      });
     });
     assertDetectedSize(
       detected,
@@ -2386,6 +2456,10 @@ export class FileService {
     }
     const now = nowIso();
     await sql.transaction(async () => {
+      await this.assertQuota(ctx, assembled.bytes, {
+        sql,
+        excludeFileId: session.file_id,
+      });
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
          upload_state = 'verified', updated_at = ? WHERE id = ?`,
@@ -3490,32 +3564,38 @@ export class FileService {
     const now = nowIso();
     const fileId = createId('file');
     const filename = sanitizeFilename(input.name ?? 'note.txt');
+    const textBytes = new TextEncoder().encode(input.text).byteLength;
+    const reservedOwner = this.quotaOwnerId(ctx);
     const sql = await this.db();
-    await sql.run(
-      `INSERT INTO files (
-        id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
-        original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
-        pinned, created_at, updated_at, deleted_at, text_content
-      ) VALUES (?, ?, ?, ?, 'text/plain', 'text/plain', 0, NULL, NULL, ?, 'verified', 'ready', NULL, ?, 0, ?, ?, NULL, ?)`,
-      [
+    await sql.transaction(async () => {
+      await this.assertQuota(ctx, textBytes, { sql, ownerId: reservedOwner });
+      await sql.run(
+        `INSERT INTO files (
+          id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+          original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
+          pinned, created_at, updated_at, deleted_at, text_content
+        ) VALUES (?, ?, ?, ?, 'text/plain', 'text/plain', ?, NULL, NULL, ?, 'verified', 'ready', NULL, ?, 0, ?, ?, NULL, ?)`,
+        [
+          fileId,
+          ctx.principal.tenantId,
+          reservedOwner,
+          filename,
+          textBytes,
+          visibility,
+          JSON.stringify({
+            ...hostMetadataRecord(input.attrs ?? input.metadata),
+            filevoraKind: 'text',
+          }),
+          now,
+          now,
+          input.text,
+        ],
+      );
+      await sql.run('UPDATE files SET url_salt = ? WHERE id = ?', [
+        this.freshSalt(),
         fileId,
-        ctx.principal.tenantId,
-        ctx.principal.id,
-        filename,
-        visibility,
-        JSON.stringify({
-          ...hostMetadataRecord(input.attrs ?? input.metadata),
-          filevoraKind: 'text',
-        }),
-        now,
-        now,
-        input.text,
-      ],
-    );
-    await sql.run('UPDATE files SET url_salt = ? WHERE id = ?', [
-      this.freshSalt(),
-      fileId,
-    ]);
+      ]);
+    });
     return this.get(fileId, ctx);
   }
 
@@ -3749,17 +3829,32 @@ export class FileService {
     }
   }
 
-  private async assertQuota(tenantId: string, incoming: number): Promise<void> {
-    const quota = this.config.defaults.tenantQuotaBytes;
-    if (!quota) return;
-    const files = await (
-      await this.db()
-    ).get<{ total: number }>(
-      `SELECT COALESCE(SUM(bytes), 0) AS total FROM files WHERE tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
-      [tenantId],
-    );
-    if (Number(files?.total ?? 0) + incoming > quota)
-      throw fail('QUOTA_EXCEEDED');
+  private resolvedQuota(ctx: RequestContext): ResolvedQuota {
+    return resolveQuota(ctx.policy, this.config.defaults.tenantQuotaBytes);
+  }
+
+  private quotaOwnerId(ctx: RequestContext, explicit?: string): string {
+    return explicit || ctx.ownerId || ctx.policy?.ownerId || ctx.principal.id;
+  }
+
+  /**
+   * Enforce quota. Call inside the same transaction that reserves or raises
+   * counted bytes so check + write stay atomic on this SQL connection.
+   * Across separate processes a small overshoot window remains (especially
+   * under SQLite file locking delays); pending `bytes` still shrink that window.
+   */
+  private async assertQuota(
+    ctx: RequestContext,
+    incoming: number,
+    opts: { excludeFileId?: string; ownerId?: string; sql?: Sql } = {},
+  ): Promise<void> {
+    const sql = opts.sql ?? (await this.db());
+    await assertQuotaLimits(sql, this.resolvedQuota(ctx), {
+      tenantId: ctx.principal.tenantId,
+      ownerId: this.quotaOwnerId(ctx, opts.ownerId),
+      incomingBytes: incoming,
+      ...(opts.excludeFileId ? { excludeFileId: opts.excludeFileId } : {}),
+    });
   }
 
   private resolveVisibility(requested: Visibility | undefined): Visibility {

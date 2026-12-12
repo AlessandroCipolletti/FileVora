@@ -1,0 +1,185 @@
+import { fail } from '../errors/error.js';
+import type { Sql } from '../metadata/sqlite.js';
+import type { UploadPolicy } from '../types/index.js';
+import { NOT_TOMBSTONE_PREDICATE } from './live-file.js';
+
+/** Where the effective tenant (or owner) limit came from. */
+export type QuotaSource = 'policy' | 'config' | 'none';
+
+export interface ResolvedQuota {
+  /** `null` means unlimited. */
+  tenantLimitBytes: number | null;
+  tenantSource: QuotaSource;
+  /** `null` means no owner cap (or unlimited when `ownerSource === 'policy'`). */
+  ownerLimitBytes: number | null;
+  ownerSource: QuotaSource;
+}
+
+/**
+ * Resolve tenant/owner limits: policy wins, then config, else unlimited.
+ * `policy.tenantQuotaBytes === null` → unlimited (ignores config).
+ * `policy.tenantQuotaBytes === undefined` → `defaults.tenantQuotaBytes`.
+ * `policy.ownerQuotaBytes === undefined` → no owner cap.
+ * `policy.ownerQuotaBytes === null` → unlimited for that owner.
+ */
+export function resolveQuota(
+  policy: UploadPolicy | undefined,
+  configTenantQuotaBytes: number | undefined,
+): ResolvedQuota {
+  let tenantLimitBytes: number | null = null;
+  let tenantSource: QuotaSource = 'none';
+  if (policy?.tenantQuotaBytes === null) {
+    tenantLimitBytes = null;
+    tenantSource = 'policy';
+  } else if (
+    typeof policy?.tenantQuotaBytes === 'number' &&
+    Number.isFinite(policy.tenantQuotaBytes)
+  ) {
+    tenantLimitBytes = policy.tenantQuotaBytes;
+    tenantSource = 'policy';
+  } else if (
+    typeof configTenantQuotaBytes === 'number' &&
+    Number.isFinite(configTenantQuotaBytes)
+  ) {
+    tenantLimitBytes = configTenantQuotaBytes;
+    tenantSource = 'config';
+  }
+
+  let ownerLimitBytes: number | null = null;
+  let ownerSource: QuotaSource = 'none';
+  if (policy?.ownerQuotaBytes === null) {
+    ownerLimitBytes = null;
+    ownerSource = 'policy';
+  } else if (
+    typeof policy?.ownerQuotaBytes === 'number' &&
+    Number.isFinite(policy.ownerQuotaBytes)
+  ) {
+    ownerLimitBytes = policy.ownerQuotaBytes;
+    ownerSource = 'policy';
+  }
+
+  return {
+    tenantLimitBytes,
+    tenantSource,
+    ownerLimitBytes,
+    ownerSource,
+  };
+}
+
+/** Snapshot of resolved limits for async jobs (worker has no RequestContext). */
+export function quotaJobFields(resolved: ResolvedQuota): {
+  tenantQuotaBytes: number | null;
+  ownerQuotaBytes: number | null;
+} {
+  return {
+    tenantQuotaBytes:
+      resolved.tenantSource === 'none' ? null : resolved.tenantLimitBytes,
+    ownerQuotaBytes:
+      resolved.ownerSource === 'none' ? null : resolved.ownerLimitBytes,
+  };
+}
+
+/** Rebuild ResolvedQuota from a job payload (or config-only fallback). */
+export function quotaFromJobPayload(
+  payload: Record<string, unknown> | undefined,
+  configTenantQuotaBytes: number | undefined,
+): ResolvedQuota {
+  const raw = payload?.quota;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    const tenant =
+      record.tenantQuotaBytes === null
+        ? null
+        : typeof record.tenantQuotaBytes === 'number'
+          ? record.tenantQuotaBytes
+          : undefined;
+    const owner =
+      record.ownerQuotaBytes === null
+        ? null
+        : typeof record.ownerQuotaBytes === 'number'
+          ? record.ownerQuotaBytes
+          : undefined;
+    return {
+      tenantLimitBytes: tenant === undefined ? null : tenant,
+      tenantSource: tenant === undefined ? 'none' : 'policy',
+      ownerLimitBytes: owner === undefined ? null : owner,
+      ownerSource: owner === undefined ? 'none' : 'policy',
+    };
+  }
+  return resolveQuota(undefined, configTenantQuotaBytes);
+}
+
+export async function sumCountedBytes(
+  sql: Sql,
+  input: {
+    tenantId: string;
+    ownerId?: string;
+    excludeFileId?: string;
+  },
+): Promise<number> {
+  const clauses = [`tenant_id = ?`, NOT_TOMBSTONE_PREDICATE];
+  const params: unknown[] = [input.tenantId];
+  if (input.ownerId) {
+    clauses.push('owner_id = ?');
+    params.push(input.ownerId);
+  }
+  if (input.excludeFileId) {
+    clauses.push('id <> ?');
+    params.push(input.excludeFileId);
+  }
+  const row = await sql.get<{ total: number }>(
+    `SELECT COALESCE(SUM(bytes), 0) AS total FROM files WHERE ${clauses.join(' AND ')}`,
+    params,
+  );
+  return Number(row?.total ?? 0);
+}
+
+/**
+ * Enforce tenant and optional owner quotas against counted originals + pending.
+ * Call inside the same DB transaction that inserts or bumps reserved bytes.
+ */
+export async function assertQuotaLimits(
+  sql: Sql,
+  resolved: ResolvedQuota,
+  input: {
+    tenantId: string;
+    ownerId: string;
+    incomingBytes: number;
+    excludeFileId?: string;
+  },
+): Promise<void> {
+  const incoming = Math.max(0, Math.floor(input.incomingBytes));
+  if (resolved.tenantLimitBytes !== null && resolved.tenantSource !== 'none') {
+    const used = await sumCountedBytes(sql, {
+      tenantId: input.tenantId,
+      ...(input.excludeFileId ? { excludeFileId: input.excludeFileId } : {}),
+    });
+    if (used + incoming > resolved.tenantLimitBytes) {
+      throw fail('QUOTA_EXCEEDED', {
+        context: {
+          limitBytes: resolved.tenantLimitBytes,
+          usedBytes: used,
+          requestedBytes: incoming,
+          scope: 'tenant',
+        },
+      });
+    }
+  }
+  if (resolved.ownerLimitBytes !== null && resolved.ownerSource !== 'none') {
+    const used = await sumCountedBytes(sql, {
+      tenantId: input.tenantId,
+      ownerId: input.ownerId,
+      ...(input.excludeFileId ? { excludeFileId: input.excludeFileId } : {}),
+    });
+    if (used + incoming > resolved.ownerLimitBytes) {
+      throw fail('QUOTA_EXCEEDED', {
+        context: {
+          limitBytes: resolved.ownerLimitBytes,
+          usedBytes: used,
+          requestedBytes: incoming,
+          scope: 'owner',
+        },
+      });
+    }
+  }
+}

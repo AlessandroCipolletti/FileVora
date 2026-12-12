@@ -24,6 +24,7 @@ import {
   pdfStillPresetFromPayload,
   audioToolPresetFromPayload,
 } from '../presets/expand.js';
+import { assertQuotaLimits, quotaFromJobPayload } from '../server/quota.js';
 import { applyAssetTransform } from '../transform/apply.js';
 import type { FileTransformOperation } from '../transform/schema.js';
 import {
@@ -359,10 +360,26 @@ async function executeJob(
         body: merged,
         contentType: 'application/pdf',
       });
-      await sql.run(
-        `UPDATE files SET bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
-        [merged.byteLength, sha256(merged), key, nowIso(), data.fileId],
+      const mergeQuota = quotaFromJobPayload(
+        data.payload,
+        config.defaults.tenantQuotaBytes,
       );
+      const mergeOwner =
+        typeof data.payload.ownerId === 'string'
+          ? data.payload.ownerId
+          : data.tenantId;
+      await sql.transaction(async () => {
+        await assertQuotaLimits(sql, mergeQuota, {
+          tenantId: data.tenantId,
+          ownerId: mergeOwner,
+          incomingBytes: merged.byteLength,
+          excludeFileId: data.fileId,
+        });
+        await sql.run(
+          `UPDATE files SET bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
+          [merged.byteLength, sha256(merged), key, nowIso(), data.fileId],
+        );
+      });
       if (await fileIsTrashed(sql, data.fileId)) {
         return { skipped: true, reason: 'trashed' };
       }
@@ -400,6 +417,14 @@ async function executeJob(
       if (await fileIsTrashed(sql, data.fileId)) {
         return { skipped: true, reason: 'trashed' };
       }
+      const splitQuota = quotaFromJobPayload(
+        data.payload,
+        config.defaults.tenantQuotaBytes,
+      );
+      const splitOwner =
+        typeof data.payload.ownerId === 'string'
+          ? data.payload.ownerId
+          : data.tenantId;
       for (let index = 0; index < pieces.length; index += 1) {
         const piece = pieces[index];
         const target = outputs[index] as { assetId?: string } | undefined;
@@ -415,17 +440,25 @@ async function executeJob(
           body: piece,
           contentType: 'application/pdf',
         });
-        await sql.run(
-          `UPDATE files SET bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ? WHERE id = ? AND tenant_id = ?`,
-          [
-            piece.byteLength,
-            sha256(piece),
-            key,
-            nowIso(),
-            target.assetId,
-            data.tenantId,
-          ],
-        );
+        await sql.transaction(async () => {
+          await assertQuotaLimits(sql, splitQuota, {
+            tenantId: data.tenantId,
+            ownerId: splitOwner,
+            incomingBytes: piece.byteLength,
+            excludeFileId: target.assetId,
+          });
+          await sql.run(
+            `UPDATE files SET bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ? WHERE id = ? AND tenant_id = ?`,
+            [
+              piece.byteLength,
+              sha256(piece),
+              key,
+              nowIso(),
+              target.assetId,
+              data.tenantId,
+            ],
+          );
+        });
         await ensureDescription(sql, storage, config, target.assetId);
       }
       if (await fileIsTrashed(sql, data.fileId)) {
@@ -485,7 +518,12 @@ async function executeJob(
           sourceKey?: string;
           mime?: string;
           operations?: FileTransformOperation[];
+          ownerId?: string;
         };
+        const transformQuota = quotaFromJobPayload(
+          data.payload,
+          config.defaults.tenantQuotaBytes,
+        );
         await applyAssetTransform({
           sql,
           storage,
@@ -501,6 +539,11 @@ async function executeJob(
           operations: jobPayload.operations ?? [],
           exif: config.safety.exif,
           ...(config.safety.scanner ? { scanner: config.safety.scanner } : {}),
+          quota: transformQuota,
+          ownerId:
+            typeof jobPayload.ownerId === 'string'
+              ? jobPayload.ownerId
+              : data.tenantId,
         });
         if (await fileIsTrashed(sql, data.fileId)) {
           return { skipped: true, reason: 'trashed' };
