@@ -70,6 +70,8 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_INACTIVITY_EVIDENCE` | `retention.inactivityEvidence` | `application-touch` | `stable` |
 | `FILEVORA_RETENTION_GRACE_DAYS` | `retention.gracePeriodDays` | `7` | `stable` |
 | `FILEVORA_CLEANUP_INTERVAL_MINUTES` | `retention.cleanupIntervalMinutes` | `60` | `stable` |
+| `FILEVORA_TRASH_ENABLED` | `trash.enabled` | `false` | `stable` |
+| `FILEVORA_TRASH_RETENTION_DAYS` | `trash.retentionDays` | `30` | `stable` |
 | `FILEVORA_DESCRIBE_FILES` | `descriptions.enabled` | `false` | `stable` |
 | `FILEVORA_GEMINI_API_KEY` | `descriptions.apiKey` | — | `stable` |
 | `FILEVORA_GEMINI_MODEL` | `descriptions.model` | `gemini-3.5-flash-lite` | `stable` |
@@ -137,4 +139,5 @@ These options are passed in TypeScript (`FilesOptions`) and do not have environm
 - **Descriptions & semantic search (experimental)**: `FILEVORA_GEMINI_API_KEY` enables asset descriptions and semantic search. `FILEVORA_DESCRIBE_FILES` defaults to `false`. `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `FILEVORA_DESCRIBE_VIDEO_HEIGHT` defaults to `720`. Semantic search is **experimental** (excluded from the 1.0 semver stability promise) and uses `FILEVORA_EMBEDDING_MODEL` (`gemini-embedding-2`), `FILEVORA_EMBEDDING_DIMENSIONS` (`768`), `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` (`0.65`), and `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` (`100`). See `docs/descriptions.md` and `docs/search.md`.
 - **AI diagnostics (experimental)**: `FILEVORA_DIAGNOSTICS_AI_*` (`diagnostics.aiEnabled`, `diagnostics.aiProvider`, `diagnostics.aiModel`, `diagnostics.aiMaxCostUsd`, `diagnostics.aiRedact`) and `explainError(error, explainer?)` are **experimental** (in-process `Explainer` hook only; no built-in LLM provider client). See `adr/0030-experimental-features.md`.
 - **Delivery & cache**: Private downloads use `FILEVORA_SIGNING_SECRET` (comma-separated for key rotation). `FILEVORA_DEFAULT_VISIBILITY` defaults to `private`. `FILEVORA_DELIVERY_URL_CACHE_ENABLED` defaults to `true`, with TTL `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` (`300`), stored in Redis under `filevora:delivery:`. See `docs/access-control.md`.
+- **Trash**: `FILEVORA_TRASH_ENABLED` (`trash.enabled`, default `false`) only changes what `DELETE /files/:fileId` / `files.delete()` does — permanent by default, soft-trash when enabled. Explicit trash/restore/purge APIs always work. `FILEVORA_TRASH_RETENTION_DAYS` (`trash.retentionDays`, default `30`, range 1–3650) sets `purge_after` for user trash; retention-trashed files still use `retention.gracePeriodDays`. See [ADR 0033](../adr/0033-trash-and-restore.md).
 - **Remote URL import**: `POST /files/from-url` imports an http or https file URL. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or `FILEVORA_MAX_FILE_BYTES`, whichever is smaller). Private addresses are blocked unless `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (redirects can never target private addresses).

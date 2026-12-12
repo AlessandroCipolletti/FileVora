@@ -312,6 +312,14 @@ export function buildConfigSchema(): Record<string, unknown> {
           },
         },
       },
+      trash: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          enabled: { type: 'boolean' },
+          retentionDays: { type: 'integer', minimum: 1, maximum: 3650 },
+        },
+      },
       descriptions: {
         type: 'object',
         additionalProperties: false,

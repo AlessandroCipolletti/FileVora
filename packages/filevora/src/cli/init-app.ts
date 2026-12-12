@@ -264,6 +264,9 @@ function envTemplate(databaseUrl?: string): string {
     '# FILEVORA_DESCRIBE_FILES=false',
     'FILEVORA_DEFAULT_VISIBILITY=private',
     'FILEVORA_SIGNING_SECRET=replace-with-a-long-random-string',
+    '# Trash: when true, DELETE soft-trashes instead of permanently deleting.',
+    'FILEVORA_TRASH_ENABLED=false',
+    '# FILEVORA_TRASH_RETENTION_DAYS=30',
   ];
   return `${lines.join('\n')}\n`;
 }

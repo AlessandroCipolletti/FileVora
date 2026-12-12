@@ -257,9 +257,13 @@
         "module": "filevora/types",
         "symbols": [
           "AbortMultipartInput",
+          "BatchFileOpResult",
           "CompleteMultipartInput",
+          "DeleteFileOptions",
           "DeliveryResult",
           "DeliveryTarget",
+          "EmptyTrashOptions",
+          "EmptyTrashReport",
           "FileInfo",
           "FileKind",
           "FileOperation",
@@ -271,6 +275,7 @@
           "FileTransformOperation",
           "FileVariant",
           "FileVersionInfo",
+          "GetFileOptions",
           "InactivityEvidence",
           "JobState",
           "MetadataExport",
@@ -303,6 +308,8 @@
           "StorageDriver",
           "StoredObject",
           "TransformRecipe",
+          "TrashReason",
+          "TrashedListFilter",
           "Upload",
           "UploadPartRecord",
           "UploadPolicy",
@@ -1166,6 +1173,14 @@
         "type": "number"
       },
       {
+        "key": "trash.enabled",
+        "type": "boolean"
+      },
+      {
+        "key": "trash.retentionDays",
+        "type": "number"
+      },
+      {
         "key": "descriptions.enabled",
         "type": "boolean"
       },
@@ -1915,6 +1930,24 @@
           "480"
         ],
         "default": 480
+      },
+      {
+        "key": "FILEVORA_TRASH_ENABLED",
+        "option": "trash.enabled",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false
+      },
+      {
+        "key": "FILEVORA_TRASH_RETENTION_DAYS",
+        "option": "trash.retentionDays",
+        "type": "string",
+        "default": 30
       },
       {
         "key": "FILEVORA_TYPE_MAX_BYTES",

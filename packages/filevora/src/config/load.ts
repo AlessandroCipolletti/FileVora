@@ -96,6 +96,10 @@ export interface ResolvedConfig {
     keepOriginal: boolean;
     cleanupIntervalMinutes: number;
   };
+  trash: {
+    enabled: boolean;
+    retentionDays: number;
+  };
   descriptions: {
     enabled: boolean;
     apiKey: string;
@@ -339,6 +343,14 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         : {}),
       ...(e.FILEVORA_CLEANUP_INTERVAL_MINUTES !== undefined
         ? { cleanupIntervalMinutes: e.FILEVORA_CLEANUP_INTERVAL_MINUTES }
+        : {}),
+    },
+    trash: {
+      ...(e.FILEVORA_TRASH_ENABLED !== undefined
+        ? { enabled: e.FILEVORA_TRASH_ENABLED }
+        : {}),
+      ...(e.FILEVORA_TRASH_RETENTION_DAYS !== undefined
+        ? { retentionDays: e.FILEVORA_TRASH_RETENTION_DAYS }
         : {}),
     },
     ...(e.FILEVORA_DESCRIBE_FILES !== undefined ||
@@ -775,6 +787,10 @@ export function resolveConfig(
       gracePeriodDays: input.retention?.gracePeriodDays ?? 7,
       keepOriginal: input.retention?.keepOriginal ?? true,
       cleanupIntervalMinutes: input.retention?.cleanupIntervalMinutes ?? 60,
+    },
+    trash: {
+      enabled: input.trash?.enabled ?? false,
+      retentionDays: input.trash?.retentionDays ?? 30,
     },
     descriptions: {
       enabled: input.descriptions?.enabled ?? false,

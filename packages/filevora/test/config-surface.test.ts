@@ -81,6 +81,8 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_INACTIVITY_EVIDENCE: 'url-issued',
   FILEVORA_RETENTION_GRACE_DAYS: '3',
   FILEVORA_CLEANUP_INTERVAL_MINUTES: '30',
+  FILEVORA_TRASH_ENABLED: 'true',
+  FILEVORA_TRASH_RETENTION_DAYS: '14',
   FILEVORA_DIAGNOSTICS_AI_ENABLED: 'true',
   FILEVORA_DIAGNOSTICS_AI_PROVIDER: 'gemini',
   FILEVORA_DIAGNOSTICS_AI_MODEL: 'gemini-2.5-flash',
@@ -122,6 +124,19 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: '0.7',
   FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '50',
 };
+
+test('trash config defaults when unset', () => {
+  const resolved = resolveConfig(
+    {
+      database: { url: 'sqlite://./trash-defaults.sqlite' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
+      storage: { s3: { bucket: 'trash-defaults', region: 'us-east-1' } },
+    },
+    {},
+  );
+  assert.equal(resolved.trash.enabled, false);
+  assert.equal(resolved.trash.retentionDays, 30);
+});
 
 test('every manifest env var is in ENV_OPTION_MAP and read by resolveConfig', () => {
   const manifest = readManifest();

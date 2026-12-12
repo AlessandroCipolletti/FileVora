@@ -57,7 +57,9 @@ export type FileOperation =
   | 'file.read'
   | 'file.list'
   | 'file.delete'
+  | 'file.trash'
   | 'file.restore'
+  | 'file.purge'
   | 'file.touch'
   | 'file.visibility'
   | 'delivery.sign'
@@ -69,6 +71,7 @@ export type FileOperation =
   | 'webhook.register'
   | 'retention.read'
   | 'retention.run'
+  | 'trash.empty'
   | 'metadata.export'
   | 'metadata.import';
 
@@ -124,6 +127,9 @@ export interface FileInfo {
   updatedAt?: string;
 }
 
+/** Why a file entered trash (`user` action or retention policy). */
+export type TrashReason = 'user' | 'retention';
+
 export interface FileRecord {
   id: string;
   tenantId: string;
@@ -150,6 +156,12 @@ export interface FileRecord {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** ISO timestamp when the file entered trash; null when live. */
+  trashedAt?: string | null;
+  /** Earliest ISO time automatic purge may permanently delete the file. */
+  purgeAfter?: string | null;
+  /** Why the file was trashed; null when not in trash. */
+  trashReason?: TrashReason | null;
   description?: {
     long: string | null;
     short: string | null;
@@ -330,6 +342,47 @@ export interface SemanticSearchFilesPage {
 
 export type InactivityEvidence =
   'application-touch' | 'url-issued' | 'proxy-access';
+
+/** List filter for trashed rows (`exclude` is the default when omitted). */
+export type TrashedListFilter = 'exclude' | 'include' | 'only';
+
+/** Options for `files.delete` when trash is enabled. */
+export interface DeleteFileOptions {
+  /** Bypass trash and permanently purge. */
+  permanent?: boolean;
+}
+
+/** Options for `files.get` / `files.getMany` trash visibility. */
+export interface GetFileOptions {
+  /** Return a trashed file instead of `FILE_NOT_FOUND`. */
+  includeTrashed?: boolean;
+}
+
+/** Options for emptying the tenant trash. */
+export interface EmptyTrashOptions {
+  /** Limit purge to one owner's trashed files. */
+  ownerId?: string;
+  /** Count eligible files without deleting. */
+  dryRun?: boolean;
+}
+
+/** Per-id outcome for `trashMany` / `restoreMany`. */
+export interface BatchFileOpResult {
+  fileId: string;
+  ok: boolean;
+  errorCode?: string;
+}
+
+/** Report from `files.emptyTrash`. */
+export interface EmptyTrashReport {
+  dryRun: boolean;
+  filesPurged: number;
+  bytesPurged: number;
+  items: Array<{
+    fileId: string;
+    bytes: number;
+  }>;
+}
 
 export interface RetentionReport {
   dryRun: boolean;

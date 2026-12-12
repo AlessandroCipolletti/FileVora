@@ -157,6 +157,13 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    trash: z
+      .object({
+        enabled: z.boolean().optional(),
+        retentionDays: z.number().int().min(1).max(3650).optional(),
+      })
+      .strict()
+      .optional(),
     descriptions: z
       .object({
         enabled: z.boolean().optional(),
@@ -305,6 +312,8 @@ const envShape = {
     .optional(),
   FILEVORA_RETENTION_GRACE_DAYS: byteString.optional(),
   FILEVORA_CLEANUP_INTERVAL_MINUTES: byteString.optional(),
+  FILEVORA_TRASH_ENABLED: boolString.optional(),
+  FILEVORA_TRASH_RETENTION_DAYS: byteString.optional(),
   FILEVORA_DESCRIBE_FILES: boolString.optional(),
   FILEVORA_GEMINI_API_KEY: z.string().optional(),
   FILEVORA_GEMINI_MODEL: z.string().optional(),
@@ -492,6 +501,11 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_CLEANUP_INTERVAL_MINUTES: {
     option: 'retention.cleanupIntervalMinutes',
     default: 60,
+  },
+  FILEVORA_TRASH_ENABLED: { option: 'trash.enabled', default: false },
+  FILEVORA_TRASH_RETENTION_DAYS: {
+    option: 'trash.retentionDays',
+    default: 30,
   },
   FILEVORA_DESCRIBE_FILES: { option: 'descriptions.enabled', default: false },
   FILEVORA_GEMINI_API_KEY: { option: 'descriptions.apiKey', default: null },
