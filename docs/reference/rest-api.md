@@ -25,10 +25,16 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `POST` | `/files/from-url` | `file.import` | `principal` | `stable` |
 | `POST` | `/files/text` | `file.import` | `principal` | `stable` |
 | `POST` | `/files/batch` | `file.read` | `principal` | `stable` |
+| `POST` | `/files/trash` | `file.trash` | `principal` | `stable` |
+| `POST` | `/files/restore` | `file.restore` | `principal` | `stable` |
+| `POST` | `/trash/empty` | `trash.empty` | `principal` | `stable` |
 | `GET` | `/files` | `file.list` | `principal` | `stable` |
 | `POST` | `/files/semantic-search` | `file.list` | `principal` | `experimental` |
 | `GET` | `/files/:fileId` | `file.read` | `principal` | `stable` |
 | `DELETE` | `/files/:fileId` | `file.delete` | `principal` | `stable` |
+| `POST` | `/files/:fileId/trash` | `file.trash` | `principal` | `stable` |
+| `POST` | `/files/:fileId/restore` | `file.restore` | `principal` | `stable` |
+| `POST` | `/files/:fileId/purge` | `file.purge` | `principal` | `stable` |
 | `GET` | `/files/:fileId/versions` | `delivery.sign` | `principal` | `stable` |
 | `POST` | `/files/merge-pdf` | `process.request` | `principal` | `stable` |
 | `POST` | `/files/:fileId/split` | `process.request` | `principal` | `stable` |

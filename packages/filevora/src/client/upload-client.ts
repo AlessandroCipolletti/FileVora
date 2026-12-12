@@ -65,7 +65,11 @@ export interface ListFilesQuery {
   visibility?: string;
   preset?: string;
   hasDescription?: boolean;
-  sort?: 'created' | 'updated' | 'size' | 'filename';
+  favorited?: boolean;
+  includeHidden?: boolean;
+  /** Trash visibility: default `exclude`. Use `only` for the Deleted view. */
+  trashed?: 'exclude' | 'include' | 'only';
+  sort?: 'created' | 'updated' | 'size' | 'filename' | 'trashedAt';
   order?: 'asc' | 'desc';
 }
 
@@ -693,6 +697,39 @@ export function createUploadClient(options: UploadClientOptions) {
     );
   }
 
+  async function trash(fileId: string) {
+    return request(
+      doFetch,
+      `${endpoint}/files/${encodeURIComponent(fileId)}/trash`,
+      {
+        method: 'POST',
+        headers: await headers(options.headers),
+      },
+    );
+  }
+
+  async function restore(fileId: string) {
+    return request(
+      doFetch,
+      `${endpoint}/files/${encodeURIComponent(fileId)}/restore`,
+      {
+        method: 'POST',
+        headers: await headers(options.headers),
+      },
+    );
+  }
+
+  async function purge(fileId: string) {
+    return request(
+      doFetch,
+      `${endpoint}/files/${encodeURIComponent(fileId)}/purge`,
+      {
+        method: 'POST',
+        headers: await headers(options.headers),
+      },
+    );
+  }
+
   async function fetchSigned(url: string, init?: RequestInit) {
     const response = await doFetch(url, init);
     if (!response.ok) {
@@ -711,6 +748,9 @@ export function createUploadClient(options: UploadClientOptions) {
     list,
     semanticSearch,
     describe,
+    trash,
+    restore,
+    purge,
     fromUrl,
     transform,
     waitForProcessing,

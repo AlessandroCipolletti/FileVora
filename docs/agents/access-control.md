@@ -19,5 +19,6 @@ No users, teams, or roles. The host authenticates. Filevora only distinguishes `
 - Doctor check `signing` warns `DOCTOR_SIGNING_SECRET` when private mode has no secret. Init writes the secret and `FILEVORA_DEFAULT_VISIBILITY=private`.
 
 - `POST /retention/cleanup` is disabled by default (`allowRetentionCleanup: false`) and returns `403 FORBIDDEN`. Opt in with `allowRetentionCleanup: true` on `createFilesHandler` and gate `operation === 'retention.run'` in `authorize` to admin/cron principals.
+- Trash authorize ops: `file.trash`, `file.restore`, `file.purge`, `trash.empty`. `POST /trash/empty` has no handler disable flag — gate `trash.empty` in `authorize` (admins). Optional `ownerId` / `dryRun` on the body.
 
 Human table and examples: [docs/access-control.md](../access-control.md).

@@ -69,3 +69,9 @@ Tests can mint a URL with `signTestDeliveryUrl` from `filevora/testing`. The tes
 
 `POST /retention/cleanup` is disabled by default in `createFilesHandler` and returns `403 FORBIDDEN`. To expose it over HTTP, pass `allowRetentionCleanup: true` to `createFilesHandler` and restrict `operation === 'retention.run'` in your `authorize` callback to admin or cron principals.
 
+## Trash routes
+
+Trash, restore, purge, and empty-trash use dedicated authorize operations: `file.trash`, `file.restore`, `file.purge`, and `trash.empty`. Hosts typically allow users to trash and restore their own files, and restrict `file.purge` / `trash.empty` to admins.
+
+`POST /trash/empty` is tenant-wide and destructive. Unlike retention cleanup, there is no `allowRetentionCleanup`-style handler flag — gate it only in `authorize` (`operation === 'trash.empty'`). Optional body `ownerId` narrows the purge to one owner; `dryRun: true` counts without deleting.
+

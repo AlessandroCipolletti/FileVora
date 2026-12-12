@@ -39,6 +39,10 @@ export interface FilesHandlerOptions {
   /**
    * Opt-in gate for `POST /retention/cleanup`. Defaults to `false`, which returns
    * 403 FORBIDDEN even when `authorize` would allow `retention.run`.
+   *
+   * `POST /trash/empty` has no equivalent handler flag — gate it in `authorize`
+   * with `operation === 'trash.empty'` (typically admins only). Optional body
+   * `ownerId` narrows the purge; `dryRun` counts without deleting.
    */
   allowRetentionCleanup?: boolean;
 }
@@ -461,18 +465,61 @@ async function dispatch(
       requestId,
     );
   }
-  if (route.name === 'get' && route.fileId) {
-    const detailed =
-      new URL(request.url).searchParams.get('detailed') !== 'false';
+  if (route.name === 'trash-many') {
+    const body = (await request.json().catch(() => ({}))) as {
+      fileIds?: unknown;
+    };
+    const ids = Array.isArray(body.fileIds) ? (body.fileIds as string[]) : [];
+    return json(await options.files.trashMany(ids, ctx), 200, requestId);
+  }
+  if (route.name === 'restore-many') {
+    const body = (await request.json().catch(() => ({}))) as {
+      fileIds?: unknown;
+    };
+    const ids = Array.isArray(body.fileIds) ? (body.fileIds as string[]) : [];
+    return json(await options.files.restoreMany(ids, ctx), 200, requestId);
+  }
+  if (route.name === 'empty-trash') {
+    const body = asRecord(await readJson(request));
     return json(
-      await options.files.get(route.fileId, ctx, { detailed }),
+      await options.files.emptyTrash(ctx, {
+        ...(typeof body.ownerId === 'string' ? { ownerId: body.ownerId } : {}),
+        ...(body.dryRun === true ? { dryRun: true } : {}),
+      }),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'get' && route.fileId) {
+    const params = new URL(request.url).searchParams;
+    const detailed = params.get('detailed') !== 'false';
+    const includeTrashed = params.get('trashed') === 'include';
+    return json(
+      await options.files.get(route.fileId, ctx, {
+        detailed,
+        ...(includeTrashed ? { includeTrashed: true } : {}),
+      }),
       200,
       requestId,
     );
   }
   if (route.name === 'delete' && route.fileId) {
-    await options.files.delete(route.fileId, ctx);
+    const permanent =
+      new URL(request.url).searchParams.get('permanent') === 'true';
+    await options.files.delete(route.fileId, ctx, {
+      ...(permanent ? { permanent: true } : {}),
+    });
     return json({ deleted: true }, 200, requestId);
+  }
+  if (route.name === 'trash' && route.fileId) {
+    return json(await options.files.trash(route.fileId, ctx), 200, requestId);
+  }
+  if (route.name === 'restore' && route.fileId) {
+    return json(await options.files.restore(route.fileId, ctx), 200, requestId);
+  }
+  if (route.name === 'purge' && route.fileId) {
+    await options.files.purge(route.fileId, ctx);
+    return json({ purged: true }, 200, requestId);
   }
   if (route.name === 'progress' && route.fileId) {
     const wantsJson = (request.headers.get('accept') ?? '').includes(

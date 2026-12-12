@@ -57,6 +57,16 @@ export {
   type FileTransformInput,
   type FileTransformOperation,
 } from '../transform/schema.js';
+export type {
+  BatchFileOpResult,
+  DeleteFileOptions,
+  EmptyTrashOptions,
+  EmptyTrashReport,
+  FileRecord,
+  GetFileOptions,
+  TrashReason,
+  TrashedListFilter,
+} from '../types/index.js';
 export type { FilesOptions, ResolvedConfig };
 export { redactConfig } from '../config/load.js';
 export { FileSdkError, isFileSdkError } from '../errors/error.js';

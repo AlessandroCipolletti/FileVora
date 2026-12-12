@@ -30,6 +30,81 @@ test('route ordering: /uploads/direct matches direct-upload before /uploads/:upl
   assert.equal(matchRoute('POST', '/files/from-url')?.name, 'from-url');
 });
 
+test('route ordering: static trash paths do not collide with /files/:fileId', () => {
+  assert.equal(matchRoute('POST', '/files/trash')?.name, 'trash-many');
+  assert.equal(matchRoute('POST', '/files/trash')?.operation, 'file.trash');
+  assert.equal(matchRoute('POST', '/files/restore')?.name, 'restore-many');
+  assert.equal(matchRoute('POST', '/files/restore')?.operation, 'file.restore');
+  assert.equal(matchRoute('POST', '/trash/empty')?.name, 'empty-trash');
+  assert.equal(matchRoute('POST', '/trash/empty')?.operation, 'trash.empty');
+
+  const trashOne = matchRoute('POST', '/files/file_abc/trash');
+  assert.equal(trashOne?.name, 'trash');
+  assert.equal(trashOne?.fileId, 'file_abc');
+  assert.equal(trashOne?.operation, 'file.trash');
+
+  const restoreOne = matchRoute('POST', '/files/file_abc/restore');
+  assert.equal(restoreOne?.name, 'restore');
+  assert.equal(restoreOne?.fileId, 'file_abc');
+  assert.equal(restoreOne?.operation, 'file.restore');
+
+  const purgeOne = matchRoute('POST', '/files/file_abc/purge');
+  assert.equal(purgeOne?.name, 'purge');
+  assert.equal(purgeOne?.fileId, 'file_abc');
+  assert.equal(purgeOne?.operation, 'file.purge');
+
+  assert.equal(matchRoute('DELETE', '/files/file_abc')?.name, 'delete');
+  assert.equal(
+    matchRoute('DELETE', '/files/file_abc')?.operation,
+    'file.delete',
+  );
+  assert.equal(matchRoute('GET', '/files')?.name, 'list');
+});
+
+test('POST /trash/empty is gated only by authorize (no handler disable flag)', async () => {
+  const harness = await createTestFiles();
+  try {
+    const seen: string[] = [];
+    const handler = createFilesHandler({
+      files: harness.files,
+      authenticate: async () => ({ id: 'admin_1', tenantId: 't_1' }),
+      authorize: async ({ operation }) => {
+        seen.push(operation);
+        return operation !== 'trash.empty';
+      },
+      policy: async () => ({}),
+    });
+    const denied = await handler(
+      new Request('http://localhost/trash/empty', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ dryRun: true }),
+      }),
+    );
+    assert.equal(denied.status, 403);
+    assert.ok(seen.includes('trash.empty'));
+
+    const allowedHandler = createFilesHandler({
+      files: harness.files,
+      authenticate: async () => ({ id: 'admin_1', tenantId: 't_1' }),
+      authorize: async () => true,
+      policy: async () => ({}),
+    });
+    const allowed = await allowedHandler(
+      new Request('http://localhost/trash/empty', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ dryRun: true }),
+      }),
+    );
+    assert.equal(allowed.status, 200);
+    const body = (await allowed.json()) as { dryRun?: boolean };
+    assert.equal(body.dryRun, true);
+  } finally {
+    await harness.close();
+  }
+});
+
 test('POST /retention/cleanup is gated by allowRetentionCleanup (default false)', async () => {
   const harness = await createTestFiles();
   try {

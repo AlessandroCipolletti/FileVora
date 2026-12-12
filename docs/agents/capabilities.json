@@ -203,18 +203,24 @@
       {
         "module": "filevora/server",
         "symbols": [
+          "BatchFileOpResult",
           "CleanupReport",
           "CreateUploadInput",
+          "DeleteFileOptions",
           "DeliveryClaims",
           "DirectUploadGrant",
           "DoctorReport",
+          "EmptyTrashOptions",
+          "EmptyTrashReport",
           "Explainer",
+          "FileRecord",
           "FileSdkError",
           "FileTransform",
           "FileTransformInput",
           "FileTransformOperation",
           "Files",
           "FilesOptions",
+          "GetFileOptions",
           "ListQueryInput",
           "OpenedContent",
           "PresetSummary",
@@ -224,6 +230,8 @@
           "ResolvedConfig",
           "TransformLaunch",
           "TransformRequest",
+          "TrashReason",
+          "TrashedListFilter",
           "WEBHOOK_EVENT_NAMES",
           "WatchProgressOptions",
           "WebhookBody",
@@ -508,6 +516,49 @@
         }
       },
       {
+        "method": "POST",
+        "path": "/files/trash",
+        "operation": "file.trash",
+        "auth": "principal",
+        "request": {
+          "body": {
+            "fileIds": "string[]"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "BatchFileOpResult[]"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/restore",
+        "operation": "file.restore",
+        "auth": "principal",
+        "request": {
+          "body": {
+            "fileIds": "string[]"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "BatchFileOpResult[]"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/trash/empty",
+        "operation": "trash.empty",
+        "auth": "principal",
+        "request": {
+          "body": "{ ownerId?: string, dryRun?: boolean }?"
+        },
+        "response": {
+          "status": 200,
+          "body": "EmptyTrashReport"
+        }
+      },
+      {
         "method": "GET",
         "path": "/files",
         "operation": "file.list",
@@ -540,7 +591,8 @@
             "hasDescription": "boolean?",
             "favorited": "boolean?",
             "includeHidden": "boolean?",
-            "sort": "created|updated|size|filename?",
+            "trashed": "exclude|include|only?",
+            "sort": "created|updated|size|filename|trashedAt?",
             "order": "asc|desc?",
             "tag": "string?"
           }
@@ -597,6 +649,10 @@
         "request": {
           "params": {
             "fileId": "string"
+          },
+          "query": {
+            "detailed": "boolean?",
+            "trashed": "include?"
           }
         },
         "response": {
@@ -612,11 +668,59 @@
         "request": {
           "params": {
             "fileId": "string"
+          },
+          "query": {
+            "permanent": "boolean?"
           }
         },
         "response": {
-          "status": 204,
-          "body": null
+          "status": 200,
+          "body": "{ deleted: true }"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/:fileId/trash",
+        "operation": "file.trash",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "fileId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/:fileId/restore",
+        "operation": "file.restore",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "fileId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/:fileId/purge",
+        "operation": "file.purge",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "fileId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "{ purged: true }"
         }
       },
       {
