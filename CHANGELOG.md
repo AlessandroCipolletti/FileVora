@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Flipped maintenance status from `pre-1.0` to `active`.** Matches the stable `1.x` line after `1.0.0`; regenerates the README maintenance section.
+
 ## 1.0.0 - 2026-12-12
 
 Upgrading from `0.5.x`? Follow the step-by-step [Migrating to 1.0](docs/migrating-to-1.0.md) guide.
@@ -20,7 +24,7 @@ Upgrading from `0.5.x`? Follow the step-by-step [Migrating to 1.0](docs/migratin
 
 ### Changed
 
-- **Recorded Boostrad production usage and flipped maintenance status to `active`.** [Boostrad](https://boostrad.ai) runs Filevora `1.0.0` in production since 2026-12-11; `docs/agents/capabilities.hand.json` and the generated README production/maintenance sections now say so.
+- **Recorded Boostrad production usage.** [Boostrad](https://boostrad.ai) runs Filevora `1.0.0` in production since 2026-12-11; `docs/agents/capabilities.hand.json` and the generated README production section now say so.
 - **Added 0.5.x -> 1.0 schema upgrade tests and ongoing CI schema-drift check.** Committed a static 0.5.5 schema DDL + seeded data fixture (`packages/filevora/test/fixtures/schema-0.5.x.json`) covering all five host tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`), added upgrade tests (`packages/filevora/test/schema-upgrade.test.ts`) verifying lossless migration and idempotency across SQLite, PostgreSQL, and MySQL, and wired `pnpm schema:check` (`scripts/check-schema-drift.ts`) into `pnpm run ci` and GitHub Actions so schema changes without updating the upgrade fixture fail CI.
 - **Added `docs/stability.md` and `adr/0032-stability-policy.md` (superseding `adr/0015-support-policy.md`).** Defined the `1.x` public API boundary, non-public surfaces, semver rules, deprecation policy (`>=1` minor release, `doctor` warnings, removal in next major), forward-only additive database migrations, Node `>=22.13` floor, and the complete audited safe defaults table; linked from `README.md`, `llms.txt`, `llms-full.txt`, `skills/filevora/SKILL.md`, and `AGENTS.md`.
 - **Added `experimental` feature status to the capability manifest and marked `semanticSearch` and `aiDiagnostics` experimental.** Features marked `experimental` in `docs/agents/capabilities.json` are shipped and covered by automated tests, but excluded from the 1.0 semver stability promise. Added `@experimental` JSDoc to semantic search and `explainError`/`Explainer` APIs, marked `POST /files/semantic-search`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`, `FILEVORA_DIAGNOSTICS_AI_*`, and MCP tool `semantic_search_files` as experimental across OpenAPI, reference docs, `README.md`, `llms.txt`, `llms-full.txt`, `skills/filevora/SKILL.md`, and `filevora.integration.json`, removed unused duplicate legacy webhook helpers (`signWebhook`, `verifyWebhook`, `assertWebhookTarget`) from `src/diagnostics/explain.ts`, and added an automated doc test enforcing experimental labeling. See [ADR 0030](adr/0030-experimental-features.md).
