@@ -411,14 +411,20 @@ async function verifyUpgrade(options: {
     );
 
     // List queries exercising tags and favorites tables.
-    // Until trash live-file filtering (step 03), the migrated grace row is visible
-    // because deleted_at was cleared; tombstone stays hidden.
+    // Migrated grace row is trashed (invisible by default); tombstone stays hidden.
     const allAssets = await files.list({}, { principal });
     const listedIds = allAssets.items.map((item) => item.id).sort();
     assert.ok(listedIds.includes('file_05x_photo_01'));
     assert.ok(listedIds.includes('file_05x_doc_02'));
-    assert.ok(listedIds.includes('file_05x_grace_03'));
+    assert.equal(listedIds.includes('file_05x_grace_03'), false);
     assert.equal(listedIds.includes('file_05x_tombstone_04'), false);
+    const trashOnly = await files.list({ trashed: 'only' }, { principal });
+    assert.ok(trashOnly.items.some((item) => item.id === 'file_05x_grace_03'));
+    assert.equal(
+      trashOnly.items.find((item) => item.id === 'file_05x_grace_03')
+        ?.trashReason,
+      'retention',
+    );
 
     const favorited = await files.list({ favorited: true }, { principal });
     assert.deepEqual(
@@ -453,8 +459,54 @@ async function verifyUpgrade(options: {
   };
   try {
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
+    // Fixture purge_after is in the past; bump it so restore is allowed.
+    await trashSql.run(
+      'UPDATE filevora_assets SET purge_after = ? WHERE id = ?',
+      [new Date(Date.now() + 86_400_000).toISOString(), 'file_05x_grace_03'],
+    );
   } finally {
     await trashSql.close();
+  }
+
+  const restoreDir = mkdtempSync(
+    path.join(tmpdir(), `filevora-upgrade-restore-${dialect}-`),
+  );
+  const restoreStack = await startLocalStack(restoreDir, {
+    database: {
+      url: databaseUrl,
+      ...(schema ? { schema } : {}),
+      autoMigrate: false,
+    },
+  });
+  try {
+    const restored = await restoreStack.files.restore('file_05x_grace_03', {
+      principal,
+    });
+    assert.equal(restored.trashedAt, null);
+    assert.equal(restored.id, 'file_05x_grace_03');
+    // Put it back into trash so remigrate assertions still see a trash row shape.
+    await restoreStack.files.trash('file_05x_grace_03', { principal });
+    const reTrashSql = await openRawSql();
+    try {
+      await reTrashSql.run(
+        `UPDATE filevora_assets
+         SET trashed_at = ?, purge_after = ?, trash_reason = ?, trashed_by = NULL
+         WHERE id = ?`,
+        [
+          trashSnapshot.grace.trashed_at,
+          trashSnapshot.grace.purge_after,
+          'retention',
+          'file_05x_grace_03',
+        ],
+      );
+      trashSnapshot = await assertGraceMigratedToTrash(reTrashSql);
+    } finally {
+      await reTrashSql.close();
+    }
+  } finally {
+    await restoreStack.files.close();
+    await restoreStack.closeEmulator();
+    rmSync(restoreDir, { recursive: true, force: true });
   }
 
   // 5. Rerunning `filevora migrate` must be a clean no-op with identical row counts
