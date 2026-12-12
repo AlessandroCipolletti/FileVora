@@ -265,6 +265,43 @@ interface TrashMigrationRow {
   trashed_by: string | null;
 }
 
+const USAGE_INDEXES = [
+  'filevora_assets_usage_tenant',
+  'filevora_assets_usage_owner',
+  'filevora_assets_usage_mime',
+] as const;
+
+/** 1.2.0 usage aggregate indexes from postMigrateStatements (ADR 0034). */
+async function assertUsageIndexes(
+  sql: Sql,
+  dialect: HostDialect,
+): Promise<void> {
+  for (const name of USAGE_INDEXES) {
+    if (dialect === 'sqlite') {
+      const row = await sql.get<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`,
+        [name],
+      );
+      assert.ok(row, `missing SQLite index ${name}`);
+    } else if (dialect === 'postgres') {
+      const row = await sql.get<{ indexname: string }>(
+        `SELECT indexname FROM pg_indexes
+         WHERE schemaname = current_schema() AND indexname = ?`,
+        [name],
+      );
+      assert.ok(row, `missing PostgreSQL index ${name}`);
+    } else {
+      const row = await sql.get<{ index_name: string }>(
+        `SELECT index_name FROM information_schema.statistics
+         WHERE table_schema = DATABASE() AND table_name = 'filevora_assets' AND index_name = ?
+         LIMIT 1`,
+        [name],
+      );
+      assert.ok(row, `missing MySQL index ${name}`);
+    }
+  }
+}
+
 async function assertGraceMigratedToTrash(sql: Sql): Promise<{
   grace: TrashMigrationRow;
   tombstone: TrashMigrationRow;
@@ -452,12 +489,14 @@ async function verifyUpgrade(options: {
   }
 
   // 4. Grace → trash data migration: restorable trash row; purged tombstone untouched.
+  //    Also confirm 1.2.0 usage aggregate indexes landed on the upgrade path.
   const trashSql = await openRawSql();
   let trashSnapshot: {
     grace: TrashMigrationRow;
     tombstone: TrashMigrationRow;
   };
   try {
+    await assertUsageIndexes(trashSql, dialect);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
     await trashSql.run(

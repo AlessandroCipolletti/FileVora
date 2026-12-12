@@ -376,6 +376,9 @@ test('stored list SQL stays a LIKE query on every dialect', () => {
     assert.match(post, /filevora_assets_description_status/);
     assert.match(post, /filevora_assets_tenant_trashed/);
     assert.match(post, /filevora_assets_purge_after/);
+    assert.match(post, /filevora_assets_usage_tenant/);
+    assert.match(post, /filevora_assets_usage_owner/);
+    assert.match(post, /filevora_assets_usage_mime/);
   }
 });
 

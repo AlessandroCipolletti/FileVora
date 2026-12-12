@@ -12,6 +12,16 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
     dialect === 'mysql'
       ? 'CREATE INDEX filevora_assets_purge_after ON filevora_assets (purge_after(64))'
       : 'CREATE INDEX IF NOT EXISTS filevora_assets_purge_after ON filevora_assets (purge_after)',
+    // 1.2.0 usage aggregates (tenant / owner / mime-as-kind). See adr/0034-tenant-usage-and-quotas.md.
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_assets_usage_tenant ON filevora_assets (tenant_id, deleted_at(64), upload_state(32), trashed_at(64))'
+      : 'CREATE INDEX IF NOT EXISTS filevora_assets_usage_tenant ON filevora_assets (tenant_id, deleted_at, upload_state, trashed_at)',
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_assets_usage_owner ON filevora_assets (tenant_id, owner_id, deleted_at(64), upload_state(32))'
+      : 'CREATE INDEX IF NOT EXISTS filevora_assets_usage_owner ON filevora_assets (tenant_id, owner_id, deleted_at, upload_state)',
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_assets_usage_mime ON filevora_assets (tenant_id, deleted_at(64), detected_mime(64))'
+      : 'CREATE INDEX IF NOT EXISTS filevora_assets_usage_mime ON filevora_assets (tenant_id, deleted_at, detected_mime)',
   ];
 }
 
