@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlessandroCipolletti/Filevora/schemas/usage-report.schema.json",
+  "title": "Filevora UsageReport (GET /usage, files.getUsage)",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "tenantId",
+    "ownerId",
+    "generatedAt",
+    "cached",
+    "quota",
+    "owner",
+    "files",
+    "byType",
+    "storage",
+    "trash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "tenantId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ownerId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "cached": {
+      "type": "boolean"
+    },
+    "quota": {
+      "type": "object",
+      "required": [
+        "limitBytes",
+        "usedBytes",
+        "remainingBytes",
+        "usedRatio",
+        "counts",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "limitBytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "usedBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remainingBytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "usedRatio": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "counts": {
+          "const": "originals"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "policy",
+            "config",
+            "none"
+          ]
+        }
+      }
+    },
+    "owner": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "limitBytes",
+            "usedBytes",
+            "remainingBytes",
+            "usedRatio",
+            "counts",
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "limitBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "usedBytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "remainingBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "usedRatio": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "counts": {
+              "const": "originals"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "policy",
+                "config",
+                "none"
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "files": {
+      "type": "object",
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "byType": {
+      "type": "object",
+      "required": [
+        "image",
+        "video",
+        "audio",
+        "document",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "object",
+          "required": [
+            "files",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "video": {
+          "type": "object",
+          "required": [
+            "files",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "audio": {
+          "type": "object",
+          "required": [
+            "files",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "document": {
+          "type": "object",
+          "required": [
+            "files",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "text": {
+          "type": "object",
+          "required": [
+            "files",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "other": {
+          "type": "object",
+          "required": [
+            "files",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "required": [
+        "originalBytes",
+        "versionBytes",
+        "pendingBytes",
+        "totalBytes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "originalBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "versionBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pendingBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "trash": {
+      "type": "object",
+      "required": [
+        "files",
+        "bytes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

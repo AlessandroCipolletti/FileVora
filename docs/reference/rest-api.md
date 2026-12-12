@@ -28,6 +28,7 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `POST` | `/files/trash` | `file.trash` | `principal` | `stable` |
 | `POST` | `/files/restore` | `file.restore` | `principal` | `stable` |
 | `POST` | `/trash/empty` | `trash.empty` | `principal` | `stable` |
+| `GET` | `/usage` | `usage.read` | `principal` | `stable` |
 | `GET` | `/files` | `file.list` | `principal` | `stable` |
 | `POST` | `/files/semantic-search` | `file.list` | `principal` | `experimental` |
 | `GET` | `/files/:fileId` | `file.read` | `principal` | `stable` |

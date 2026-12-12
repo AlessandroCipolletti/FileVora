@@ -20,7 +20,12 @@ export type {
 } from './upload-client.js';
 export { createUploadClient } from './upload-client.js';
 export type {
+  GetUsageOptions,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,
   SemanticSearchFileHit,
+  UsageByType,
+  UsageQuotaBlock,
+  UsageReport,
+  UsageTypeBucket,
 } from '../types/index.js';

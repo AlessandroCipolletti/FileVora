@@ -83,6 +83,7 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_CLEANUP_INTERVAL_MINUTES: '30',
   FILEVORA_TRASH_ENABLED: 'true',
   FILEVORA_TRASH_RETENTION_DAYS: '14',
+  FILEVORA_USAGE_CACHE_TTL_SECONDS: '60',
   FILEVORA_DIAGNOSTICS_AI_ENABLED: 'true',
   FILEVORA_DIAGNOSTICS_AI_PROVIDER: 'gemini',
   FILEVORA_DIAGNOSTICS_AI_MODEL: 'gemini-2.5-flash',
@@ -136,6 +137,18 @@ test('trash config defaults when unset', () => {
   );
   assert.equal(resolved.trash.enabled, false);
   assert.equal(resolved.trash.retentionDays, 30);
+});
+
+test('usage cache TTL defaults to 30 when unset', () => {
+  const resolved = resolveConfig(
+    {
+      database: { url: 'sqlite://./usage-defaults.sqlite' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
+      storage: { s3: { bucket: 'usage-defaults', region: 'us-east-1' } },
+    },
+    {},
+  );
+  assert.equal(resolved.usage.cacheTtlSeconds, 30);
 });
 
 test('every manifest env var is in ENV_OPTION_MAP and read by resolveConfig', () => {

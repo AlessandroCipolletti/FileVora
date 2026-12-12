@@ -22,6 +22,26 @@ export function buildOpenApi(
       }),
     );
     const hasBody = method === 'post' || method === 'put' || method === 'patch';
+    const queryParams =
+      route.name === 'usage'
+        ? [
+            {
+              name: 'ownerId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'Narrow usage to one owner. Requires authorize usage.read.owner when different from the principal.',
+            },
+            {
+              name: 'fresh',
+              in: 'query',
+              required: false,
+              schema: { type: 'boolean' },
+              description: 'Bypass the Redis usage cache.',
+            },
+          ]
+        : [];
     paths[openApiPath] ??= {};
     paths[openApiPath][method] = {
       operationId: route.name,
@@ -31,7 +51,9 @@ export function buildOpenApi(
       'x-filevora-operation': route.operation,
       'x-filevora-auth': route.auth,
       ...(route.experimental ? { 'x-filevora-experimental': true } : {}),
-      ...(params.length > 0 ? { parameters: params } : {}),
+      ...(params.length > 0 || queryParams.length > 0
+        ? { parameters: [...params, ...queryParams] }
+        : {}),
       ...(hasBody
         ? {
             requestBody: {
@@ -45,7 +67,17 @@ export function buildOpenApi(
           }
         : {}),
       responses: {
-        '200': { description: 'Success' },
+        '200':
+          route.name === 'usage'
+            ? {
+                description: 'UsageReport',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/UsageReport' },
+                  },
+                },
+              }
+            : { description: 'Success' },
         '400': {
           description: 'Invalid request',
           content: {
@@ -128,6 +160,11 @@ export function buildOpenApi(
             },
           },
         },
+        UsageReport: (() => {
+          const schema = buildUsageReportSchema() as Record<string, unknown>;
+          const { $schema: _schema, $id: _id, ...rest } = schema;
+          return rest;
+        })(),
       },
     },
     paths,
@@ -318,6 +355,13 @@ export function buildConfigSchema(): Record<string, unknown> {
         properties: {
           enabled: { type: 'boolean' },
           retentionDays: { type: 'integer', minimum: 1, maximum: 3650 },
+        },
+      },
+      usage: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          cacheTtlSeconds: { type: 'integer', minimum: 0, maximum: 86400 },
         },
       },
       descriptions: {
@@ -522,6 +566,10 @@ export function buildCliOutputSchema(): Record<string, unknown> {
         },
       },
       {
+        title: 'Usage report',
+        $ref: './usage-report.schema.json',
+      },
+      {
         title: 'Doctor report',
         $ref: './diagnostics.schema.json',
       },
@@ -609,6 +657,115 @@ export function buildProgressEventSchema(): Record<string, unknown> {
     ],
     additionalProperties: true,
     properties: progressEventProperties(),
+  };
+}
+
+const usageTypeBucketSchema = {
+  type: 'object',
+  required: ['files', 'bytes'],
+  additionalProperties: false,
+  properties: {
+    files: { type: 'integer', minimum: 0 },
+    bytes: { type: 'integer', minimum: 0 },
+  },
+} as const;
+
+const usageQuotaBlockSchema = {
+  type: 'object',
+  required: [
+    'limitBytes',
+    'usedBytes',
+    'remainingBytes',
+    'usedRatio',
+    'counts',
+    'source',
+  ],
+  additionalProperties: false,
+  properties: {
+    limitBytes: { type: ['integer', 'null'], minimum: 0 },
+    usedBytes: { type: 'integer', minimum: 0 },
+    remainingBytes: { type: ['integer', 'null'], minimum: 0 },
+    usedRatio: { type: ['number', 'null'], minimum: 0, maximum: 1 },
+    counts: { const: 'originals' },
+    source: { type: 'string', enum: ['policy', 'config', 'none'] },
+  },
+} as const;
+
+export function buildUsageReportSchema(): Record<string, unknown> {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://github.com/AlessandroCipolletti/Filevora/schemas/usage-report.schema.json',
+    title: 'Filevora UsageReport (GET /usage, files.getUsage)',
+    type: 'object',
+    required: [
+      'schemaVersion',
+      'tenantId',
+      'ownerId',
+      'generatedAt',
+      'cached',
+      'quota',
+      'owner',
+      'files',
+      'byType',
+      'storage',
+      'trash',
+    ],
+    additionalProperties: false,
+    properties: {
+      schemaVersion: { const: 1 },
+      tenantId: { type: 'string', minLength: 1 },
+      ownerId: { type: ['string', 'null'] },
+      generatedAt: { type: 'string', format: 'date-time' },
+      cached: { type: 'boolean' },
+      quota: usageQuotaBlockSchema,
+      owner: {
+        oneOf: [usageQuotaBlockSchema, { type: 'null' }],
+      },
+      files: {
+        type: 'object',
+        required: ['count'],
+        additionalProperties: false,
+        properties: { count: { type: 'integer', minimum: 0 } },
+      },
+      byType: {
+        type: 'object',
+        required: ['image', 'video', 'audio', 'document', 'text'],
+        additionalProperties: false,
+        properties: {
+          image: usageTypeBucketSchema,
+          video: usageTypeBucketSchema,
+          audio: usageTypeBucketSchema,
+          document: usageTypeBucketSchema,
+          text: usageTypeBucketSchema,
+          other: usageTypeBucketSchema,
+        },
+      },
+      storage: {
+        type: 'object',
+        required: [
+          'originalBytes',
+          'versionBytes',
+          'pendingBytes',
+          'totalBytes',
+        ],
+        additionalProperties: false,
+        properties: {
+          originalBytes: { type: 'integer', minimum: 0 },
+          versionBytes: { type: 'integer', minimum: 0 },
+          pendingBytes: { type: 'integer', minimum: 0 },
+          totalBytes: { type: 'integer', minimum: 0 },
+        },
+      },
+      trash: {
+        type: 'object',
+        required: ['files', 'bytes'],
+        additionalProperties: false,
+        properties: {
+          files: { type: 'integer', minimum: 0 },
+          bytes: { type: 'integer', minimum: 0 },
+        },
+      },
+    },
   };
 }
 

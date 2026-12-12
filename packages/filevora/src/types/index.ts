@@ -72,6 +72,8 @@ export type FileOperation =
   | 'retention.read'
   | 'retention.run'
   | 'trash.empty'
+  | 'usage.read'
+  | 'usage.read.owner'
   | 'metadata.export'
   | 'metadata.import';
 
@@ -417,6 +419,69 @@ export interface TrashStatsReport {
   }>;
   totalFiles: number;
   totalBytes: number;
+}
+
+/** Options for `files.getUsage` / `GET /usage`. */
+export interface GetUsageOptions {
+  /** Narrow aggregates to one owner inside the tenant. */
+  ownerId?: string;
+  /** Bypass the Redis usage cache and recompute from the database. */
+  fresh?: boolean;
+}
+
+/** One type bucket in a usage report (`byType`). */
+export interface UsageTypeBucket {
+  files: number;
+  bytes: number;
+}
+
+/** Quota (or owner-quota) block inside `UsageReport`. */
+export interface UsageQuotaBlock {
+  /** `null` when unlimited. */
+  limitBytes: number | null;
+  usedBytes: number;
+  /** `null` when unlimited; never negative. */
+  remainingBytes: number | null;
+  /** `null` when unlimited; clamped to at most 1. */
+  usedRatio: number | null;
+  /** Quota counts originals + pending uploads (Option A). */
+  counts: 'originals';
+  source: 'policy' | 'config' | 'none';
+}
+
+/** Type breakdown aligned with list `type` filters. */
+export interface UsageByType {
+  image: UsageTypeBucket;
+  video: UsageTypeBucket;
+  audio: UsageTypeBucket;
+  document: UsageTypeBucket;
+  text: UsageTypeBucket;
+  /** Present only when some verified live files match none of the list types. */
+  other?: UsageTypeBucket;
+}
+
+/**
+ * Tenant (or owner) storage usage. `schemaVersion` is 1 for this shape.
+ * See [ADR 0034](../../../adr/0034-tenant-usage-and-quotas.md).
+ */
+export interface UsageReport {
+  schemaVersion: 1;
+  tenantId: string;
+  ownerId: string | null;
+  generatedAt: string;
+  cached: boolean;
+  quota: UsageQuotaBlock;
+  /** Owner quota block when `ownerId` is set and an owner limit applies; else `null`. */
+  owner: UsageQuotaBlock | null;
+  files: { count: number };
+  byType: UsageByType;
+  storage: {
+    originalBytes: number;
+    versionBytes: number;
+    pendingBytes: number;
+    totalBytes: number;
+  };
+  trash: { files: number; bytes: number };
 }
 
 export interface RetentionReport {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { UploadProgress, UploadState } from '../client/upload-client.js';
 import type { ProcessingUpdate } from '../client/progress-stream.js';
+import type { GetUsageOptions, UsageReport } from '../types/index.js';
 
 interface UploadLike {
   upload(
@@ -25,6 +26,10 @@ interface UploadLike {
     listener: (update: ProcessingUpdate) => void,
     watch?: { signal?: AbortSignal },
   ): Promise<void>;
+}
+
+interface UsageClient {
+  getUsage(opts?: GetUsageOptions): Promise<UsageReport>;
 }
 
 /** State for an upload. Renders nothing. The app draws the UI. */
@@ -98,4 +103,51 @@ export function useFileProgress(client: UploadLike, fileId: string | null) {
     return () => controller.abort();
   }, [client, fileId]);
   return { update, error };
+}
+
+/**
+ * Load `GET /usage` for the authenticated tenant (optional owner scope).
+ * Renders nothing — the host draws the storage bar.
+ */
+export function useUsage(client: UsageClient, options: GetUsageOptions = {}) {
+  const [usage, setUsage] = useState<UsageReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [tick, setTick] = useState(0);
+  const ownerId = options.ownerId;
+  const fresh = options.fresh;
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    client
+      .getUsage({
+        ...(ownerId ? { ownerId } : {}),
+        ...(fresh ? { fresh: true } : {}),
+      })
+      .then(
+        (report) => {
+          if (!cancelled) {
+            setUsage(report);
+            setLoading(false);
+          }
+        },
+        (reason: unknown) => {
+          if (!cancelled) {
+            setError(reason);
+            setLoading(false);
+          }
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, ownerId, fresh, tick]);
+
+  function refresh() {
+    setTick((value) => value + 1);
+  }
+
+  return { usage, loading, error, refresh };
 }

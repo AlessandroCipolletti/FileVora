@@ -17,6 +17,7 @@ import {
 import { publishImagePreset } from '../processors/image.js';
 import { publishMediaLibrary } from '../processors/media-library.js';
 import { invalidateDeliveryCache } from '../security/delivery-cache.js';
+import { invalidateUsageCache } from '../security/usage-cache.js';
 import { publishNamedPreset } from '../presets/publish.js';
 import { findPreset } from '../presets/catalog.js';
 import {
@@ -717,6 +718,7 @@ async function notifyTerminal(
 ): Promise<void> {
   await notifyAssetEvent(sql, config, data, event);
   await invalidateDeliveryCache(data.tenantId, data.fileId);
+  await invalidateUsageCache(data.tenantId);
 }
 
 /**

@@ -118,6 +118,10 @@
       }
     },
     {
+      "title": "Usage report",
+      "$ref": "./usage-report.schema.json"
+    },
+    {
       "title": "Doctor report",
       "$ref": "./diagnostics.schema.json"
     },

@@ -178,6 +178,20 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
   },
   {
     method: 'GET',
+    path: '/usage',
+    name: 'usage',
+    operation: 'usage.read',
+    auth: 'principal',
+    request: {
+      query: {
+        ownerId: 'string?',
+        fresh: 'boolean?',
+      },
+    },
+    response: { status: 200, body: 'UsageReport' },
+  },
+  {
+    method: 'GET',
     path: '/files',
     name: 'list',
     operation: 'file.list',

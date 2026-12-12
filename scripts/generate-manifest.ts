@@ -13,6 +13,7 @@ import {
   buildDiagnosticsSchema,
   buildOpenApi,
   buildProgressEventSchema,
+  buildUsageReportSchema,
   buildWebhookBodySchema,
   renderEnvTable,
   renderErrorsTable,
@@ -146,6 +147,10 @@ const schemaFiles: Array<{ name: string; content: string }> = [
   {
     name: 'webhook-body.schema.json',
     content: `${JSON.stringify(buildWebhookBodySchema(), null, 2)}\n`,
+  },
+  {
+    name: 'usage-report.schema.json',
+    content: `${JSON.stringify(buildUsageReportSchema(), null, 2)}\n`,
   },
 ];
 

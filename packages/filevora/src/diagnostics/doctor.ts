@@ -239,6 +239,7 @@ export async function runDoctor(
   }
   checks.push(await redisCheck(config, env));
   checks.push(deliveryCacheCheck(env));
+  if (config) checks.push(...usageChecks(config, env));
   checks.push(
     binaryCheck(
       'ffmpeg',
@@ -500,6 +501,48 @@ function deliveryCacheCheck(env: NodeJS.ProcessEnv): DoctorCheck {
       : 'URL maps are cached until the configured TTL or until the asset changes.',
     fix: 'Set REDIS_URL and leave FILEVORA_DELIVERY_URL_CACHE_ENABLED unset to cache signed URL maps.',
   });
+}
+
+function usageChecks(
+  config: ResolvedConfig,
+  env: NodeJS.ProcessEnv,
+): DoctorCheck[] {
+  const ttl = config.usage.cacheTtlSeconds;
+  const redis = Boolean(env.REDIS_URL || config.queue.redisUrl);
+  const cacheOn = ttl > 0 && redis;
+  const checks: DoctorCheck[] = [
+    described({
+      id: 'usage-cache',
+      status: 'pass',
+      required: false,
+      message: cacheOn
+        ? `Usage cache uses Redis under filevora:usage: (TTL ${ttl}s).`
+        : ttl === 0
+          ? 'Usage cache is disabled (usage.cacheTtlSeconds=0).'
+          : 'Usage cache is off until REDIS_URL is set.',
+      code: 'OK',
+      explanation:
+        'GET /usage may cache aggregate reports briefly. Quota enforcement always reads the database.',
+      fix: 'Set FILEVORA_USAGE_CACHE_TTL_SECONDS (default 30; 0 disables) and REDIS_URL.',
+    }),
+  ];
+  const defaultQuota = config.defaults.tenantQuotaBytes;
+  checks.push(
+    described({
+      id: 'usage-quota',
+      status: 'pass',
+      required: false,
+      message:
+        typeof defaultQuota === 'number'
+          ? `Default tenant quota is ${defaultQuota} bytes (FILEVORA_TENANT_QUOTA_BYTES). Hosts may override per request with policy().tenantQuotaBytes.`
+          : 'No default tenant quota is set. Per-tenant limits come from policy().tenantQuotaBytes when the host provides them.',
+      code: 'OK',
+      explanation:
+        'Quota limits resolve policy first, then defaults.tenantQuotaBytes. null in policy means unlimited.',
+      fix: 'Set FILEVORA_TENANT_QUOTA_BYTES and/or return tenantQuotaBytes from the HTTP policy() callback.',
+    }),
+  );
+  return checks;
 }
 
 async function redisCheck(

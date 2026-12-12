@@ -4,7 +4,7 @@ overview: "Wire GET /usage, SDK getUsage, CLI, client getUsage, useUsage React h
 todos:
   - id: surface
     content: "HTTP/SDK/CLI/client/React/MCP + usage-report.schema.json + OpenAPI"
-    status: pending
+    status: completed
 isProject: true
 ---
 

@@ -164,6 +164,13 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    usage: z
+      .object({
+        /** Redis TTL for GET /usage. Default 30. `0` disables the cache. */
+        cacheTtlSeconds: z.number().int().min(0).max(86_400).optional(),
+      })
+      .strict()
+      .optional(),
     descriptions: z
       .object({
         enabled: z.boolean().optional(),
@@ -314,6 +321,7 @@ const envShape = {
   FILEVORA_CLEANUP_INTERVAL_MINUTES: byteString.optional(),
   FILEVORA_TRASH_ENABLED: boolString.optional(),
   FILEVORA_TRASH_RETENTION_DAYS: byteString.optional(),
+  FILEVORA_USAGE_CACHE_TTL_SECONDS: byteString.optional(),
   FILEVORA_DESCRIBE_FILES: boolString.optional(),
   FILEVORA_GEMINI_API_KEY: z.string().optional(),
   FILEVORA_GEMINI_MODEL: z.string().optional(),
@@ -505,6 +513,10 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_TRASH_ENABLED: { option: 'trash.enabled', default: false },
   FILEVORA_TRASH_RETENTION_DAYS: {
     option: 'trash.retentionDays',
+    default: 30,
+  },
+  FILEVORA_USAGE_CACHE_TTL_SECONDS: {
+    option: 'usage.cacheTtlSeconds',
     default: 30,
   },
   FILEVORA_DESCRIBE_FILES: { option: 'descriptions.enabled', default: false },

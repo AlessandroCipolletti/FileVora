@@ -1,8 +1,10 @@
 import { ERROR_CODES, type ErrorCode } from '../errors/catalog.js';
 import { FileSdkError, fail } from '../errors/error.js';
 import type {
+  GetUsageOptions,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,
+  UsageReport,
 } from '../types/index.js';
 import { type ProcessingUpdate, readEventStream } from './progress-stream.js';
 import {
@@ -730,6 +732,23 @@ export function createUploadClient(options: UploadClientOptions) {
     );
   }
 
+  /** `GET /usage` — tenant (or owner) storage usage and quota. */
+  async function getUsage(opts: GetUsageOptions = {}): Promise<UsageReport> {
+    const params = new URLSearchParams();
+    if (opts.ownerId) params.set('ownerId', opts.ownerId);
+    if (opts.fresh) params.set('fresh', 'true');
+    const query = params.toString();
+    const body = await request(
+      doFetch,
+      `${endpoint}/usage${query ? `?${query}` : ''}`,
+      {
+        method: 'GET',
+        headers: await headers(options.headers),
+      },
+    );
+    return body as unknown as UsageReport;
+  }
+
   async function fetchSigned(url: string, init?: RequestInit) {
     const response = await doFetch(url, init);
     if (!response.ok) {
@@ -751,6 +770,7 @@ export function createUploadClient(options: UploadClientOptions) {
     trash,
     restore,
     purge,
+    getUsage,
     fromUrl,
     transform,
     waitForProcessing,

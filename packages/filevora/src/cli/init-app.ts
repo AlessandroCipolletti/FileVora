@@ -267,6 +267,8 @@ function envTemplate(databaseUrl?: string): string {
     '# Trash: when true, DELETE soft-trashes instead of permanently deleting.',
     'FILEVORA_TRASH_ENABLED=false',
     '# FILEVORA_TRASH_RETENTION_DAYS=30',
+    '# FILEVORA_USAGE_CACHE_TTL_SECONDS=30',
+    '# FILEVORA_TENANT_QUOTA_BYTES=',
   ];
   return `${lines.join('\n')}\n`;
 }

@@ -4,7 +4,7 @@ overview: "Implement getUsage aggregates (quota/storage/trash/byType), Redis fil
 todos:
   - id: usage
     content: "UsageReport schemaVersion 1; aggregates; cache; never use cache in enforcement"
-    status: pending
+    status: completed
 isProject: true
 ---
 

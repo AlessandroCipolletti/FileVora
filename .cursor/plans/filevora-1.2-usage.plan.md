@@ -13,10 +13,10 @@ todos:
     status: completed
   - id: step-04
     content: "getUsage computation, byType, trash, Redis cache + invalidation"
-    status: pending
+    status: completed
   - id: step-05
     content: "SDK/HTTP/CLI/client/React/MCP surface"
-    status: pending
+    status: completed
   - id: step-06
     content: "Docs, manifest, skill, QUOTA_EXCEEDED accuracy"
     status: pending

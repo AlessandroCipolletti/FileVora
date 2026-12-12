@@ -845,7 +845,8 @@ function pushKind(where: string[], params: unknown[], kind: string): void {
   params.push(prefix, prefix);
 }
 
-function typeSql(type: AssetType, params: unknown[]): string {
+/** SQL fragment matching list `type=` filters. Pushes bind params. */
+export function typeSql(type: AssetType, params: unknown[]): string {
   if (type === 'text') return 'text_content IS NOT NULL';
   if (type === 'document') {
     params.push(

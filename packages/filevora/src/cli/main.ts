@@ -295,6 +295,62 @@ export async function runCli(
       );
       return 2;
     }
+    if (command === 'usage') {
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        const all = args.includes('--all');
+        const tenant = readOption(args, '--tenant');
+        const owner = readOption(args, '--owner');
+        if (all) {
+          // Stream one UsageReport per line (NDJSON) so large estates stay out of memory.
+          let cursor: string | undefined;
+          do {
+            const page = await files.getUsageAll(
+              {
+                principal: { id: 'cli', tenantId: tenant ?? 'tenant' },
+              },
+              {
+                limit: 50,
+                ...(cursor ? { cursor } : {}),
+                fresh: true,
+              },
+            );
+            for (const report of page.items) {
+              out.stdout(`${JSON.stringify(report)}\n`);
+            }
+            cursor = page.nextCursor ?? undefined;
+          } while (cursor);
+        } else {
+          if (!tenant) {
+            out.stderr('usage requires --tenant <id> or --all.\n');
+            return 2;
+          }
+          const report = await files.getUsage(
+            {
+              principal: { id: 'cli', tenantId: tenant },
+            },
+            {
+              ...(owner ? { ownerId: owner } : {}),
+              fresh: true,
+            },
+          );
+          out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+        }
+      } finally {
+        await files.close();
+      }
+      return 0;
+    }
     if (command === 'migrate') {
       const { migrateHost } = await import('../metadata/migrate-host.js');
       const config = resolveConfig({}, env);

@@ -9,6 +9,8 @@ export const CLI_COMMANDS = [
   'cleanup [--dry-run] [--json]',
   'trash purge-expired [--dry-run] [--json]',
   'trash stats --json',
+  'usage --tenant <id> [--owner <id>] [--json]',
+  'usage --all [--json]',
   'init [--framework express|fastify|hono|next|node] [--database-url url] [--dry-run] [--json]',
   'init --profile local-s3',
   'worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]',

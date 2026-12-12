@@ -116,6 +116,30 @@ const tools = [
       properties: { env: { type: 'object' } },
     },
   },
+  {
+    name: 'get_usage',
+    description:
+      'Read tenant storage usage and quota (GET /usage / files.getUsage). Requires tenantId. Optional ownerId narrows to one owner; fresh=true bypasses the Redis usage cache. Quota enforcement never uses the cache.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tenantId: {
+          type: 'string',
+          description: 'Tenant whose usage is reported. Required.',
+        },
+        ownerId: {
+          type: 'string',
+          description: 'Optional owner scope inside the tenant.',
+        },
+        fresh: {
+          type: 'boolean',
+          description: 'Bypass the Redis usage cache.',
+        },
+        env: { type: 'object' },
+      },
+      required: ['tenantId'],
+    },
+  },
 ];
 
 export async function handleMcpMessage(
@@ -248,6 +272,32 @@ async function runTool(
         ? `${error.code}: ${error.message}`
         : 'DESCRIPTION_NOT_CONFIGURED';
       return JSON.stringify({ ready: false, error: text });
+    }
+  }
+  if (name === 'get_usage') {
+    const tenantId = typeof args.tenantId === 'string' ? args.tenantId : '';
+    if (!tenantId) {
+      throw fail('INVALID_CONFIG', {
+        message: 'tenantId is required: the tenant whose usage is reported.',
+      });
+    }
+    const ownerId = typeof args.ownerId === 'string' ? args.ownerId : undefined;
+    const fresh = args.fresh === true;
+    const files = new FileService(
+      resolveConfig({}, { ...process.env, ...env }),
+    );
+    try {
+      return JSON.stringify(
+        await files.getUsage(
+          { principal: { id: 'mcp', tenantId } },
+          {
+            ...(ownerId ? { ownerId } : {}),
+            ...(fresh ? { fresh: true } : {}),
+          },
+        ),
+      );
+    } finally {
+      await files.close();
     }
   }
   throw new Error(`Unknown tool ${name}.`);

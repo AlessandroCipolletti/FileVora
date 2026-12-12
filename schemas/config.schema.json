@@ -311,6 +311,17 @@
         }
       }
     },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cacheTtlSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400
+        }
+      }
+    },
     "descriptions": {
       "type": "object",
       "additionalProperties": false,

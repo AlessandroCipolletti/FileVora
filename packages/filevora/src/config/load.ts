@@ -100,6 +100,10 @@ export interface ResolvedConfig {
     enabled: boolean;
     retentionDays: number;
   };
+  usage: {
+    /** Redis TTL for usage reports. `0` disables. Enforcement never reads this cache. */
+    cacheTtlSeconds: number;
+  };
   descriptions: {
     enabled: boolean;
     apiKey: string;
@@ -353,6 +357,9 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         ? { retentionDays: e.FILEVORA_TRASH_RETENTION_DAYS }
         : {}),
     },
+    ...(e.FILEVORA_USAGE_CACHE_TTL_SECONDS !== undefined
+      ? { usage: { cacheTtlSeconds: e.FILEVORA_USAGE_CACHE_TTL_SECONDS } }
+      : {}),
     ...(e.FILEVORA_DESCRIBE_FILES !== undefined ||
     e.FILEVORA_GEMINI_API_KEY ||
     e.FILEVORA_GEMINI_MODEL ||
@@ -791,6 +798,9 @@ export function resolveConfig(
     trash: {
       enabled: input.trash?.enabled ?? false,
       retentionDays: input.trash?.retentionDays ?? 30,
+    },
+    usage: {
+      cacheTtlSeconds: input.usage?.cacheTtlSeconds ?? 30,
     },
     descriptions: {
       enabled: input.descriptions?.enabled ?? false,

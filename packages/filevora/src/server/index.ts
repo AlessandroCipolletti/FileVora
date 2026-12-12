@@ -64,10 +64,15 @@ export type {
   EmptyTrashReport,
   FileRecord,
   GetFileOptions,
+  GetUsageOptions,
   PurgeExpiredTrashReport,
   TrashReason,
   TrashStatsReport,
   TrashedListFilter,
+  UsageByType,
+  UsageQuotaBlock,
+  UsageReport,
+  UsageTypeBucket,
 } from '../types/index.js';
 export type { FilesOptions, ResolvedConfig };
 export { redactConfig } from '../config/load.js';

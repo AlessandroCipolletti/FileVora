@@ -32,6 +32,8 @@
     "cleanup [--dry-run] [--json]",
     "trash purge-expired [--dry-run] [--json]",
     "trash stats --json",
+    "usage --tenant <id> [--owner <id>] [--json]",
+    "usage --all [--json]",
     "init [--framework express|fastify|hono|next|node] [--database-url url] [--dry-run] [--json]",
     "init --profile local-s3",
     "worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]",
@@ -166,6 +168,7 @@
         "module": "filevora/client",
         "symbols": [
           "ClientEnvOptions",
+          "GetUsageOptions",
           "HistoryVariant",
           "ProcessingUpdate",
           "ResumeRecord",
@@ -182,6 +185,10 @@
           "UploadState",
           "UploadTask",
           "UploadedFile",
+          "UsageByType",
+          "UsageQuotaBlock",
+          "UsageReport",
+          "UsageTypeBucket",
           "createIndexedDbResumeStore",
           "createMemoryResumeStore",
           "createUploadClient",
@@ -225,6 +232,7 @@
           "Files",
           "FilesOptions",
           "GetFileOptions",
+          "GetUsageOptions",
           "ListQueryInput",
           "OpenedContent",
           "PresetSummary",
@@ -238,6 +246,10 @@
           "TrashReason",
           "TrashStatsReport",
           "TrashedListFilter",
+          "UsageByType",
+          "UsageQuotaBlock",
+          "UsageReport",
+          "UsageTypeBucket",
           "WEBHOOK_EVENT_NAMES",
           "WatchProgressOptions",
           "WebhookBody",
@@ -290,6 +302,7 @@
           "FileVariant",
           "FileVersionInfo",
           "GetFileOptions",
+          "GetUsageOptions",
           "InactivityEvidence",
           "JobState",
           "MetadataExport",
@@ -331,6 +344,10 @@
           "UploadPolicy",
           "UploadState",
           "UploadTransport",
+          "UsageByType",
+          "UsageQuotaBlock",
+          "UsageReport",
+          "UsageTypeBucket",
           "ValidationResult",
           "Visibility",
           "WebhookRegistration"
@@ -564,6 +581,22 @@
         "response": {
           "status": 200,
           "body": "EmptyTrashReport"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/usage",
+        "operation": "usage.read",
+        "auth": "principal",
+        "request": {
+          "query": {
+            "ownerId": "string?",
+            "fresh": "boolean?"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "UsageReport"
         }
       },
       {
@@ -1290,6 +1323,10 @@
       },
       {
         "key": "trash.retentionDays",
+        "type": "number"
+      },
+      {
+        "key": "usage.cacheTtlSeconds",
         "type": "number"
       },
       {
@@ -2084,6 +2121,12 @@
         "option": "upload.ttlSeconds",
         "type": "string",
         "default": 86400
+      },
+      {
+        "key": "FILEVORA_USAGE_CACHE_TTL_SECONDS",
+        "option": "usage.cacheTtlSeconds",
+        "type": "string",
+        "default": 30
       },
       {
         "key": "FILEVORA_VIDEO_MAX_DURATION_SECONDS",

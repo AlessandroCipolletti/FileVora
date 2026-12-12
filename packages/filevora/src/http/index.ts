@@ -490,6 +490,27 @@ async function dispatch(
       requestId,
     );
   }
+  if (route.name === 'usage') {
+    const params = new URL(request.url).searchParams;
+    const ownerId = params.get('ownerId')?.trim() || undefined;
+    const fresh = params.get('fresh') === 'true';
+    if (ownerId && ownerId !== principal.id) {
+      const allowedOwner = await options.authorize({
+        principal,
+        operation: 'usage.read.owner',
+        request,
+      });
+      if (!allowedOwner) throw fail('FORBIDDEN', { requestId });
+    }
+    return json(
+      await options.files.getUsage(ctx, {
+        ...(ownerId ? { ownerId } : {}),
+        ...(fresh ? { fresh: true } : {}),
+      }),
+      200,
+      requestId,
+    );
+  }
   if (route.name === 'get' && route.fileId) {
     const params = new URL(request.url).searchParams;
     const detailed = params.get('detailed') !== 'false';

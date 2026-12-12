@@ -57,6 +57,13 @@ import {
   readDeliveryCache,
   writeDeliveryCache,
 } from '../security/delivery-cache.js';
+import {
+  invalidateUsageCache,
+  readUsageCache,
+  usageCacheKey,
+  writeUsageCache,
+} from '../security/usage-cache.js';
+import { computeUsageReport, listUsageTenantIds } from './usage.js';
 import { assertRecipe, type MediaTransform } from '../processors/ffmpeg.js';
 import {
   normalizeCsv,
@@ -119,6 +126,7 @@ import type {
   FileRecord,
   FileVariant,
   GetFileOptions,
+  GetUsageOptions,
   Page,
   Principal,
   PurgeExpiredTrashReport,
@@ -131,6 +139,7 @@ import type {
   UploadPartRecord,
   UploadPolicy,
   Upload,
+  UsageReport,
   Visibility,
 } from '../types/index.js';
 import type { FileTransformInput } from '../transform/schema.js';
@@ -651,6 +660,7 @@ export class FileService {
         ],
       );
     });
+    await this.bumpUsageCache(ctx.principal.tenantId);
     if (wanted) await this.markDescribe(fileId);
     const storage = await this.s3();
     const grant = this.config.storage.s3.uploadGrantTtlSeconds;
@@ -836,6 +846,7 @@ export class FileService {
       }
     }
     await this.finishDescribe(session.file_id);
+    await this.bumpUsageCache(ctx.principal.tenantId);
     return this.get(session.file_id, ctx);
   }
 
@@ -879,6 +890,7 @@ export class FileService {
         : createId('job');
     const quota = quotaJobFields(this.resolvedQuota(ctx));
     await this.insertQueuedPdf(assetId, 'merged.pdf', ctx, estimateBytes);
+    await this.bumpUsageCache(ctx.principal.tenantId);
     if (describeIntent(describe, this.config)) await this.markDescribe(assetId);
     await this.dispatchJob({
       id: jobId,
@@ -944,6 +956,7 @@ export class FileService {
         await this.insertQueuedPdf(id, 'split.pdf', ctx, perPiece, { sql });
       }
     });
+    await this.bumpUsageCache(ctx.principal.tenantId);
     for (const id of assetIds) {
       if (wanted) await this.markDescribe(id);
     }
@@ -1157,6 +1170,7 @@ export class FileService {
           targetId,
         ]);
       });
+      await this.bumpUsageCache(ctx.principal.tenantId);
     } else {
       await (
         await this.db()
@@ -1301,6 +1315,7 @@ export class FileService {
           },
         );
         await invalidateDeliveryCache(updated.tenant_id, updated.id);
+        await this.bumpUsageCache(updated.tenant_id);
         // Same delivery + job interruption as user trash (salt already rotated above).
         await this.cancelJobsForTrashedFile(updated, {
           principal: { id: input.actorId, tenantId },
@@ -1958,6 +1973,7 @@ export class FileService {
         message: 'The upload session was not stored.',
       });
     if (wanted) await this.markDescribe(fileId);
+    await this.bumpUsageCache(ctx.principal.tenantId);
     return await this.mapSession(created);
   }
 
@@ -2034,6 +2050,7 @@ export class FileService {
       this.remoteStops.delete(stop);
       this.remoteProgress.delete(fileId);
     });
+    await this.bumpUsageCache(ctx.principal.tenantId);
     return this.get(fileId, ctx);
   }
 
@@ -2130,6 +2147,7 @@ export class FileService {
         );
       }
       await this.finishDescribe(fileId);
+      await this.bumpUsageCache(ctx.principal.tenantId);
     } catch (error) {
       if (key) await this.storage?.deleteObject(key).catch(() => undefined);
       const code = isFileSdkError(error) ? error.code : 'REMOTE_URL_BLOCKED';
@@ -2158,6 +2176,7 @@ export class FileService {
       await this.queueWebhook(fileId, ctx, 'processing.failed').catch(
         () => undefined,
       );
+      await this.bumpUsageCache(ctx.principal.tenantId);
     }
   }
 
@@ -2301,6 +2320,7 @@ export class FileService {
         await this.queueWebhook(session.file_id, ctx, 'upload.completed');
     }
     await this.finishDescribe(session.file_id);
+    await this.bumpUsageCache(ctx.principal.tenantId);
     return this.get(session.file_id, ctx);
   }
 
@@ -2496,6 +2516,7 @@ export class FileService {
         await this.queueWebhook(session.file_id, ctx, 'upload.completed');
     }
     await this.finishDescribe(session.file_id);
+    await this.bumpUsageCache(ctx.principal.tenantId);
     return this.get(session.file_id, ctx);
   }
 
@@ -2530,6 +2551,7 @@ export class FileService {
         {},
       );
     });
+    await this.bumpUsageCache(ctx.principal.tenantId);
   }
 
   async get(
@@ -2812,6 +2834,7 @@ export class FileService {
       row.original_object_key,
     );
     await invalidateDeliveryCache(row.tenant_id, row.id);
+    await this.bumpUsageCache(row.tenant_id);
     if (auditAction === 'file.purge') {
       await this.queueTrashWebhook(
         row.id,
@@ -2901,6 +2924,7 @@ export class FileService {
     // hosts that need instant cut-off should use proxy delivery (signProxyUrl).
     await invalidateDeliveryCache(row.tenant_id, row.id);
     if (applied) {
+      await this.bumpUsageCache(row.tenant_id);
       await this.cancelJobsForTrashedFile(row, ctx);
       await this.queueTrashWebhook(row.id, ctx, 'file.trashed', {
         trashReason: 'user',
@@ -2961,6 +2985,7 @@ export class FileService {
     });
     await invalidateDeliveryCache(row.tenant_id, row.id);
     if (applied) {
+      await this.bumpUsageCache(row.tenant_id);
       await this.resumeProcessingAfterRestore(fileId, ctx);
       await this.queueTrashWebhook(fileId, ctx, 'file.restored');
     }
@@ -3073,6 +3098,66 @@ export class FileService {
       bytesPurged: items.reduce((sum, item) => sum + item.bytes, 0),
       items,
     };
+  }
+
+  /**
+   * Tenant (or owner) usage report. Reads an optional Redis cache under
+   * `filevora:usage:` when `usage.cacheTtlSeconds` > 0. Pass `fresh: true`
+   * to bypass. Quota enforcement never uses this cache.
+   */
+  async getUsage(
+    ctx: RequestContext,
+    options: GetUsageOptions = {},
+  ): Promise<UsageReport> {
+    const tenantId = ctx.principal.tenantId;
+    const ownerId = options.ownerId?.trim() || undefined;
+    const ttl = this.config.usage.cacheTtlSeconds;
+    const cacheKey = usageCacheKey(tenantId, ownerId);
+    if (!options.fresh && ttl > 0) {
+      const cached = await readUsageCache<UsageReport>(cacheKey);
+      if (cached && cached.schemaVersion === 1) {
+        return { ...cached, cached: true };
+      }
+    }
+    const sql = await this.db();
+    const report = await computeUsageReport(sql, {
+      tenantId,
+      ...(ownerId ? { ownerId } : {}),
+      resolved: this.resolvedQuota(ctx),
+    });
+    if (ttl > 0) await writeUsageCache(cacheKey, report, ttl);
+    return report;
+  }
+
+  /**
+   * Operator listing: page through tenants that have files and report usage
+   * for each. Does not load every tenant into memory at once.
+   */
+  async getUsageAll(
+    ctx: RequestContext,
+    opts: { limit?: number; cursor?: string; fresh?: boolean } = {},
+  ): Promise<{
+    items: UsageReport[];
+    nextCursor: string | null;
+  }> {
+    const sql = await this.db();
+    const page = await listUsageTenantIds(sql, {
+      limit: opts.limit ?? 50,
+      ...(opts.cursor ? { after: opts.cursor } : {}),
+    });
+    const items: UsageReport[] = [];
+    for (const tenantId of page.tenantIds) {
+      items.push(
+        await this.getUsage(
+          {
+            principal: { id: ctx.principal.id, tenantId },
+            ...(ctx.policy ? { policy: ctx.policy } : {}),
+          },
+          { fresh: opts.fresh === true },
+        ),
+      );
+    }
+    return { items, nextCursor: page.nextCursor };
   }
 
   /** Counts and bytes of trashed files, optionally scoped to one tenant. */
@@ -3596,6 +3681,7 @@ export class FileService {
         fileId,
       ]);
     });
+    await this.bumpUsageCache(ctx.principal.tenantId);
     return this.get(fileId, ctx);
   }
 
@@ -3831,6 +3917,11 @@ export class FileService {
 
   private resolvedQuota(ctx: RequestContext): ResolvedQuota {
     return resolveQuota(ctx.policy, this.config.defaults.tenantQuotaBytes);
+  }
+
+  /** Invalidate Redis usage reports for a tenant after counted-byte mutations. */
+  private async bumpUsageCache(tenantId: string): Promise<void> {
+    await invalidateUsageCache(tenantId);
   }
 
   private quotaOwnerId(ctx: RequestContext, explicit?: string): string {
