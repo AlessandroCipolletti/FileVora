@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-12
+
 ### Added
 
 - **Trash and restore as an additive 1.1 feature.** Soft-delete, restore, purge, and empty trash with no breaking changes to 1.0 defaults. `trash.enabled` / `FILEVORA_TRASH_ENABLED` defaults to `false`, so `DELETE /files/:fileId` and `files.delete()` stay permanent. Explicit trash APIs always work regardless of the flag. Permanent erasure remains available via `?permanent=true`, `{ permanent: true }`, `purge`, and empty trash. See [ADR 0033](adr/0033-trash-and-restore.md) and [docs/trash.md](docs/trash.md).
