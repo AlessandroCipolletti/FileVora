@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Sql } from '../metadata/sqlite.js';
@@ -11,16 +12,24 @@ export interface CleanupReport {
   filesEligible: number;
   bytesEligible: number;
   filesDeleted: number;
+  /** Additive: files permanently removed because trash purge_after elapsed. */
+  trashPurged: number;
+  /** Additive: live files moved into trash (retention grace > 0). */
+  filesTrashed: number;
   items: Array<{ fileId: string; bytes: number; reason: string }>;
   orphans: Array<{ path: string; reason: string }>;
 }
 
 const DAY_MS = 86_400_000;
 
+const SELECT_COLS =
+  'id, bytes, pinned, created_at, deleted_at, grace_until, trashed_at, purge_after, trash_reason, last_touch_at, last_accessed_at, original_object_key, tenant_id, owner_id, url_salt';
+
 /**
  * Delete expired assets and old orphan files.
- * An asset is never removed before max-age or the unused window.
- * Orphan files must be older than the cleanup interval.
+ * Retention with gracePeriodDays > 0 moves candidates to trash (reason
+ * retention). gracePeriodDays = 0 still purges immediately. Expired trash
+ * is purged even when retention.enabled is false.
  */
 export async function runCleanup(input: {
   sql: Sql;
@@ -34,68 +43,54 @@ export async function runCleanup(input: {
   nowMs?: number;
   storage?: StorageDriver;
   remove?: (key: string) => Promise<void>;
+  /**
+   * Prefer FileService.purgeFile so audit/delivery cache stay consistent.
+   * When omitted, cleanup performs an equivalent tombstone + object delete.
+   */
+  purgeAsset?: (row: RetentionRow, reason: string) => Promise<boolean>;
+  /** Prefer FileService trash path; when omitted, sets trash columns in SQL. */
+  trashForRetention?: (
+    row: RetentionRow,
+    purgeAfterIso: string,
+  ) => Promise<boolean>;
 }): Promise<CleanupReport> {
   const now = input.nowMs ?? Date.now();
   const dryRun = Boolean(input.dryRun);
   const rows = await input.sql.all<RetentionRow>(
     input.tenantId
-      ? `SELECT id, bytes, pinned, created_at, deleted_at, grace_until, last_touch_at, last_accessed_at, original_object_key
-         FROM files WHERE tenant_id = ?`
-      : `SELECT id, bytes, pinned, created_at, deleted_at, grace_until, last_touch_at, last_accessed_at, original_object_key
-         FROM files`,
+      ? `SELECT ${SELECT_COLS} FROM files WHERE tenant_id = ?`
+      : `SELECT ${SELECT_COLS} FROM files`,
     input.tenantId ? [input.tenantId] : [],
   );
   const plan = planRetention(rows, input.retention, now);
   let filesDeleted = 0;
+  let trashPurged = 0;
+  let filesTrashed = 0;
   if (!dryRun) {
     for (const item of plan) {
       const row = rows.find((candidate) => candidate.id === item.fileId);
       if (!row) continue;
-      const immediate =
-        item.reason === 'grace-elapsed' ||
-        input.retention.gracePeriodDays === 0;
-      if (immediate) {
-        const keys = await input.sql.all<{ storage_key: string }>(
-          'SELECT storage_key FROM variants WHERE file_id = ?',
-          [row.id],
-        );
-        const paths = [
-          ...(row.original_object_key ? [row.original_object_key] : []),
-          ...keys.map((key) => key.storage_key),
-        ];
-        for (const key of paths) {
-          await removeKey(input, key);
+      if (item.reason === 'trash-expired') {
+        const purged = await purgeRetentionAsset(input, row, item.reason);
+        if (purged) {
+          filesDeleted += 1;
+          trashPurged += 1;
         }
-        filesDeleted += 1;
+        continue;
       }
-      const stamp = new Date(now).toISOString();
-      const grace = new Date(
+      const immediate = input.retention.gracePeriodDays === 0;
+      if (immediate) {
+        const purged = await purgeRetentionAsset(input, row, item.reason);
+        if (purged) filesDeleted += 1;
+        continue;
+      }
+      const purgeAfter = new Date(
         now + input.retention.gracePeriodDays * DAY_MS,
       ).toISOString();
-      await input.sql.run(
-        `UPDATE files SET deleted_at = COALESCE(deleted_at, ?), grace_until = ?, original_object_key = CASE WHEN ? = 1 THEN NULL ELSE original_object_key END,
-         processing_state = CASE WHEN ? = 1 THEN 'deleted' ELSE processing_state END, updated_at = ? WHERE id = ?`,
-        [
-          stamp,
-          immediate ? stamp : grace,
-          immediate ? 1 : 0,
-          immediate ? 1 : 0,
-          stamp,
-          row.id,
-        ],
-      );
-      if (immediate) {
-        await input.sql.run(
-          `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
-          [row.id],
-        );
-        if (input.purgeEmbeddings) {
-          await input.sql.run(
-            'DELETE FROM filevora_asset_embeddings WHERE asset_id = ?',
-            [row.id],
-          );
-        }
-      }
+      const trashed = input.trashForRetention
+        ? await input.trashForRetention(row, purgeAfter)
+        : await moveToRetentionTrash(input.sql, row, purgeAfter, now);
+      if (trashed) filesTrashed += 1;
     }
   }
   const orphans = await orphanFiles(input, now);
@@ -140,6 +135,8 @@ export async function runCleanup(input: {
     filesEligible: plan.length,
     bytesEligible: plan.reduce((sum, item) => sum + item.bytes, 0),
     filesDeleted: dryRun ? 0 : filesDeleted,
+    trashPurged: dryRun ? 0 : trashPurged,
+    filesTrashed: dryRun ? 0 : filesTrashed,
     items: plan.map((item) => ({
       fileId: item.fileId,
       bytes: item.bytes,
@@ -147,6 +144,98 @@ export async function runCleanup(input: {
     })),
     orphans,
   };
+}
+
+async function purgeRetentionAsset(
+  input: {
+    sql: Sql;
+    root?: string;
+    storage?: StorageDriver;
+    remove?: (key: string) => Promise<void>;
+    purgeEmbeddings?: boolean;
+    nowMs?: number;
+    purgeAsset?: (row: RetentionRow, reason: string) => Promise<boolean>;
+  },
+  row: RetentionRow,
+  reason: string,
+): Promise<boolean> {
+  if (input.purgeAsset) {
+    return input.purgeAsset(row, reason);
+  }
+  return purgeAssetInline(input, row, reason);
+}
+
+async function purgeAssetInline(
+  input: {
+    sql: Sql;
+    root?: string;
+    storage?: StorageDriver;
+    remove?: (key: string) => Promise<void>;
+    purgeEmbeddings?: boolean;
+  },
+  row: RetentionRow,
+  _reason: string,
+): Promise<boolean> {
+  const now = new Date().toISOString();
+  const fromTrash = Boolean(row.trashed_at);
+  const claimSql = fromTrash
+    ? `UPDATE files SET deleted_at = ?, processing_state = 'deleted', updated_at = ?,
+        trashed_at = NULL, purge_after = NULL, trash_reason = NULL, trashed_by = NULL
+       WHERE id = ? AND deleted_at IS NULL AND trashed_at IS NOT NULL
+         AND purge_after IS NOT NULL AND purge_after <= ?`
+    : `UPDATE files SET deleted_at = ?, processing_state = 'deleted', updated_at = ?,
+        trashed_at = NULL, purge_after = NULL, trash_reason = NULL, trashed_by = NULL
+       WHERE id = ? AND deleted_at IS NULL AND trashed_at IS NULL`;
+  const claimParams = fromTrash ? [now, now, row.id, now] : [now, now, row.id];
+  await input.sql.run(claimSql, claimParams);
+  const updated = await input.sql.get<{ deleted_at: string | null }>(
+    'SELECT deleted_at FROM files WHERE id = ?',
+    [row.id],
+  );
+  if (!updated || updated.deleted_at !== now) return false;
+  const keys = await input.sql.all<{ storage_key: string }>(
+    'SELECT storage_key FROM variants WHERE file_id = ?',
+    [row.id],
+  );
+  const paths = [
+    ...(row.original_object_key ? [row.original_object_key] : []),
+    ...keys.map((key) => key.storage_key),
+  ];
+  for (const key of paths) {
+    await removeKey(input, key);
+  }
+  await input.sql.run(
+    `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
+    [row.id],
+  );
+  if (input.purgeEmbeddings) {
+    await input.sql.run(
+      'DELETE FROM filevora_asset_embeddings WHERE asset_id = ?',
+      [row.id],
+    );
+  }
+  return true;
+}
+
+async function moveToRetentionTrash(
+  sql: Sql,
+  row: RetentionRow,
+  purgeAfterIso: string,
+  nowMs: number,
+): Promise<boolean> {
+  const stamp = new Date(nowMs).toISOString();
+  const salt = randomBytes(16).toString('hex');
+  await sql.run(
+    `UPDATE files SET trashed_at = ?, purge_after = ?, trash_reason = 'retention',
+      trashed_by = NULL, url_salt = ?, updated_at = ?
+     WHERE id = ? AND deleted_at IS NULL AND trashed_at IS NULL`,
+    [stamp, purgeAfterIso, salt, stamp, row.id],
+  );
+  const updated = await sql.get<{ url_salt: string | null }>(
+    'SELECT url_salt FROM files WHERE id = ?',
+    [row.id],
+  );
+  return Boolean(updated && updated.url_salt === salt);
 }
 
 async function removeKey(

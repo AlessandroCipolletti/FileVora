@@ -44,6 +44,11 @@ import { openStorage, readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import { heartbeatSupervisor } from './supervisor.js';
 
+export type RetentionCleanupFn = (
+  config: ResolvedConfig,
+  opts: { dryRun?: boolean },
+) => Promise<object>;
+
 export interface WorkerRunOptions {
   /** Explicit options. When omitted, the worker reads `FILEVORA_CONFIG_PATH` or the process environment. */
   options?: FilesOptions;
@@ -56,6 +61,11 @@ export interface WorkerRunOptions {
   maxIdleMs?: number;
   /** How often a bounded worker run may schedule retention. Defaults to the configured interval. */
   retentionEveryMs?: number;
+  /**
+   * Prefer FileService.retentionCleanupAll (wired from worker entrypoints) so
+   * purgeFile writes audit. Fallback is inline runCleanup without service hooks.
+   */
+  retentionCleanup?: RetentionCleanupFn;
 }
 
 /**
@@ -71,7 +81,10 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
     env: config.env,
     redisUrl: config.queue.redisUrl,
   });
-  if (config.retention.enabled) {
+  // Always schedule periodic cleanup so expired trash is purged even when
+  // retention.enabled is false (ADR 0033). Retention max-age/unused still
+  // no-op inside planRetention when disabled.
+  {
     const queue = await processingQueue(
       redisUrl,
       processingQueueName(config.env, scope),
@@ -132,7 +145,9 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
       if (limit !== undefined && finished >= limit - 1) {
         await worker.pause(true);
       }
-      return executeJob(sql, runnableFromBull(job), config);
+      return executeJob(sql, runnableFromBull(job), config, {
+        retentionCleanup: run.retentionCleanup,
+      });
     },
   });
   const beat = setInterval(
@@ -206,6 +221,7 @@ async function executeJob(
   sql: Sql,
   job: RunnableJob,
   config: ResolvedConfig,
+  retention: { retentionCleanup?: RetentionCleanupFn } = {},
 ): Promise<Record<string, unknown>> {
   const data = job.data;
   const storage = await openStorage(config.storage);
@@ -218,12 +234,19 @@ async function executeJob(
     }
     if (data.type === 'retention') {
       const payload = data.payload as { dryRun?: boolean };
+      const dryRun = Boolean(payload.dryRun);
+      if (retention.retentionCleanup) {
+        return {
+          ...(await retention.retentionCleanup(config, { dryRun })),
+        };
+      }
+      // Fallback when entrypoints omit the FileService hook (e.g. some unit tests).
       const report = await runCleanup({
         sql,
         storage,
         retention: config.retention,
         uploadTtlSeconds: config.upload.ttlSeconds,
-        dryRun: Boolean(payload.dryRun),
+        dryRun,
         purgeEmbeddings: true,
       });
       return { ...report };

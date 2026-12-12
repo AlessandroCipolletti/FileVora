@@ -263,7 +263,12 @@ export async function runCli(
         return 0;
       }
       const { runWorker } = await import('../worker/run.js');
-      await runWorker(workerRunFromArgs(args, env));
+      const { retentionCleanupWithFiles } =
+        await import('../worker/retention-cleanup.js');
+      await runWorker({
+        ...workerRunFromArgs(args, env),
+        retentionCleanup: retentionCleanupWithFiles,
+      });
       return 0;
     }
     out.stderr(`Unknown command. Run filevora --help.\n`);

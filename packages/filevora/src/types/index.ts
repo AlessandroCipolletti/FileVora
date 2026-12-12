@@ -389,6 +389,10 @@ export interface RetentionReport {
   filesEligible: number;
   bytesEligible: number;
   filesDeleted: number;
+  /** Files permanently removed because trash purge_after elapsed. */
+  trashPurged: number;
+  /** Live files moved into trash (retention grace > 0). */
+  filesTrashed: number;
   items: Array<{
     fileId: string;
     bytes: number;

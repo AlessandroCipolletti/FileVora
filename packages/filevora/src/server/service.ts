@@ -1138,17 +1138,97 @@ export class FileService {
   }
 
   async retentionSweep(opts: { dryRun?: boolean } = {}, ctx: RequestContext) {
+    return this.runRetentionCleanup({
+      dryRun: opts.dryRun,
+      tenantId: ctx.principal.tenantId,
+      actorId: ctx.principal.id,
+    });
+  }
+
+  /**
+   * Cross-tenant retention + expired-trash sweep for the worker scheduler.
+   * Uses purgeFile so audit rows exist; webhooks stay on step 07.
+   */
+  async retentionCleanupAll(opts: { dryRun?: boolean } = {}) {
+    return this.runRetentionCleanup({
+      dryRun: opts.dryRun,
+      actorId: 'system',
+    });
+  }
+
+  private async runRetentionCleanup(input: {
+    dryRun?: boolean;
+    /** When set, only that tenant; omit for every tenant (worker). */
+    tenantId?: string;
+    actorId: string;
+  }) {
     const storage = await this.driver();
+    const sql = await this.db();
     return runCleanup({
-      sql: await this.db(),
+      sql,
       storage,
       retention: this.config.retention,
       uploadTtlSeconds: this.config.upload.ttlSeconds,
-      tenantId: ctx.principal.tenantId,
+      ...(input.tenantId ? { tenantId: input.tenantId } : {}),
       purgeEmbeddings: true,
-      dryRun: Boolean(opts.dryRun),
+      dryRun: Boolean(input.dryRun),
       remove: async (key) => {
         await storage.deleteObject(key);
+      },
+      purgeAsset: async (row, reason) => {
+        const tenantId = input.tenantId ?? row.tenant_id;
+        if (!tenantId) return false;
+        const full = await sql.get<FileRow>(
+          `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
+          [row.id, tenantId],
+        );
+        if (!full) return false;
+        const fromTrash = Boolean(full.trashed_at);
+        return this.purgeFile(
+          full,
+          { id: input.actorId, tenantId },
+          fromTrash ? 'file.purge' : 'file.delete',
+          { retention: true, reason },
+          fromTrash ? { requireExpired: true, now: nowIso() } : {},
+        );
+      },
+      trashForRetention: async (row, purgeAfterIso) => {
+        const tenantId = input.tenantId ?? row.tenant_id;
+        if (!tenantId) return false;
+        const stamp = nowIso();
+        const salt = this.freshSalt();
+        await sql.run(
+          `UPDATE files SET trashed_at = ?, purge_after = ?, trash_reason = ?,
+            trashed_by = NULL, url_salt = ?, updated_at = ?
+           WHERE id = ? AND tenant_id = ? AND ${LIVE_FILE_PREDICATE}`,
+          [
+            stamp,
+            purgeAfterIso,
+            'retention' satisfies TrashReason,
+            salt,
+            stamp,
+            row.id,
+            tenantId,
+          ],
+        );
+        const updated = await sql.get<FileRow>(
+          'SELECT * FROM files WHERE id = ?',
+          [row.id],
+        );
+        // Concurrent trash won (or row vanished): do not audit or count as trashed.
+        if (!updated || updated.url_salt !== salt) return false;
+        await this.audit(
+          sql,
+          { id: input.actorId, tenantId },
+          row.id,
+          'file.trash',
+          {
+            trashReason: 'retention',
+            purgeAfter: purgeAfterIso,
+          },
+        );
+        await invalidateDeliveryCache(updated.tenant_id, updated.id);
+        return true;
       },
     });
   }
@@ -2431,20 +2511,30 @@ export class FileService {
     principal: Principal,
     auditAction: string = 'file.delete',
     details: Record<string, unknown> = {},
-    opts: { onlyIfTrashed?: boolean } = {},
+    opts: {
+      onlyIfTrashed?: boolean;
+      /** Sweep path: claim only expired trash (purge_after <= now). */
+      requireExpired?: boolean;
+      now?: string;
+    } = {},
   ): Promise<boolean> {
     const sql = await this.db();
-    const now = nowIso();
-    const claimWhere = opts.onlyIfTrashed
-      ? `id = ? AND ${TRASHED_FILE_PREDICATE}`
-      : `id = ? AND ${NOT_TOMBSTONE_PREDICATE}`;
+    const now = opts.now ?? nowIso();
+    const claimWhere = opts.requireExpired
+      ? `id = ? AND ${TRASHED_FILE_PREDICATE} AND purge_after IS NOT NULL AND purge_after <= ?`
+      : opts.onlyIfTrashed
+        ? `id = ? AND ${TRASHED_FILE_PREDICATE}`
+        : `id = ? AND ${NOT_TOMBSTONE_PREDICATE}`;
+    const claimParams = opts.requireExpired
+      ? [now, now, row.id, now]
+      : [now, now, row.id];
     let claimed = false;
     await sql.transaction(async () => {
       await sql.run(
         `UPDATE files SET deleted_at = ?, processing_state = 'deleted', updated_at = ?,
           trashed_at = NULL, purge_after = NULL, trash_reason = NULL, trashed_by = NULL
          WHERE ${claimWhere}`,
-        [now, now, row.id],
+        claimParams,
       );
       const updated = await sql.get<FileRow>(
         'SELECT * FROM files WHERE id = ?',
