@@ -51,6 +51,10 @@ Issuing a signed URL sets `last_accessed_at`, which retention uses as access tim
 
 `POST /files/:fileId/revoke-urls` replaces `url_salt` on `filevora_assets`. Older URLs then return `DELIVERY_REVOKED`.
 
+Trashing a file also rotates `url_salt` and invalidates the delivery cache, so HMAC `/content`, proxy, download-ticket, and `/public` links stop immediately, and no new links can be minted while the file is trashed. Restore mints a fresh salt so pre-trash links stay dead.
+
+**S3 presigned caveat:** S3 cannot revoke an already-issued presigned URL before its TTL ends. Those URLs remain valid until expiry. Hosts that need instant cut-off should use proxy delivery (`signProxyUrl` / `POST /files/:id/proxy`) instead of direct S3 presigns.
+
 ## What a client receives
 
 Private assets: progress events, webhooks, and the versions route return signed `/content` URLs. The original is an S3 presigned URL instead of a raw object URL. A URL with no signature cannot read the object. Cold `GET /content` and `GET /public` read the object through S3, including `Range`.

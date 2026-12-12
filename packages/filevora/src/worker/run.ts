@@ -227,6 +227,9 @@ async function executeJob(
   const storage = await openStorage(config.storage);
   try {
     if (data.type === 'describe') {
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       await runAssetDescription(sql, storage, config, data.fileId, {
         allowOriginal: data.payload.allowOriginal === true,
       });
@@ -283,11 +286,17 @@ async function executeJob(
           message: 'test.hold is only available when env is test.',
         });
       }
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       await sql.run(
         `UPDATE files SET processing_state = 'processing', updated_at = ? WHERE id = ?`,
         [new Date().toISOString(), data.fileId],
       );
       await delay(Math.min(payload.delayMs ?? 0, 10_000), signal);
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       await sql.run(
         `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
         [new Date().toISOString(), data.fileId],
@@ -300,11 +309,16 @@ async function executeJob(
       detected_mime: string | null;
       original_object_key: string | null;
       preset: string | null;
+      trashed_at: string | null;
     }>(
-      'SELECT id, tenant_id, detected_mime, original_object_key, preset FROM files WHERE id = ?',
+      'SELECT id, tenant_id, detected_mime, original_object_key, preset, trashed_at FROM files WHERE id = ?',
       [data.fileId],
     );
     if (!file) throw fail('NOT_FOUND');
+    // Trash cancels queue jobs; skip any race where the worker already claimed work.
+    if (file.trashed_at) {
+      return { skipped: true, reason: 'trashed' };
+    }
     await sql.run(
       `UPDATE files SET processing_state = 'processing', updated_at = ? WHERE id = ?`,
       [new Date().toISOString(), data.fileId],
@@ -336,6 +350,9 @@ async function executeJob(
         );
       }
       const merged = await mergePdfBuffers(parts);
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       const key = assetObjectKey(data.tenantId, data.fileId, 'original', 'pdf');
       await storage.putObject({
         key,
@@ -343,9 +360,12 @@ async function executeJob(
         contentType: 'application/pdf',
       });
       await sql.run(
-        `UPDATE files SET bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ? WHERE id = ?`,
+        `UPDATE files SET bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
         [merged.byteLength, sha256(merged), key, nowIso(), data.fileId],
       );
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       await ensureDescription(sql, storage, config, data.fileId);
       await notifyTerminal(sql, config, data, 'processing.completed');
       return { assetId: data.fileId, processingState: 'ready' };
@@ -377,6 +397,9 @@ async function executeJob(
         ),
         ranges,
       );
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       for (let index = 0; index < pieces.length; index += 1) {
         const piece = pieces[index];
         const target = outputs[index] as { assetId?: string } | undefined;
@@ -405,8 +428,11 @@ async function executeJob(
         );
         await ensureDescription(sql, storage, config, target.assetId);
       }
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       await sql.run(
-        `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
+        `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
         [nowIso(), data.fileId],
       );
       await notifyTerminal(sql, config, data, 'processing.completed');
@@ -433,6 +459,9 @@ async function executeJob(
       },
     };
     try {
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       if (data.type === 'recipe') {
         const names = await publishRecipe(
           sql,
@@ -443,6 +472,9 @@ async function executeJob(
           limits,
           hooks,
         );
+        if (await fileIsTrashed(sql, data.fileId)) {
+          return { skipped: true, reason: 'trashed' };
+        }
         await ensureDescription(sql, storage, config, data.fileId);
         await notifyTerminal(sql, config, data, 'processing.completed');
         return { variants: names, processingState: 'ready' };
@@ -470,6 +502,9 @@ async function executeJob(
           exif: config.safety.exif,
           ...(config.safety.scanner ? { scanner: config.safety.scanner } : {}),
         });
+        if (await fileIsTrashed(sql, data.fileId)) {
+          return { skipped: true, reason: 'trashed' };
+        }
         await ensureDescription(sql, storage, config, data.fileId);
         await notifyTerminal(sql, config, data, 'transform.completed');
         return { variants: ['_original'], processingState: 'ready' };
@@ -498,6 +533,9 @@ async function executeJob(
             timeoutMs: limits.timeoutMs,
             maxPixels: config.processing.imageMaxPixels,
           });
+          if (await fileIsTrashed(sql, data.fileId)) {
+            return { skipped: true, reason: 'trashed' };
+          }
           await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
@@ -517,6 +555,9 @@ async function executeJob(
             maxHeight: limits.maxHeight,
             ...(signal ? { signal } : {}),
           });
+          if (await fileIsTrashed(sql, data.fileId)) {
+            return { skipped: true, reason: 'trashed' };
+          }
           await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
@@ -539,6 +580,9 @@ async function executeJob(
               ).catch(() => undefined);
             },
           );
+          if (await fileIsTrashed(sql, data.fileId)) {
+            return { skipped: true, reason: 'trashed' };
+          }
           await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
@@ -552,6 +596,9 @@ async function executeJob(
             limits,
             hooks,
           );
+          if (await fileIsTrashed(sql, data.fileId)) {
+            return { skipped: true, reason: 'trashed' };
+          }
           await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
@@ -565,6 +612,9 @@ async function executeJob(
             limits,
             hooks,
           );
+          if (await fileIsTrashed(sql, data.fileId)) {
+            return { skipped: true, reason: 'trashed' };
+          }
           await ensureDescription(sql, storage, config, data.fileId);
           await notifyTerminal(sql, config, data, 'processing.completed');
           return { variants: names, processingState: 'ready' };
@@ -578,6 +628,11 @@ async function executeJob(
       });
     } catch (error) {
       if (data.type === 'webhook') throw error;
+      // Trash cancel/stop can surface as a failed job; do not overwrite the
+      // trash-interrupt queued state or emit processing.failed while trashed.
+      if (await fileIsTrashed(sql, data.fileId)) {
+        return { skipped: true, reason: 'trashed' };
+      }
       const sdk = isFileSdkError(error)
         ? error
         : fail('FFMPEG_FAILED', { message: 'The job failed.' });
@@ -635,6 +690,15 @@ async function ensureDescription(
   await enqueueAssetDescription(sql, storage, config, fileId, {
     allowOriginal: true,
   }).catch(() => undefined);
+}
+
+/** True when the asset is soft-trashed; workers must not write variants/descriptions. */
+async function fileIsTrashed(sql: Sql, fileId: string): Promise<boolean> {
+  const row = await sql.get<{ trashed_at: string | null }>(
+    'SELECT trashed_at FROM files WHERE id = ?',
+    [fileId],
+  );
+  return Boolean(row?.trashed_at);
 }
 
 async function readChildOptions(): Promise<FilesOptions> {

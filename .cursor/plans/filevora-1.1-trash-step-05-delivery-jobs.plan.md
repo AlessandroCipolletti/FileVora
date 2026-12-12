@@ -4,10 +4,10 @@ overview: "On trash: rotate URL salt, invalidate delivery cache, block new links
 todos:
   - id: delivery
     content: "Revoke HMAC/proxy/ticket/public minting; rotate salt; invalidate cache; document S3 presigned caveat in code comments/docs hook"
-    status: pending
+    status: completed
   - id: jobs
     content: "Cancel or skip pending/running jobs for trashed files; restore re-queues interrupted processing"
-    status: pending
+    status: completed
 isProject: true
 ---
 

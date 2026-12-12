@@ -59,6 +59,11 @@ export async function embedAsset(
   },
 ): Promise<void> {
   try {
+    const trashed = await sql.get<{ trashed_at: string | null }>(
+      'SELECT trashed_at FROM files WHERE id = ?',
+      [row.id],
+    );
+    if (trashed?.trashed_at) return;
     const canonical = buildCanonicalEmbeddingText({
       assetType: kindFromMime(mime),
       mime,

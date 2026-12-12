@@ -28,11 +28,14 @@ export async function enqueueAssetDescription(
     describe_requested: number | null;
     description_status: string | null;
     tenant_id: string;
+    trashed_at: string | null;
   }>(
-    'SELECT describe_requested, description_status, tenant_id FROM files WHERE id = ?',
+    'SELECT describe_requested, description_status, tenant_id, trashed_at FROM files WHERE id = ?',
     [fileId],
   );
   if (!row || row.describe_requested !== 1) return;
+  // Do not queue descriptions for trashed assets (restore re-queues if needed).
+  if (row.trashed_at) return;
   if (
     row.description_status === 'done' ||
     row.description_status === 'failed'

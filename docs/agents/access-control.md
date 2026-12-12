@@ -12,6 +12,7 @@ No users, teams, or roles. The host authenticates. Filevora only distinguishes `
 - `verifyDeliveryToken(token, secrets)` throws `DELIVERY_MALFORMED`, `DELIVERY_BAD_SIGNATURE`, or `DELIVERY_EXPIRED`.
 - `GET /content/:token` also enforces the asset salt and optional IP. Salt mismatch is `DELIVERY_REVOKED`. IP mismatch is `DELIVERY_IP_DENIED`. Missing target is `DELIVERY_NOT_FOUND`. All of these are HTTP 403.
 - `POST /files/:fileId/revoke-urls` rotates `url_salt`.
+- Trash also rotates `url_salt` and invalidates the delivery cache; HMAC/proxy/ticket/public stop immediately. Already-issued S3 presigned URLs remain valid until TTL — use proxy delivery for instant cut-off. Restore mints a fresh salt.
 - Private responses (progress, webhooks, versions) use `/content` tokens. S3 originals use a presigned URL, not a bare object URL.
 - Public responses use `/public/:fileId/:version`. That route is unauthenticated and returns `DELIVERY_PRIVATE` unless visibility is `public`.
 - `signTestDeliveryUrl` from `filevora/testing` signs with `filevora-test-signing-secret`.

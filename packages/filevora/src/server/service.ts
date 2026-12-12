@@ -1228,6 +1228,10 @@ export class FileService {
           },
         );
         await invalidateDeliveryCache(updated.tenant_id, updated.id);
+        // Same delivery + job interruption as user trash (salt already rotated above).
+        await this.cancelJobsForTrashedFile(updated, {
+          principal: { id: input.actorId, tenantId },
+        });
         return true;
       },
     });
@@ -1384,6 +1388,165 @@ export class FileService {
       [nowIso(), job.fileId],
     );
     return { ...job, state: 'cancelled' };
+  }
+
+  /**
+   * Stop pending/running work for a just-trashed file. Uses cancelJob (and thus
+   * stopRunner) for encode/transform jobs so active FFmpeg children are
+   * signalled like an explicit host cancel. Describe jobs are removed without
+   * cancelJob so a ready file is not marked failed. Marks interrupted work for
+   * restore re-queue.
+   */
+  private async cancelJobsForTrashedFile(
+    row: FileRow,
+    ctx: RequestContext,
+  ): Promise<void> {
+    const processingInterrupted =
+      row.processing_state === 'queued' ||
+      row.processing_state === 'processing' ||
+      row.processing_state === 'retrying' ||
+      row.processing_state === 'partially_ready';
+    const describeInterrupted =
+      Number(row.describe_requested) === 1 &&
+      row.description_status === 'pending';
+    const meta = safeMeta(row.metadata_json);
+    const encodeJobIds = [
+      ...new Set(
+        [`preset_${row.id}`, `inline_${row.id}`, meta.filevoraJobId].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
+    ];
+    const describeJobIds = [
+      `describe_${row.id}`,
+      `describe_ready_${row.id}`,
+      `describe_manual_${row.id}`,
+    ];
+    // Classify from the live queue job — filevoraTransform stays in metadata after
+    // a finished transform and must not block later preset re-queue on restore.
+    let transformJobLive = false;
+    if (processingInterrupted && meta.filevoraJobId) {
+      const live = await readProcessingJob({
+        env: this.config.env,
+        redisUrl: this.config.queue.redisUrl,
+        id: meta.filevoraJobId,
+        scope: queueScope(this.config),
+      }).catch(() => undefined);
+      if (
+        live &&
+        live.data.fileId === row.id &&
+        live.data.type === 'transform'
+      ) {
+        transformJobLive = true;
+      }
+    }
+    for (const jobId of encodeJobIds) {
+      try {
+        await this.cancelJob(jobId, ctx);
+      } catch {
+        await stopRunner(jobId).catch(() => undefined);
+        await removeProcessingJob({
+          env: this.config.env,
+          redisUrl: this.config.queue.redisUrl,
+          id: jobId,
+          scope: queueScope(this.config),
+        }).catch(() => undefined);
+      }
+    }
+    for (const jobId of describeJobIds) {
+      await stopRunner(jobId).catch(() => undefined);
+      await removeProcessingJob({
+        env: this.config.env,
+        redisUrl: this.config.queue.redisUrl,
+        id: jobId,
+        scope: queueScope(this.config),
+      }).catch(() => undefined);
+    }
+    if (!processingInterrupted && !describeInterrupted) return;
+    // cancelJob may have set processing_state to failed; restore needs a clear
+    // re-queue signal. Transform payloads lived on the cancelled job — leave
+    // those queued for host re-trigger; presets re-queue automatically on restore.
+    // 'describe' means only description was interrupted (do not re-run presets).
+    const nextMeta = {
+      ...meta,
+      filevoraTrashInterrupted: processingInterrupted
+        ? transformJobLive
+          ? 'transform'
+          : '1'
+        : 'describe',
+    };
+    await (
+      await this.db()
+    ).run(
+      `UPDATE files SET processing_state = ?, metadata_json = ?, updated_at = ? WHERE id = ?`,
+      [
+        processingInterrupted ? 'queued' : row.processing_state,
+        JSON.stringify(nextMeta),
+        nowIso(),
+        row.id,
+      ],
+    );
+  }
+
+  /**
+   * After restore: clear the trash-interrupt flag and re-queue preset/describe
+   * work when trash stopped an in-flight job. Transform interrupts stay queued
+   * for the host to re-trigger (job payload was cancelled with the queue job).
+   */
+  private async resumeProcessingAfterRestore(
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<void> {
+    const sql = await this.db();
+    const row = await sql.get<FileRow>(
+      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${LIVE_FILE_PREDICATE}`,
+      [fileId, ctx.principal.tenantId],
+    );
+    if (!row) return;
+    const meta = safeMeta(row.metadata_json);
+    const interrupted = meta.filevoraTrashInterrupted;
+    if (!interrupted) return;
+    if (interrupted === '1') {
+      const needsProcessing =
+        row.processing_state === 'queued' ||
+        row.processing_state === 'processing' ||
+        row.processing_state === 'retrying' ||
+        row.processing_state === 'partially_ready' ||
+        row.processing_state === 'failed';
+      if (needsProcessing) {
+        const mime = row.detected_mime || row.declared_mime || '';
+        const queued = await this.enqueuePreset(fileId, mime, ctx);
+        if (!queued) {
+          await sql.run(
+            `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND processing_state IN ('queued', 'failed')`,
+            [nowIso(), fileId],
+          );
+        }
+      }
+    }
+    // Transform interrupts stay queued for the host to re-trigger; describe still resumes.
+    // 'describe' skips preset re-queue (processing was not interrupted by trash).
+    if (
+      Number(row.describe_requested) === 1 &&
+      row.description_status === 'pending'
+    ) {
+      await this.finishDescribe(fileId, { retrigger: true });
+    }
+    // Clear after successful re-queue attempts so a failed enqueuePreset keeps the
+    // flag for a later restore retry. finishDescribe never throws.
+    const latest = await sql.get<FileRow>('SELECT * FROM files WHERE id = ?', [
+      fileId,
+    ]);
+    if (latest) {
+      const nextMeta = safeMeta(latest.metadata_json);
+      if (nextMeta.filevoraTrashInterrupted) {
+        delete nextMeta.filevoraTrashInterrupted;
+        await sql.run(
+          `UPDATE files SET metadata_json = ?, updated_at = ? WHERE id = ?`,
+          [JSON.stringify(nextMeta), nowIso(), fileId],
+        );
+      }
+    }
   }
 
   async processingSnapshot(
@@ -2603,6 +2766,7 @@ export class FileService {
       this.config.trash.retentionDays * 86_400,
     );
     const salt = this.freshSalt();
+    let applied = false;
     await sql.transaction(async () => {
       await sql.run(
         `UPDATE files SET trashed_at = ?, purge_after = ?, trash_reason = ?, trashed_by = ?,
@@ -2626,12 +2790,19 @@ export class FileService {
       // Concurrent trash won: treat as the documented no-op (do not extend purge_after).
       if (updated.trashed_at && updated.url_salt !== salt) return;
       if (!updated.trashed_at) throw fail('FILE_NOT_FOUND');
+      applied = true;
       await this.audit(sql, ctx.principal, row.id, 'file.trash', {
         trashReason: 'user',
         purgeAfter,
       });
     });
+    // Delivery revocation: rotating url_salt invalidates HMAC /content, proxy, tickets,
+    // and /public immediately. Cached delivery maps are dropped. Minting while trashed
+    // fails via live-file get()/LIVE_FILE_PREDICATE.
+    // S3 caveat: already-issued S3 presigned URLs cannot be revoked before their TTL;
+    // hosts that need instant cut-off should use proxy delivery (signProxyUrl).
     await invalidateDeliveryCache(row.tenant_id, row.id);
+    if (applied) await this.cancelJobsForTrashedFile(row, ctx);
     return this.get(fileId, ctx, { includeTrashed: true });
   }
 
@@ -2651,7 +2822,9 @@ export class FileService {
         context: { fileId, purgeAfter: row.purge_after },
       });
     }
+    // Fresh salt so pre-trash HMAC/proxy/ticket/public links stay dead after restore.
     const salt = this.freshSalt();
+    let applied = false;
     await sql.transaction(async () => {
       await sql.run(
         `UPDATE files SET trashed_at = NULL, purge_after = NULL, trash_reason = NULL,
@@ -2675,9 +2848,11 @@ export class FileService {
       }
       // Concurrent restore already cleared trash: live no-op, skip duplicate audit.
       if (updated.url_salt !== salt) return;
+      applied = true;
       await this.audit(sql, ctx.principal, row.id, 'file.restore', {});
     });
     await invalidateDeliveryCache(row.tenant_id, row.id);
+    if (applied) await this.resumeProcessingAfterRestore(fileId, ctx);
     return this.get(fileId, ctx);
   }
 
@@ -2843,6 +3018,9 @@ export class FileService {
     if (!input.proxy && visibility === 'private') {
       const storage = await this.s3();
       if (row?.original_object_key && storage.signDownload) {
+        // S3 cannot revoke an already-issued presigned URL before TTL expiry.
+        // Trash rotates url_salt + drops the delivery cache for HMAC/proxy/public;
+        // hosts that need instant revocation should mint with proxy: true.
         const presigned = await storage.signDownload({
           key: row.original_object_key,
           expiresInSeconds: ttl,

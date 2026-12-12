@@ -32,6 +32,7 @@ interface AssetRow {
   bytes: number | null;
   describe_requested: number | null;
   description_status: string | null;
+  trashed_at: string | null;
 }
 
 /** Assets whose description is running in this process. A second trigger must not call Gemini again. */
@@ -62,11 +63,13 @@ async function describeAsset(
 ): Promise<void> {
   const row = await sql.get<AssetRow>(
     `SELECT id, tenant_id, original_name, detected_mime, declared_mime, original_object_key,
-            bytes, describe_requested, description_status
+            bytes, describe_requested, description_status, trashed_at
      FROM files WHERE id = ?`,
     [fileId],
   );
   if (!row || row.describe_requested !== 1) return;
+  // No description/embedding writes while trashed.
+  if (row.trashed_at) return;
   if (
     row.description_status === 'done' ||
     row.description_status === 'failed'
