@@ -1,11 +1,17 @@
 export type HostDialect = 'sqlite' | 'postgres' | 'mysql';
 
-/** Indexes that depend on columns added to databases created before descriptions. */
+/** Indexes that depend on columns added after the base CREATE TABLE (upgrade path). */
 export function postMigrateStatements(dialect: HostDialect): string[] {
   return [
     dialect === 'mysql'
       ? 'CREATE INDEX filevora_assets_description_status ON filevora_assets (description_status(32))'
       : 'CREATE INDEX IF NOT EXISTS filevora_assets_description_status ON filevora_assets (description_status)',
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_assets_tenant_trashed ON filevora_assets (tenant_id, trashed_at(64))'
+      : 'CREATE INDEX IF NOT EXISTS filevora_assets_tenant_trashed ON filevora_assets (tenant_id, trashed_at)',
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_assets_purge_after ON filevora_assets (purge_after(64))'
+      : 'CREATE INDEX IF NOT EXISTS filevora_assets_purge_after ON filevora_assets (purge_after)',
   ];
 }
 
@@ -66,7 +72,11 @@ CREATE TABLE IF NOT EXISTS filevora_assets (
   description_model ${blob},
   describe_requested ${int} NOT NULL DEFAULT 0,
   library_hidden ${int} NOT NULL DEFAULT 0,
-  text_content ${blob}
+  text_content ${blob},
+  trashed_at ${blob},
+  purge_after ${blob},
+  trash_reason ${blob},
+  trashed_by ${label}
 )`.trim();
   const tags = `
 CREATE TABLE IF NOT EXISTS filevora_asset_tags (

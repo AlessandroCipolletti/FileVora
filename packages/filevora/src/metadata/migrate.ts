@@ -5,6 +5,24 @@ import {
 } from './host-schema.js';
 import type { Sql } from './sqlite.js';
 
+/**
+ * Convert 1.0 retention grace rows into trash.
+ * Grace = deleted_at + grace_until with object bytes still present.
+ * Idempotent: cleared deleted_at / already-trashed rows do not match again.
+ */
+const GRACE_TO_TRASH = `
+UPDATE filevora_assets
+SET
+  trashed_at = deleted_at,
+  purge_after = grace_until,
+  trash_reason = 'retention',
+  deleted_at = NULL
+WHERE deleted_at IS NOT NULL
+  AND grace_until IS NOT NULL
+  AND original_object_key IS NOT NULL
+  AND trashed_at IS NULL
+`.trim();
+
 /** Create filevora_assets and filevora_asset_versions. Does not touch any other table. */
 export async function migrate(
   db: Sql,
@@ -23,10 +41,17 @@ export async function migrate(
     'ALTER TABLE filevora_assets ADD COLUMN describe_requested INTEGER DEFAULT 0',
     'ALTER TABLE filevora_assets ADD COLUMN library_hidden INTEGER DEFAULT 0',
     'ALTER TABLE filevora_assets ADD COLUMN text_content TEXT',
+    'ALTER TABLE filevora_assets ADD COLUMN trashed_at TEXT',
+    'ALTER TABLE filevora_assets ADD COLUMN purge_after TEXT',
+    'ALTER TABLE filevora_assets ADD COLUMN trash_reason TEXT',
+    dialect === 'mysql'
+      ? 'ALTER TABLE filevora_assets ADD COLUMN trashed_by VARCHAR(191)'
+      : 'ALTER TABLE filevora_assets ADD COLUMN trashed_by TEXT',
     dialect === 'mysql'
       ? "ALTER TABLE filevora_asset_tags ADD COLUMN origin VARCHAR(32) NOT NULL DEFAULT 'manual'"
       : "ALTER TABLE filevora_asset_tags ADD COLUMN origin TEXT DEFAULT 'manual'",
     ...postMigrateStatements(dialect),
+    GRACE_TO_TRASH,
   ]) {
     try {
       await db.exec(statement);

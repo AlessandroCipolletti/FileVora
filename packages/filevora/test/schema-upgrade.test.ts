@@ -13,7 +13,7 @@ import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 import { createMockGemini } from './search-helpers.ts';
 
 /**
- * 0.5.x -> 1.0 schema upgrade tests.
+ * 0.5.x / 1.0.x -> current schema upgrade tests.
  *
  * Fixture provenance (`packages/filevora/test/fixtures/schema-0.5.x.json`):
  * - Never installs an old package at test time.
@@ -23,6 +23,9 @@ import { createMockGemini } from './search-helpers.ts';
  * - The `seed` object provides representative rows across all five tables:
  *   `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`,
  *   `filevora_asset_favorites`, and `filevora_asset_embeddings`.
+ * - Includes a 1.0 retention-grace asset (`deleted_at` + `grace_until`, bytes present)
+ *   that migrate must convert into a restorable trash row, and a purged tombstone
+ *   that must stay permanently deleted.
  * - `scripts/check-schema-drift.ts` (wired into `pnpm run ci`) fails if
  *   `host-schema.ts` or `migrate.ts` changes without updating `currentSchemaSha256`
  *   in the fixture and verifying these upgrade tests.
@@ -251,6 +254,57 @@ async function countTableRows(sql: Sql): Promise<Record<string, number>> {
   return counts;
 }
 
+interface TrashMigrationRow {
+  id: string;
+  deleted_at: string | null;
+  grace_until: string | null;
+  original_object_key: string | null;
+  trashed_at: string | null;
+  purge_after: string | null;
+  trash_reason: string | null;
+  trashed_by: string | null;
+}
+
+async function assertGraceMigratedToTrash(sql: Sql): Promise<{
+  grace: TrashMigrationRow;
+  tombstone: TrashMigrationRow;
+}> {
+  const grace = await sql.get<TrashMigrationRow>(
+    `SELECT id, deleted_at, grace_until, original_object_key,
+            trashed_at, purge_after, trash_reason, trashed_by
+     FROM filevora_assets WHERE id = ?`,
+    ['file_05x_grace_03'],
+  );
+  assert.ok(grace, 'grace fixture asset missing after migrate');
+  assert.equal(grace.deleted_at, null);
+  assert.equal(grace.trashed_at, '2026-05-01T00:00:00.000Z');
+  assert.equal(grace.purge_after, '2026-05-08T00:00:00.000Z');
+  assert.equal(grace.trash_reason, 'retention');
+  assert.equal(grace.trashed_by, null);
+  assert.equal(
+    grace.original_object_key,
+    'tenant_hash_05x/file_05x_grace_03_original.txt',
+  );
+  assert.equal(grace.grace_until, '2026-05-08T00:00:00.000Z');
+
+  const tombstone = await sql.get<TrashMigrationRow>(
+    `SELECT id, deleted_at, grace_until, original_object_key,
+            trashed_at, purge_after, trash_reason, trashed_by
+     FROM filevora_assets WHERE id = ?`,
+    ['file_05x_tombstone_04'],
+  );
+  assert.ok(tombstone, 'tombstone fixture asset missing after migrate');
+  assert.equal(tombstone.deleted_at, '2026-04-01T00:00:00.000Z');
+  assert.equal(tombstone.grace_until, '2026-04-08T00:00:00.000Z');
+  assert.equal(tombstone.original_object_key, null);
+  assert.equal(tombstone.trashed_at, null);
+  assert.equal(tombstone.purge_after, null);
+  assert.equal(tombstone.trash_reason, null);
+  assert.equal(tombstone.trashed_by, null);
+
+  return { grace, tombstone };
+}
+
 async function verifyUpgrade(options: {
   dialect: HostDialect;
   databaseUrl: string;
@@ -356,9 +410,15 @@ async function verifyUpgrade(options: {
       [{ tag: 'invoice', category: 'purpose' }],
     );
 
-    // List queries exercising tags and favorites tables
+    // List queries exercising tags and favorites tables.
+    // Until trash live-file filtering (step 03), the migrated grace row is visible
+    // because deleted_at was cleared; tombstone stays hidden.
     const allAssets = await files.list({}, { principal });
-    assert.equal(allAssets.items.length, 2);
+    const listedIds = allAssets.items.map((item) => item.id).sort();
+    assert.ok(listedIds.includes('file_05x_photo_01'));
+    assert.ok(listedIds.includes('file_05x_doc_02'));
+    assert.ok(listedIds.includes('file_05x_grace_03'));
+    assert.equal(listedIds.includes('file_05x_tombstone_04'), false);
 
     const favorited = await files.list({ favorited: true }, { principal });
     assert.deepEqual(
@@ -385,7 +445,20 @@ async function verifyUpgrade(options: {
     rmSync(dir, { recursive: true, force: true });
   }
 
-  // 4. Rerunning `filevora migrate` must be a clean no-op with identical row counts.
+  // 4. Grace → trash data migration: restorable trash row; purged tombstone untouched.
+  const trashSql = await openRawSql();
+  let trashSnapshot: {
+    grace: TrashMigrationRow;
+    tombstone: TrashMigrationRow;
+  };
+  try {
+    trashSnapshot = await assertGraceMigratedToTrash(trashSql);
+  } finally {
+    await trashSql.close();
+  }
+
+  // 5. Rerunning `filevora migrate` must be a clean no-op with identical row counts
+  //    and unchanged trash conversion.
   const beforeSql = await openRawSql();
   let countsBefore: Record<string, number>;
   try {
@@ -407,6 +480,8 @@ async function verifyUpgrade(options: {
       filevora_asset_favorites: FIXTURE.seed.favorites.length,
       filevora_asset_embeddings: FIXTURE.seed.embeddings.length,
     });
+    const afterTrash = await assertGraceMigratedToTrash(afterSql);
+    assert.deepEqual(afterTrash, trashSnapshot);
   } finally {
     await afterSql.close();
   }

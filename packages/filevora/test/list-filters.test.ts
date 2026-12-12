@@ -372,10 +372,10 @@ test('stored list SQL stays a LIKE query on every dialect', () => {
     const statements = hostStatements(dialect).join('\n');
     assert.match(statements, /filevora_assets_tenant_updated/);
     assert.match(statements, /filevora_asset_tags_category/);
-    assert.match(
-      postMigrateStatements(dialect).join('\n'),
-      /filevora_assets_description_status/,
-    );
+    const post = postMigrateStatements(dialect).join('\n');
+    assert.match(post, /filevora_assets_description_status/);
+    assert.match(post, /filevora_assets_tenant_trashed/);
+    assert.match(post, /filevora_assets_purge_after/);
   }
 });
 
