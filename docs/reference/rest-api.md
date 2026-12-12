@@ -57,3 +57,9 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `GET` | `/content/:token` | `delivery.sign` | `token` | `stable` |
 | `GET` | `/health` | `health` | `none` | `stable` |
 <!-- routes:end -->
+
+## Trash query notes
+
+- `DELETE /files/:fileId?permanent=true` forces permanent delete (legal erasure) even when `trash.enabled` is true. Default DELETE stays permanent while `trash.enabled` is false.
+- `GET /files?trashed=exclude|include|only` (default `exclude`); sort `trashedAt` for the trash view. `GET /files/:fileId?trashed=include` reads a trashed row.
+- Full lifecycle: [docs/trash.md](../trash.md).

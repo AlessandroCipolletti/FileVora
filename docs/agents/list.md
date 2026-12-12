@@ -10,9 +10,9 @@ Dates are ISO 8601. `createdFrom=2026-10-01` is the start of that UTC day. `crea
 
 Tags are matched case-insensitively on `filevora_asset_tags`. `tags` is any-of. `tagsAll` is all-of. Scope a tag with `emotion:joyful`, `kind:speech`, or `language:italian`, or set `tagCategory` for every plain tag. Categories: `subject`, `action`, `style`, `purpose`, `emotion`, `kind`, `language`, `custom`. Hosts write tags with `PUT /files/:id/tags`. Gemini descriptions replace only tags they wrote.
 
-Other filters: `mime` (exact, or a prefix ending in `/`), `filename`, `sizeMin`, `sizeMax`, `durationMin`, `durationMax` (milliseconds), `widthMin`, `heightMin`, `status`, `visibility` (`public` or `private`), `preset`, `updatedFrom`, `updatedTo`. `sort` is `created`, `updated`, `size`, or `filename`. `order` is `asc` or `desc`.
+Other filters: `mime` (exact, or a prefix ending in `/`), `filename`, `sizeMin`, `sizeMax`, `durationMin`, `durationMax` (milliseconds), `widthMin`, `heightMin`, `status`, `visibility` (`public` or `private`), `preset`, `updatedFrom`, `updatedTo`, `trashed` (`exclude` default, `include`, or `only`). `sort` is `created`, `updated`, `size`, `filename`, or `trashedAt`. `order` is `asc` or `desc`. Trash view: `trashed=only&sort=trashedAt` (see [trash.md](trash.md)).
 
-`tag`, `tags`, `tagsAll`, and `tagCategory` do not require `FILEVORA_GEMINI_API_KEY`. `q`, `descriptionStatus`, and `hasDescription` require the Gemini key, or the response is `DESCRIPTION_NOT_CONFIGURED`. Do not retry the same query unchanged. Hidden assets stay out of the list unless `includeHidden=true`.
+`tag`, `tags`, `tagsAll`, and `tagCategory` do not require `FILEVORA_GEMINI_API_KEY`. `q`, `descriptionStatus`, and `hasDescription` require the Gemini key, or the response is `DESCRIPTION_NOT_CONFIGURED`. Do not retry the same query unchanged. Hidden assets stay out of the list unless `includeHidden=true`. Trashed assets stay out unless `trashed=include` or `trashed=only`.
 
 Type, date, size, mime, filename, dimensions, duration, visibility, preset, and processing status are SQL filters on the host database. Tag and favorite filters use the same database. Description text filters need `FILEVORA_GEMINI_API_KEY`.
 

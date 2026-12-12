@@ -9,6 +9,7 @@ Assets default to `visibility: "private"` (`FILEVORA_DEFAULT_VISIBILITY`). A mis
 - `signProxyUrl` / `POST /files/:fileId/proxy`: always returns an HMAC `/content/:token` URL (`Content-Disposition: inline`) streamed through Filevora. Use when the client cannot reach S3 directly.
 - `mintDownloadTicket` / `POST /files/:fileId/download-ticket`: short-lived HMAC URL (`Content-Disposition: attachment`, TTL 30–600s, default 120s). Open with browser navigation, not `fetch`.
 - `POST /files/:fileId/revoke-urls` rotates the asset's `url_salt`, immediately invalidating older tokens (`DELIVERY_REVOKED`).
+- Trash also rotates `url_salt` and invalidates the delivery cache, so HMAC `/content`, proxy, download-ticket, and `/public` links stop immediately. Already-issued S3 presigned URLs remain valid until TTL — use `signProxyUrl` when instant cut-off matters. Restore mints a fresh salt (pre-trash links stay dead). See [docs/trash.md](../../../docs/trash.md).
 - Never persist signed URLs in browser storage or the resume store. Call `signUrl` or `history()` to refetch them.
 
 ## Public assets

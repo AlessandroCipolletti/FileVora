@@ -400,6 +400,7 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'pdfExtraction',
     'tabularNormalization',
     'retention',
+    'trash',
     'webhooks',
     'uploadProgress',
     'processingProgress',

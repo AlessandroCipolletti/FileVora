@@ -32,9 +32,12 @@ Repeat a parameter or send a comma list.
 | `hasDescription` | `true` means status `done` and a non-empty long description. |
 | `visibility` | `public` or `private`. |
 | `preset` | Exact preset name. |
-| `sort`, `order` | `created`, `updated`, `size`, `filename` and `asc` or `desc`. |
+| `trashed` | `exclude` (default), `include`, or `only`. Trash view: `trashed=only` with `sort=trashedAt`. |
+| `sort`, `order` | `created`, `updated`, `size`, `filename`, `trashedAt` and `asc` or `desc`. |
 
 A tag may name its category: `kind:speech`, `language:italian`, `emotion:joyful`. That wins over `tagCategory`.
+
+Trashed files are omitted unless `trashed=include` or `trashed=only`. See [trash](trash.md).
 
 ## Description filters
 

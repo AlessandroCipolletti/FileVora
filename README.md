@@ -197,7 +197,8 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Progress.** `GET /files/:fileId/progress` is one event shape for upload, download, and processing: `phase`, `state`, `percentage`, `etaMs`, and a terminal `versions` list. SSE is the default. JSON is the fallback. The browser client sends the host `Authorization` header.
 - **Versions and delivery.** `GET /files/:fileId/versions` returns signed URLs. `_original` is available as soon as the upload is verified, including while encoding is queued or after it fails.
 - **Webhooks.** Optional `FILEVORA_WEBHOOK_URL` or a per-request `webhook`. Events are `upload.completed`, `processing.completed`, `processing.failed`, `transform.completed`, and, for assets that asked for a description, `description.completed` and `description.failed`. The body is the terminal progress event, HMAC-signed. [docs/agents/webhooks.md](docs/agents/webhooks.md)
-- **Retention and cleanup.** `FILEVORA_RETENTION_*` and `FILEVORA_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` on the asset row. Cleanup also removes old orphans. Pins are kept. [docs/agents/retention.md](docs/agents/retention.md)
+- **Retention and cleanup.** `FILEVORA_RETENTION_*` and `FILEVORA_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` on the asset row. Grace > 0 moves candidates to trash. Cleanup also removes old orphans and expired trash (even when retention is off). Pins are kept from retention. [docs/agents/retention.md](docs/agents/retention.md)
+- **Trash and restore.** Soft-delete into a per-tenant trash, restore until `purge_after`, then permanent purge. Explicit trash APIs always work. `FILEVORA_TRASH_ENABLED` defaults to `false` so `DELETE` stays permanent (1.0). Legal erasure uses `permanent=true` or purge. [docs/trash.md](docs/trash.md)
 - **Upload safety.** Optional ClamAV scan after the original is stored and before encoding. No scanner means the scan is skipped. `FILEVORA_EXIF_STRIP` defaults to `gps`. `FILEVORA_TYPE_MAX_BYTES` limits size by the sniffed type, not the extension.
 - **Test helpers.** `filevora/testing` uses SQLite, an in-process S3 emulator, Redis, and synchronous processing when `env` is `test`. [docs/agents/testing.md](docs/agents/testing.md)
 - **Init and doctor.** `filevora init` detects Express, Fastify, Hono, Next.js, or Node and writes files only with `--force` when they already exist. The env template sets `FILEVORA_DEFAULT_PRESET`. `filevora doctor` checks config, database, storage, Redis, ffmpeg, ffprobe, the scanner, webhooks, unknown env vars, and that the default preset exists. `health: true` serves that report. [docs/agents/init.md](docs/agents/init.md) · [docs/agents/doctor.md](docs/agents/doctor.md)
@@ -282,22 +283,23 @@ const imported = await files.createFromUrl({ url: 'https://example.com/logo.png'
 
 ### Read and list
 
-**`get(fileId, ctx, { detailed? }): Promise<FileRecord>`** reads one asset. `detailed` defaults to `true`. Error: `FILE_NOT_FOUND`.
+**`get(fileId, ctx, { detailed?, includeTrashed? }): Promise<FileRecord>`** reads one asset. `detailed` defaults to `true`. Trashed files return `FILE_NOT_FOUND` unless `includeTrashed: true`. Error: `FILE_NOT_FOUND`.
 
-**`getMany(fileIds, ctx): Promise<FileRecord[]>`** reads many assets in request order and skips missing or deleted ids. More than 20 ids return summary `asset` blocks.
+**`getMany(fileIds, ctx, { includeTrashed? }): Promise<FileRecord[]>`** reads many assets in request order and skips missing, deleted, or (by default) trashed ids. More than 20 ids return summary `asset` blocks.
 
 ```ts
 const one = await files.get(file.id, ctx);
 const many = await files.getMany([file.id, imported.id], ctx);
 ```
 
-**`list(query, ctx): Promise<Page<FileRecord>>`** lists the tenant's assets. `query` (`ListQueryInput`) takes `type`, `createdFrom`/`createdTo`, `updatedFrom`/`updatedTo`, `mime`, `filename`, `sizeMin`/`sizeMax`, `durationMin`/`durationMax`, `widthMin`/`heightMin`, `status`, `visibility`, `preset`, `sort`, `order`, `limit`, and `cursor`. `q`, `descriptionStatus`, and `hasDescription` need a Gemini key. Error: `LIST_QUERY_INVALID`. See [docs/list.md](docs/list.md).
+**`list(query, ctx): Promise<Page<FileRecord>>`** lists the tenant's assets. `query` (`ListQueryInput`) takes `type`, `createdFrom`/`createdTo`, `updatedFrom`/`updatedTo`, `mime`, `filename`, `sizeMin`/`sizeMax`, `durationMin`/`durationMax`, `widthMin`/`heightMin`, `status`, `visibility`, `preset`, `trashed` (`exclude` | `include` | `only`), `sort` (including `trashedAt`), `order`, `limit`, and `cursor`. `q`, `descriptionStatus`, and `hasDescription` need a Gemini key. Error: `LIST_QUERY_INVALID`. See [docs/list.md](docs/list.md) and [docs/trash.md](docs/trash.md).
 
 **`listFileIds({ limit?, cursor? }, ctx): Promise<{ fileIds, nextCursor }>`** returns ids only.
 
 ```ts
 const page = await files.list({ type: 'image', sort: 'created', order: 'desc', limit: 20 }, ctx);
 const next = page.nextCursor ? await files.list({ type: 'image', cursor: page.nextCursor }, ctx) : null;
+const trash = await files.list({ trashed: 'only', sort: 'trashedAt', order: 'desc' }, ctx);
 ```
 
 **`semanticSearch(input, ctx): Promise<SemanticSearchFilesPage>` (experimental)** runs semantic search over described assets. Excluded from the 1.0 semver stability promise. Each asset is embedded with `gemini-embedding-2` from its description plus a rendition of the file itself where Google accepts one (see the table in [docs/search.md](docs/search.md)), and the text prompt is embedded with the same model at query time. `input` (`SemanticSearchFilesInput`) is `{ query, minScore?, maxResults?, limit?, cursor? }` plus the list filters. Each hit has a `score`. Errors: `DESCRIPTION_NOT_CONFIGURED`, `SEMANTIC_SEARCH_QUERY_INVALID`, `EMBEDDING_UNAVAILABLE`. See [docs/search.md](docs/search.md).
@@ -306,10 +308,16 @@ const next = page.nextCursor ? await files.list({ type: 'image', cursor: page.ne
 const hits = await files.semanticSearch({ query: 'a red bicycle at night', type: 'image', limit: 10 }, ctx);
 ```
 
-**`delete(fileId, ctx): Promise<void>`** soft-deletes the asset, its versions, and its search vector. Error: `FILE_NOT_FOUND`.
+**`delete(fileId, ctx, options?: { permanent?: boolean }): Promise<void>`** permanently deletes by default (`trash.enabled` false, 1.0 behavior). With `FILEVORA_TRASH_ENABLED=true`, soft-trashes unless `permanent: true`. Error: `FILE_NOT_FOUND`.
+
+**`trash` / `restore` / `purge` / `trashMany` / `restoreMany` / `emptyTrash`** move files through the trash lifecycle. Explicit trash APIs always work. Restore after `purge_after` is `TRASH_EXPIRED`. See [docs/trash.md](docs/trash.md).
 
 ```ts
 await files.delete(file.id, ctx);
+await files.trash(file.id, ctx);
+await files.restore(file.id, ctx);
+await files.purge(file.id, ctx);
+await files.emptyTrash(ctx, { dryRun: true });
 ```
 
 ### Processing
@@ -455,14 +463,20 @@ Routes come from `HTTP_ROUTES`. The host principal is required on every route ex
 | `PUT` | `/uploads/:uploadId/parts/:partNumber` | Write one raw part. | `writePart` |
 | `POST` | `/uploads/:uploadId/complete` | Assemble the original and queue processing. Returns the file record. | `completeUpload` |
 | `POST` | `/uploads/:uploadId/abort` | Abort the session. | `abortUpload` |
-| `POST` | `/retention/cleanup` | Run retention (disabled by default; opt in with `allowRetentionCleanup: true`). Body `{ dryRun?: boolean }`. | `retentionSweep` |
+| `POST` | `/retention/cleanup` | Run retention (disabled by default; opt in with `allowRetentionCleanup: true`). Body `{ dryRun?: boolean }`. Also purges expired trash. | `retentionSweep` |
 | `POST` | `/files/from-url` | Import a progressive http(s) file URL. Optional `preset` and `attrs`. Returns the file record before the download finishes. | `createFromUrl` |
 | `POST` | `/files/text` | Store a text asset. No encode job. Body `{ text, name?, visibility?, attrs? }`. | `createTextFile` |
 | `POST` | `/files/batch` | Read many files by id. Body `{ fileIds }`. Returns `{ files }`. | `getMany` |
-| `GET` | `/files` | List files for the tenant. Filters include `type=text`, tags, `favorited`, and `includeHidden`. See [docs/list.md](docs/list.md). | `list` |
+| `GET` | `/files` | List files for the tenant. Filters include `type=text`, tags, `favorited`, `includeHidden`, and `trashed`. See [docs/list.md](docs/list.md). | `list` |
+| `POST` | `/files/trash` | Trash many files. Body `{ fileIds }`. | `trashMany` |
+| `POST` | `/files/restore` | Restore many files. Body `{ fileIds }`. | `restoreMany` |
+| `POST` | `/trash/empty` | Permanently purge every trashed file in the tenant (optional `ownerId`, `dryRun`). Gate `trash.empty` in `authorize`. | `emptyTrash` |
 | `POST` | `/files/semantic-search` | Semantic search (experimental). Requires `FILEVORA_GEMINI_API_KEY`. See [docs/search.md](docs/search.md). | `semanticSearch` |
 | `GET` | `/files/:fileId` | Read one file. | `get` |
-| `DELETE` | `/files/:fileId` | Soft-delete the asset and its versions. | `delete` |
+| `DELETE` | `/files/:fileId` | Permanent delete by default; soft-trash when `trash.enabled`. Pass `?permanent=true` for legal erasure. | `delete` |
+| `POST` | `/files/:fileId/trash` | Move one file to trash. | `trash` |
+| `POST` | `/files/:fileId/restore` | Restore one file from trash. | `restore` |
+| `POST` | `/files/:fileId/purge` | Permanently delete one file (live or trashed). | `purge` |
 | `GET` | `/files/:fileId/versions` | Signed URLs for every ready version of a private asset. Public assets use `/public` URLs. | `getDeliveryUrls` |
 | `POST` | `/uploads/direct` | Sign a direct S3 upload. | `createDirectUpload` |
 | `POST` | `/uploads/direct/:uploadId/complete` | Verify a direct S3 upload and queue processing. | `completeDirectUpload` |
@@ -542,7 +556,9 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 | `doctor --json` | Run health checks. Exit code 1 when a required check fails. |
 | `mcp` | MCP stdio server: `manifest_lookup`, `validate_config`, `doctor`. |
 | `migrate` | Create `filevora_assets` and `filevora_asset_versions`. Stored mode only. |
-| `cleanup [--dry-run] [--json]` | Run retention. `--tenant` selects the tenant. |
+| `cleanup [--dry-run] [--json]` | Run retention (and purge expired trash). `--tenant` selects the tenant. |
+| `trash purge-expired [--dry-run] [--json]` | Permanently delete trashed files whose `purge_after` has elapsed. `--tenant` selects the tenant. |
+| `trash stats --json` | Print trash counts and bytes per tenant. |
 | `init [--framework express\|fastify\|hono\|next\|node] [--dry-run] [--json]` | Write handler, client snippet, and env template for the database, Redis, and S3. Refuses to overwrite without `--force`. Also accepts `--dir` and `--database-url`. |
 | `init --profile local-s3` | Write a MinIO Compose file. Does not start Docker. |
 | `worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]` | Process the BullMQ queue. Run this in a separate process from the HTTP server. |

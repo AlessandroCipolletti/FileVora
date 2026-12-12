@@ -26,6 +26,7 @@
     "signed_delivery",
     "access_control",
     "retention",
+    "trash",
     "webhooks",
     "diagnostics",
     "asset_descriptions",

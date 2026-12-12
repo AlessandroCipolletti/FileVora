@@ -98,7 +98,19 @@ A Gemini description deletes only tags it wrote (`origin` gemini) and leaves man
 
 `createTextFile({ text, name?, attrs?, visibility? }, ctx)` stores text and does not enqueue an encode. `text` is required and at most 200000 characters. `GET` returns `textContent`. List with `type=text`.
 
-`setFavorite(id, true, ctx)` is per user inside the tenant. List with `favorited=true`. `setLibraryHidden(id, true, ctx)` hides the asset from `GET /files` until `includeHidden=true`. `pinned` is retention only. Do not use it as a favorite.
+`setFavorite(id, true, ctx)` is per user inside the tenant. List with `favorited=true`. `setLibraryHidden(id, true, ctx)` hides the asset from `GET /files` until `includeHidden=true`. `pinned` is retention only (retention will not trash a pinned file). Do not use it as a favorite. A user may still trash a pinned file explicitly.
+
+## Trash and restore
+
+Use trash for accidental-delete recovery. Do not invent a second soft-delete table.
+
+- Explicit APIs always work: `files.trash` / `POST /files/:fileId/trash`, `restore`, `purge`, `trashMany` / `restoreMany`, `emptyTrash` / `POST /trash/empty`, and `GET /files?trashed=only`.
+- `FILEVORA_TRASH_ENABLED` defaults to `false`, so `DELETE` / `files.delete()` stay permanent until you opt in. Pass `{ permanent: true }` or call `purge` for legal erasure.
+- Authorize with `file.trash`, `file.restore`, `file.purge`, and `trash.empty`. Restrict empty trash (and usually purge) to admins.
+- Client helpers: `createUploadClient().trash` / `restore` / `purge` and `list({ trashed: 'only' })`. React has no trash hooks; call the client from the host UI.
+- Trashed bytes still count toward quota. Delivery HMAC/proxy/ticket/public stop on trash; already-issued S3 presigns do not — prefer `signProxyUrl` when instant cut-off matters.
+
+Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
 
 ## Hand a file to a browser or another service
 
@@ -117,3 +129,4 @@ A Gemini description deletes only tags it wrote (`origin` gemini) and leaves man
 - Do not log signing secrets, database URLs, or cloud keys. `redactConfig` is the safe dump.
 - Do not store a signed URL and reuse it after revoke or expiry. Call `signUrl` or `history()` again.
 - Do not mark a capability `tested` in this repo unless a test asserts it.
+- Do not use trash for legal erasure; use permanent delete or purge.

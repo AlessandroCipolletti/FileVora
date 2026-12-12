@@ -1,6 +1,6 @@
 ---
 name: filevora
-description: Integrate filevora for resumable uploads, S3 storage, background processing (image, video, audio, PDF), signed delivery, AI descriptions, and semantic search. Use when a host app needs a self-hosted file lifecycle without writing an upload or encoding stack.
+description: Integrate filevora for resumable uploads, S3 storage, background processing (image, video, audio, PDF), signed delivery, trash/restore, AI descriptions, and semantic search. Use when a host app needs a self-hosted file lifecycle without writing an upload or encoding stack.
 ---
 
 # Filevora integration
@@ -30,7 +30,8 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | AI diagnostics (experimental) | `explainError(error, explainer?)`, `FILEVORA_DIAGNOSTICS_AI_*` | **Experimental** (excluded from 1.0 semver stability). In-process `Explainer` hook only; no built-in LLM provider |
 | Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |
 | Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILEVORA_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
-| Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets |
+| Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets from retention (not from explicit user trash). Grace > 0 moves candidates to trash |
+| Undo deletes / recycle bin | Trash and restore (`POST /files/:fileId/trash`, `restore`, `purge`, `GET /files?trashed=only`; see [docs/trash.md](../../docs/trash.md)) | Explicit trash APIs always work. `FILEVORA_TRASH_ENABLED=true` makes `DELETE` soft-trash (default `false` keeps 1.0 permanent DELETE). `FILEVORA_TRASH_RETENTION_DAYS` defaults to 30 |
 | Completion webhooks | Signed webhooks (`schemaVersion: 1`, `eventId`, `event`, `timestamp`; see `schemas/webhook-body.schema.json`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true` |
 | Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
 | EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
@@ -52,6 +53,7 @@ Stop and tell the user when the request needs any of these:
 - Running `npx filevora migrate` on a database that already has data before showing the planned tables
 - Publishing the `filevora` npm package (maintainer action only via `pnpm release`)
 - Patching files under `node_modules/filevora`
+- Using trash for a legal erasure request (GDPR right to erasure) — use permanent delete (`DELETE /files/:fileId?permanent=true`, `files.delete(id, ctx, { permanent: true })`, or `purge`) instead
 
 The same list with error codes is in [Stop conditions](references/stop-conditions.md).
 
@@ -64,5 +66,6 @@ The same list with error codes is in [Stop conditions](references/stop-condition
 - [Descriptions and privacy](references/descriptions-privacy.md)
 - [Framework wiring](references/frameworks.md)
 - [Stop conditions](references/stop-conditions.md)
+- [Trash and restore](../../docs/trash.md)
 - [Stability policy](../../docs/stability.md)
 - [Migrating to 1.0](../../docs/migrating-to-1.0.md)

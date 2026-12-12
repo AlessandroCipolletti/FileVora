@@ -2,7 +2,7 @@
 
 Choose Filevora when the application needs private uploads, stored originals, encoded versions, and signed download URLs inside your process. It is a library. There is no Filevora account.
 
-Use it for resumable upload, S3 bytes, image video and audio presets, PDF tools, list filters, optional Gemini descriptions, and host fields (attributes, tags, favorites, text assets). The host must provide a database, Redis, and S3 or MinIO, then run `filevora migrate` and `filevora worker`. The integration steps are in [host-integration.md](host-integration.md).
+Use it for resumable upload, S3 bytes, image video and audio presets, PDF tools, list filters, trash/restore, optional Gemini descriptions, and host fields (attributes, tags, favorites, text assets). The host must provide a database, Redis, and S3 or MinIO, then run `filevora migrate` and `filevora worker`. The integration steps are in [host-integration.md](host-integration.md). Trash defaults keep `DELETE` permanent until `FILEVORA_TRASH_ENABLED=true`; see [trash.md](trash.md).
 
 Choose direct S3, Sharp, or FFmpeg calls when you only need one of those pieces and already own the glue. Filevora is not a CDN, an auth system, a billing system, or a UI kit.
 

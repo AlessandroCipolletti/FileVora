@@ -180,6 +180,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   signed_delivery: ['signedDelivery', 'deliveryUrlCache'],
   access_control: ['storageProxy', 'downloadTickets'],
   retention: ['retention'],
+  trash: ['trash'],
   webhooks: ['webhooks'],
   diagnostics: ['doctor', 'aiDiagnostics'],
   asset_descriptions: ['assetDescriptions'],

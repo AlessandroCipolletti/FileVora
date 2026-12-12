@@ -14,3 +14,4 @@ Stop and tell the user when the request requires any of these:
 - **Migrating a populated database without showing the plan:** Show the planned tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) before running `npx filevora migrate`.
 - **Publishing `filevora`:** Running `pnpm release` or reading/writing `.env.release.local` is a maintainer-only action.
 - **Patching `node_modules`:** Never edit files under `node_modules/filevora`; changes are lost on the next install.
+- **Legal erasure via trash:** Never use trash/restore retention for a GDPR right-to-erasure (or similar) request. Call permanent delete (`DELETE /files/:fileId?permanent=true`, `files.delete(id, ctx, { permanent: true })`, or `POST /files/:fileId/purge` / `files.purge`).
