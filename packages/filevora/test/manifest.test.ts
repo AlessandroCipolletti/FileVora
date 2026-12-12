@@ -159,6 +159,7 @@ test('the MCP server lists its tools', async () => {
     'list_files',
     'semantic_search_files',
     'describe_file',
+    'get_usage',
   ]);
   const describe = await handleMcpMessage({
     jsonrpc: '2.0',

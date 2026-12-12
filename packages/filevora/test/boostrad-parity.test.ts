@@ -169,7 +169,7 @@ test('text assets have no encode job and are listed as text', async () => {
       { principal },
     );
     assert.equal(note.textContent, 'hello library');
-    assert.equal(note.bytes, 0);
+    assert.equal(note.bytes, Buffer.byteLength('hello library', 'utf8'));
     assert.equal(note.processingState, 'ready');
     assert.equal(note.attrs.source, 'note');
     const listed = await files.list({ type: 'text' }, { principal });
