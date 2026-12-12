@@ -28,6 +28,8 @@
     "retention",
     "trash",
     "tenant_usage",
+    "jobs",
+    "event_log",
     "webhooks",
     "diagnostics",
     "asset_descriptions",

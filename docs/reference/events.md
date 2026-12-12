@@ -58,6 +58,10 @@ Configure per-upload (`webhook: { url, secret? }`) or globally (`FILEVORA_WEBHOO
 - `file.trashed` — the file entered trash (user trash, DELETE when `trash.enabled`, or retention grace). Includes optional `trashReason` (`user` | `retention`) and `purgeAfter`.
 - `file.restored` — the file left trash and is live again.
 - `file.purged` — the file was permanently removed from trash (explicit purge, empty trash, or the automatic expired-trash sweep). May include `trashReason` and `purgeAfter` from before the purge.
+- `job.failed` — a processing job reached final failure after all attempts (includes `jobId`, `jobType`, safe `errorCode`).
+- `job.retried` — a host retried a failed/cancelled/lost job (new job id + `retryOf`).
+
+The same events are written to the durable event log (`filevora_events` / `files.listEvents`) whether or not a webhook URL is configured. Stored log payloads omit signed URLs; live webhook POSTs still include them. The log row `id` equals the webhook body's `eventId`. See [docs/events.md](../events.md).
 
 Consumers must ignore unknown event types (see schema evolution below).
 

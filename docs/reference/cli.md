@@ -7,7 +7,7 @@ Invoke via `npx filevora <command>` (binary: `packages/filevora/bin/filevora.js`
 | Command | Purpose |
 | --- | --- |
 | `filevora init [--dry-run] [--apply] [--json]` | Inspect the host project and scaffold Filevora wiring (`--dry-run` previews without writing). |
-| `filevora migrate [--json]` | Apply the host database schema (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) to `FILEVORA_DATABASE_URL`. |
+| `filevora migrate [--json]` | Apply the host database schema (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`, `filevora_jobs`, `filevora_events`) to `FILEVORA_DATABASE_URL`. |
 | `filevora doctor [--json]` | Check Node version, config, S3 round trip, database tables, Redis/BullMQ, FFmpeg/Poppler/LibreOffice binaries, signing secret, and optional features. Exits non-zero when `ok: false`. Schema: [`schemas/diagnostics.schema.json`](../../schemas/diagnostics.schema.json). |
 | `filevora worker` | Start the BullMQ processing worker against `REDIS_URL`, `FILEVORA_DATABASE_URL`, and `FILEVORA_S3_*`. |
 | `filevora manifest [--json]` / `filevora capabilities [--json]` | Print the embedded capability manifest (`capabilities.json`). |
@@ -17,7 +17,15 @@ Invoke via `npx filevora <command>` (binary: `packages/filevora/bin/filevora.js`
 | `filevora trash stats --json` | Print trash counts and bytes per tenant. Pass `--tenant` to scope to one tenant; omit it to include every tenant. |
 | `filevora usage --tenant <id> [--owner <id>] [--json]` | Print a `UsageReport` for one tenant (optional owner scope). Schema: [`schemas/usage-report.schema.json`](../../schemas/usage-report.schema.json). |
 | `filevora usage --all [--json]` | Stream one `UsageReport` per line (NDJSON) for every tenant that has files, paginated so large estates stay out of memory. |
-| `filevora mcp` | Start the stdio MCP server for coding agents. MCP exposes trash only as a `list_files` `trashed` filter — never purge or empty-trash tools. Read-only `get_usage` when tenant context exists. |
+| `filevora jobs list --tenant <id> [--state] [--type] [--json]` | List durable job rows for a tenant. |
+| `filevora jobs retry <jobId> --tenant <id> [--json]` | Retry one failed/cancelled/lost job (new job with `retry_of`). |
+| `filevora jobs retry --failed --tenant <id> [--type] [--error-code] [--since] [--dry-run] [--limit] [--json]` | Bulk retry matching jobs for one tenant. |
+| `filevora jobs retry --failed --all-tenants […]` | Operator-only cross-tenant bulk retry. |
+| `filevora jobs cancel <jobId> --tenant <id> [--json]` | Cancel a queued/running job. |
+| `filevora reprocess <fileId> --tenant <id> [--describe] [--json]` | Re-run processing for a file (`onlyFailed` default). |
+| `filevora events tail --tenant <id> [--after] [--types] [--json]` | Follow the event log (long poll). |
+| `filevora events replay --tenant <id> --to <url> --after <cursor> [--secret] [--json]` | Re-send logged events with fresh URLs (opt-in; webhook URL safety applies). |
+| `filevora mcp` | Start the stdio MCP server for coding agents. MCP exposes trash only as a `list_files` `trashed` filter — never purge or empty-trash tools. Read tools: `get_usage`, `list_jobs`, `get_job`, `list_events`, and `retry_job` when tenant context exists. Never bulk retry or replay. |
 | `filevora --help` / `filevora --version` | Print CLI usage or the installed package version. |
 
 ## Exit codes

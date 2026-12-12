@@ -30,6 +30,21 @@ test('route ordering: /uploads/direct matches direct-upload before /uploads/:upl
   assert.equal(matchRoute('POST', '/files/from-url')?.name, 'from-url');
 });
 
+test('route ordering: /jobs/retry does not collide with /jobs/:jobId', () => {
+  assert.equal(matchRoute('POST', '/jobs/retry')?.name, 'retry-jobs');
+  assert.equal(matchRoute('POST', '/jobs/retry')?.operation, 'jobs.retry.bulk');
+  assert.equal(matchRoute('GET', '/jobs')?.name, 'list-jobs');
+  assert.equal(matchRoute('GET', '/jobs/job_abc')?.name, 'get-job');
+  assert.equal(matchRoute('GET', '/jobs/job_abc')?.jobId, 'job_abc');
+  assert.equal(matchRoute('POST', '/jobs/job_abc/retry')?.name, 'retry-job');
+  assert.equal(matchRoute('POST', '/jobs/job_abc/cancel')?.name, 'cancel-job');
+  assert.equal(matchRoute('GET', '/events')?.name, 'list-events');
+  assert.equal(
+    matchRoute('POST', '/files/file_abc/reprocess')?.name,
+    'reprocess',
+  );
+});
+
 test('route ordering: static trash paths do not collide with /files/:fileId', () => {
   assert.equal(matchRoute('POST', '/files/trash')?.name, 'trash-many');
   assert.equal(matchRoute('POST', '/files/trash')?.operation, 'file.trash');

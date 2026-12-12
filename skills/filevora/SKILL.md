@@ -1,6 +1,6 @@
 ---
 name: filevora
-description: Integrate filevora for resumable uploads, S3 storage, background processing (image, video, audio, PDF), signed delivery, trash/restore, tenant usage/quotas, AI descriptions, and semantic search. Use when a host app needs a self-hosted file lifecycle without writing an upload or encoding stack.
+description: Integrate filevora for resumable uploads, S3 storage, background processing (image, video, audio, PDF), signed delivery, trash/restore, tenant usage/quotas, job management, event log, AI descriptions, and semantic search. Use when a host app needs a self-hosted file lifecycle without writing an upload or encoding stack.
 ---
 
 # Filevora integration
@@ -33,7 +33,9 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets from retention (not from explicit user trash). Grace > 0 moves candidates to trash |
 | Undo deletes / recycle bin | Trash and restore (`POST /files/:fileId/trash`, `restore`, `purge`, `GET /files?trashed=only`; see [docs/agents/trash.md](../../docs/agents/trash.md)) | Explicit trash APIs always work. `FILEVORA_TRASH_ENABLED=true` makes `DELETE` soft-trash (default `false` keeps 1.0 permanent DELETE). Do not confuse `FILEVORA_TRASH_RETENTION_DAYS` (user trash, default 30) with `FILEVORA_RETENTION_GRACE_DAYS` (retention→trash grace). Legal erasure uses `permanent=true` / `purge`, never trash alone |
 | Show storage used / plan limits | `files.getUsage` / `GET /usage` + `policy().tenantQuotaBytes` (see [docs/agents/usage.md](../../docs/agents/usage.md)) | Quota counts originals + pending (`quota.counts: 'originals'`). Per-tenant: `tenantQuotaBytes` (`null` = unlimited). Fallback: `FILEVORA_TENANT_QUOTA_BYTES`. Cache: `FILEVORA_USAGE_CACHE_TTL_SECONDS` (default 30). Authorize `usage.read` / `usage.read.owner` |
-| Completion webhooks | Signed webhooks (`schemaVersion: 1`, `eventId`, `event`, `timestamp`; see `schemas/webhook-body.schema.json`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true` |
+| Processing failed / retry | `files.retryJob` / `files.reprocessFile` / `GET /jobs` (see [docs/agents/jobs.md](../../docs/agents/jobs.md)) | Durable `filevora_jobs`; never expose payloads/secrets. Bulk retry across tenants is CLI-only |
+| No public webhook URL | Event log `files.listEvents` / `watchEvents` / `GET /events` (see [docs/agents/events.md](../../docs/agents/events.md)) | Always recorded; payloads without URLs; shared `eventId` with webhooks; settle-window cursor |
+| Completion webhooks | Signed webhooks (`schemaVersion: 1`, `eventId`, `event`, `timestamp`; see `schemas/webhook-body.schema.json`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true`. Delivery is driven from the event outbox |
 | Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
 | EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
 | Transforms | `POST /files/:fileId/transform` (`files.transform`) | `replace` defaults to `false` (creates a new asset and preserves the source); pass `replace: true` to overwrite in place |
@@ -55,6 +57,7 @@ Stop and tell the user when the request needs any of these:
 - Publishing the `filevora` npm package (maintainer action only via `pnpm release`)
 - Patching files under `node_modules/filevora`
 - Using trash for a legal erasure request (GDPR right to erasure) — use permanent delete (`DELETE /files/:fileId?permanent=true`, `files.delete(id, ctx, { permanent: true })`, or `purge`) instead
+- Running bulk job retry across tenants from an app request — that is an operator CLI action (`filevora jobs retry --failed --all-tenants`)
 
 The same list with error codes is in [Stop conditions](references/stop-conditions.md).
 
@@ -69,5 +72,7 @@ The same list with error codes is in [Stop conditions](references/stop-condition
 - [Stop conditions](references/stop-conditions.md)
 - [Trash and restore (agent)](../../docs/agents/trash.md) · [full guide](../../docs/trash.md)
 - [Usage and quotas (agent)](../../docs/agents/usage.md) · [full guide](../../docs/usage-and-quotas.md)
+- [Jobs (agent)](../../docs/agents/jobs.md) · [full guide](../../docs/jobs.md)
+- [Event log (agent)](../../docs/agents/events.md) · [full guide](../../docs/events.md)
 - [Stability policy](../../docs/stability.md)
 - [Migrating to 1.0](../../docs/migrating-to-1.0.md)

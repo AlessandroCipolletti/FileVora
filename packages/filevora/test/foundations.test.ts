@@ -402,6 +402,8 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'retention',
     'trash',
     'tenantUsage',
+    'jobManagement',
+    'eventLog',
     'webhooks',
     'uploadProgress',
     'processingProgress',

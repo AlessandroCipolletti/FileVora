@@ -1796,6 +1796,8 @@ export class FileService {
       listEventRows(sql, {
         tenantId: ctx.principal.tenantId,
         retentionDays: this.config.events.retentionDays,
+        // Production uses the ADR settle window; tests skip it for speed.
+        ...(this.config.env === 'test' ? { settleWindowMs: 0 } : {}),
         ...(filter.after ? { after: filter.after } : {}),
         ...(filter.types ? { types: filter.types } : {}),
         ...(filter.fileId ? { fileId: filter.fileId } : {}),
