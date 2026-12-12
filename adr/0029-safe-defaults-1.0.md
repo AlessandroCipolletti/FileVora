@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-11
+- Related: [ADR 0033](0033-trash-and-restore.md) (trash defaults and retention-grace unification in 1.1)
 
 ## Context
 
@@ -21,7 +22,7 @@ Prior to 1.0, `POST /files/:fileId/transform` and `files.transform()` defaulted 
 | `defaults.allowPublicFiles` | `FILEVORA_ALLOW_PUBLIC_FILES` | `false` | Public visibility is rejected unless explicitly enabled by the host. |
 | `defaults.preserveOriginal` | `FILEVORA_KEEP_ORIGINAL` | `true` | Original uploaded bytes are preserved alongside derived versions. |
 | `retention.enabled` | `FILEVORA_RETENTION_ENABLED` | `false` | Automatic deletion is off until explicitly configured with a max age or inactivity TTL. |
-| `retention.gracePeriodDays` | `FILEVORA_RETENTION_GRACE_DAYS` | `7` | Soft-deleted files wait 7 days before permanent removal. |
+| `retention.gracePeriodDays` | `FILEVORA_RETENTION_GRACE_DAYS` | `7` | Retention candidates move to restorable trash for 7 days before auto-purge (`trashReason=retention` as of 1.1 / ADR 0033); `0` still purges immediately. |
 | `retention.keepOriginal` | — | `true` | Retention keeps `_original` unless opted out. |
 | `allowRetentionCleanup` (HTTP) | — | `false` | `POST /retention/cleanup` returns `403 FORBIDDEN` unless the host opts in on `createFilesHandler`. |
 | `safety.exif` | `FILEVORA_EXIF_STRIP` | `'gps'` | Strips GPS location metadata from image versions by default. |

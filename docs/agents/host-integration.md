@@ -106,8 +106,9 @@ Use trash for accidental-delete recovery. Do not invent a second soft-delete tab
 
 - Explicit APIs always work: `files.trash` / `POST /files/:fileId/trash`, `restore`, `purge`, `trashMany` / `restoreMany`, `emptyTrash` / `POST /trash/empty`, and `GET /files?trashed=only`.
 - `FILEVORA_TRASH_ENABLED` defaults to `false`, so `DELETE` / `files.delete()` stay permanent until you opt in. Pass `{ permanent: true }` or call `purge` for legal erasure.
+- `FILEVORA_TRASH_RETENTION_DAYS` is the user-trash window; `FILEVORA_RETENTION_GRACE_DAYS` is only for retention→trash grace — do not mix them.
 - Authorize with `file.trash`, `file.restore`, `file.purge`, and `trash.empty`. Restrict empty trash (and usually purge) to admins.
-- Client helpers: `createUploadClient().trash` / `restore` / `purge` and `list({ trashed: 'only' })`. React has no trash hooks; call the client from the host UI.
+- Client helpers: `createUploadClient().trash` / `restore` / `purge` and `list({ trashed: 'only' })`. Batch/empty are SDK/HTTP only. React has no trash hooks; call the client from the host UI.
 - Trashed bytes still count toward quota. Delivery HMAC/proxy/ticket/public stop on trash; already-issued S3 presigns do not — prefer `signProxyUrl` when instant cut-off matters.
 
 Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).

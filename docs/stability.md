@@ -58,7 +58,7 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `defaults.allowPublicFiles` | `FILEVORA_ALLOW_PUBLIC_FILES` | `false` | Public visibility is rejected unless explicitly enabled by the host. |
 | `defaults.preserveOriginal` | `FILEVORA_KEEP_ORIGINAL` | `true` | Original uploaded bytes are preserved alongside derived versions. |
 | `retention.enabled` | `FILEVORA_RETENTION_ENABLED` | `false` | Automatic deletion is off until explicitly configured with a max age or inactivity TTL. |
-| `retention.gracePeriodDays` | `FILEVORA_RETENTION_GRACE_DAYS` | `7` | Soft-deleted files wait 7 days before permanent removal. |
+| `retention.gracePeriodDays` | `FILEVORA_RETENTION_GRACE_DAYS` | `7` | Retention candidates move to restorable trash for 7 days before auto-purge (`trashReason=retention`); `0` still purges immediately ([ADR 0033](../adr/0033-trash-and-restore.md)). |
 | `retention.keepOriginal` | — | `true` | Retention keeps `_original` unless opted out. |
 | `trash.enabled` | `FILEVORA_TRASH_ENABLED` | `false` | `DELETE` stays permanent until the host opts into soft-trash; explicit trash APIs still work ([ADR 0033](../adr/0033-trash-and-restore.md)). |
 | `trash.retentionDays` | `FILEVORA_TRASH_RETENTION_DAYS` | `30` | User-trashed files are auto-purged after 30 days (range 1–3650) ([ADR 0033](../adr/0033-trash-and-restore.md)). |

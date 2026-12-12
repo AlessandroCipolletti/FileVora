@@ -49,7 +49,7 @@ Candidate for 2.0: flip the default of `trash.enabled` to `true` (recorded in AD
 | `trash.enabled` | `FILEVORA_TRASH_ENABLED` | `false` | Only changes what DELETE does |
 | `trash.retentionDays` | `FILEVORA_TRASH_RETENTION_DAYS` | `30` | Integer 1–3650; user trash sets `purge_after = trashed_at + retentionDays` |
 
-Retention-trashed files use `retention.gracePeriodDays` for `purge_after`. `gracePeriodDays = 0` still purges immediately.
+Do not confuse the two clocks: `trash.retentionDays` is for user trash / soft DELETE; `retention.gracePeriodDays` (`FILEVORA_RETENTION_GRACE_DAYS`, default `7`) is only for retention candidates that land in trash with `trashReason=retention`. `gracePeriodDays = 0` still purges those candidates immediately.
 
 ## SDK and HTTP
 

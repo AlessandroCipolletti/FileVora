@@ -4,34 +4,34 @@ overview: "Add reversible per-tenant trash (soft delete, restore, purge, empty t
 todos:
   - id: step-01
     content: "ADR 0033 + trash config (schema, env, defaults, types)"
-    status: pending
+    status: completed
   - id: step-02
     content: "Additive migration, indexes, schema-drift, 1.0→1.1 upgrade fixture (grace→trash)"
-    status: pending
+    status: completed
   - id: step-03
     content: "Live-file predicate, purgeFile refactor, trash/restore/purge/emptyTrash/batch service APIs"
-    status: pending
+    status: completed
   - id: step-04
     content: "Retention unification + automatic expired-trash purge in cleanup loop"
-    status: pending
+    status: completed
   - id: step-05
     content: "Delivery revocation, job cancel/skip on trash, restore re-queue"
-    status: pending
+    status: completed
   - id: step-06
     content: "HTTP routes, authorize ops, SDK surface, client/react if applicable"
-    status: pending
+    status: completed
   - id: step-07
     content: "Webhooks, audit, CLI, doctor, MCP (no purge tools)"
-    status: pending
+    status: completed
   - id: step-08
     content: "Docs, skill, manifest/capabilities, OpenAPI, error pages"
-    status: pending
+    status: completed
   - id: step-09
     content: "Full trash test suite (compat, restore, delivery, concurrency, DBs)"
-    status: pending
+    status: completed
   - id: step-10
     content: "CHANGELOG Unreleased for 1.1.0"
-    status: pending
+    status: completed
 isProject: true
 ---
 
