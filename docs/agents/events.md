@@ -16,6 +16,8 @@ Cursor-polled lifecycle outbox as a webhook alternative. Full guide: [docs/event
 
 At-least-once · ordered per tenant (settle window) · dedupe by event id · authorize `events.read`.
 
+Events are always written (webhook or not). When webhooks are configured, delivery is driven from the outbox; failures show up as `webhook` jobs. Retention: `FILEVORA_EVENTS_RETENTION_DAYS` (default 7). `filevora doctor` reports log size and oldest age.
+
 ## Do not
 
 - Store signed URLs from webhooks as a substitute for the event log

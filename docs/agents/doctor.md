@@ -18,6 +18,12 @@ Each check has `id`, `status` (`pass`, `fail`, or `warn`), `code`, `explanation`
 | `trash` | Reports whether trash is enabled and the retention days. |
 | `trash-cleanup` | Warns `DOCTOR_TRASH_CLEANUP` when trash is enabled but this process will not auto-run the cleanup loop (distributed / no autosspawn). |
 | `trash-expired-backlog` | Counts expired trash waiting for purge; warns `DOCTOR_TRASH_EXPIRED_BACKLOG` when the backlog is large or stale. |
+| `jobs-failed-24h` | Counts `filevora_jobs` with `state=failed` in the last 24 hours; warns `DOCTOR_JOBS_FAILED_24H` when the count is high. |
+| `jobs-stuck` | Counts queued/running jobs older than the processing timeout (+ margin); warns `DOCTOR_JOBS_STUCK` when any remain. |
+| `jobs-lost` | Counts `lost` jobs; warns `DOCTOR_JOBS_LOST` when many accumulate. |
+| `jobs-redis-failed` | Reports BullMQ failed-set size vs `FILEVORA_JOB_FAILED_RETENTION_DAYS`; warns `DOCTOR_JOBS_REDIS_FAILED` when the set is large or older than retention. |
+| `events-log` | Reports event-log row count and oldest age vs `FILEVORA_EVENTS_RETENTION_DAYS`; warns `DOCTOR_EVENTS_LOG` when retention looks stalled. |
+| `webhook-delivery` | When a webhook URL is set, counts failed `webhook` jobs in the last 24 hours; warns `DOCTOR_WEBHOOK_DELIVERY` when delivery keeps failing. |
 
 `runDoctor` from `filevora/server` is not a public export. Import it from the package diagnostics through the CLI, or mount the health route:
 

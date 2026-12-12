@@ -163,9 +163,27 @@ test('the health route returns doctor JSON without authentication', async () => 
     },
   });
   const response = await handler(new Request('http://app.local/health'));
-  const body = (await response.json()) as { checks: Array<{ id: string }> };
+  const body = (await response.json()) as {
+    checks: Array<{ id: string; status: string; code: string }>;
+  };
   assert.equal(response.status === 200 || response.status === 503, true);
   assert.ok(body.checks.some((check) => check.id === 'database'));
+  const byId = Object.fromEntries(
+    body.checks.map((check) => [check.id, check]),
+  );
+  for (const id of [
+    'jobs-failed-24h',
+    'jobs-stuck',
+    'jobs-lost',
+    'jobs-redis-failed',
+    'events-log',
+    'webhook-delivery',
+  ]) {
+    assert.ok(byId[id], `expected doctor check ${id}`);
+  }
+  assert.equal(byId['jobs-failed-24h']?.status, 'pass');
+  assert.equal(byId['jobs-stuck']?.status, 'pass');
+  assert.equal(byId['events-log']?.status, 'pass');
   await stack.files.close();
   await stack.closeEmulator();
   rmSync(dir, { recursive: true, force: true });

@@ -19,7 +19,12 @@ Durable list/retry/cancel/reprocess for processing jobs. Full guide: [docs/jobs.
 - Retry creates a **new** job (`retryOf`); it does not reopen the old row.
 - Refuse retry when trashed/purged, still active, or a newer same-kind job already succeeded → `JOB_NOT_RETRYABLE`.
 - `lost` means reconciliation could not find the BullMQ job (or timeout); it is retryable.
+- Failed webhook deliveries are `type=webhook` jobs (same list/retry APIs).
 - Never run bulk retry across tenants from an app request — that is an operator CLI action.
+
+## Retention / doctor
+
+`FILEVORA_JOB_HISTORY_DAYS` (DB) and `FILEVORA_JOB_FAILED_RETENTION_DAYS` (BullMQ). `filevora doctor` reports failed/stuck/lost jobs and the Redis failed set.
 
 ## Authorize
 

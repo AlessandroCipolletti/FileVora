@@ -6,6 +6,7 @@
 
 - **Job management (1.3.0).** Durable `filevora_jobs` alongside BullMQ: `files.listJobs` / `getJob` / `retryJob` / `cancelJob` / `reprocessFile` / `retryJobs`, HTTP `GET|POST /jobs*` and `POST /files/:fileId/reprocess`, CLI `jobs` / `reprocess`, MCP `list_jobs` / `get_job` / `retry_job`. Public projections never include payloads, webhook secrets, or signed URLs. States include `lost` (reconciliation). Config: `FILEVORA_JOB_HISTORY_DAYS` (default 30), `FILEVORA_JOB_FAILED_RETENTION_DAYS` (default 7). Authorize `jobs.read` / `jobs.retry` / `jobs.cancel` / `jobs.retry.bulk` / `files.reprocess`. See [ADR 0035](adr/0035-jobs-and-event-log.md) and [docs/jobs.md](docs/jobs.md).
 - **Queryable event log (1.3.0).** `filevora_events` outbox always records lifecycle events (with or without webhooks). `files.listEvents` / `watchEvents` / `replayEvents`, `GET /events` (optional long poll), CLI `events tail` / `events replay`, MCP `list_events`. Settle-window cursor `(created_at, id)`; payloads without signed URLs; shared `eventId` with webhook bodies. Audit via the event log (`audit.*` types). Config: `FILEVORA_EVENTS_RETENTION_DAYS` (default 7), `FILEVORA_EVENTS_MAX_WAIT_SECONDS` (default 30). `EVENTS_CURSOR_EXPIRED` (410). See [docs/events.md](docs/events.md).
+- **Doctor checks for jobs and the event log (1.3.0).** Reports failed jobs (24h), stuck/lost jobs, BullMQ failed-set vs retention, event-log size/oldest age, and warns when configured webhooks keep failing delivery.
 
 ### Fixed
 
