@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.1 - 2026-12-12
+
 ### Changed
 
 - **Flipped maintenance status from `pre-1.0` to `active`.** Matches the stable `1.x` line after `1.0.0`; regenerates the README maintenance section.
