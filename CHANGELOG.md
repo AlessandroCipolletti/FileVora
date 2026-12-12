@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-12
+
 Upgrading from `0.5.x`? Follow the step-by-step [Migrating to 1.0](docs/migrating-to-1.0.md) guide.
 
 ### Breaking
