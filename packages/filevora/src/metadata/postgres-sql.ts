@@ -1,5 +1,5 @@
 import { fail } from '../errors/error.js';
-import type { Sql } from './sqlite.js';
+import { sqlTransactionStore, type Sql } from './sqlite.js';
 
 type Row = Record<string, unknown>;
 
@@ -21,9 +21,8 @@ export async function openPostgres(
   await client.query(`CREATE SCHEMA IF NOT EXISTS ${ident}`);
   await client.query(`SET search_path TO ${ident}`);
   let chain: Promise<unknown> = Promise.resolve();
-  let inTx = false;
   const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
-    if (inTx) return fn();
+    if (sqlTransactionStore.getStore()) return fn();
     const run = chain.then(fn, fn);
     chain = run.then(
       () => undefined,
@@ -53,24 +52,30 @@ export async function openPostgres(
       await enqueue(() => query(statement, params));
     },
     async transaction<T>(fn: () => Promise<T>) {
-      return enqueue(async () => {
-        inTx = true;
-        try {
-          await client.query('BEGIN');
-          const result = await fn();
-          await client.query('COMMIT');
-          return result;
-        } catch (error) {
+      // Nested call from inside this transaction's async context joins it.
+      if (sqlTransactionStore.getStore()) return fn();
+      const begin = () =>
+        sqlTransactionStore.run(true, async () => {
           try {
-            await client.query('ROLLBACK');
-          } catch {
-            // The original error is the one the caller needs.
+            await client.query('BEGIN');
+            const result = await fn();
+            await client.query('COMMIT');
+            return result;
+          } catch (error) {
+            try {
+              await client.query('ROLLBACK');
+            } catch {
+              // The original error is the one the caller needs.
+            }
+            throw error;
           }
-          throw error;
-        } finally {
-          inTx = false;
-        }
-      });
+        });
+      const run = chain.then(begin, begin);
+      chain = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
     },
     async close() {
       await client.end();

@@ -177,13 +177,9 @@ export async function webhookProgress(
       await storage.close?.();
     }
   }
-  await sql
-    .run('UPDATE files SET last_accessed_at = ?, updated_at = ? WHERE id = ?', [
-      new Date().toISOString(),
-      new Date().toISOString(),
-      fileId,
-    ])
-    .catch(() => undefined);
+  // Do not bump last_accessed_at here. webhookProgress is used for the event
+  // outbox and webhook bodies; retention must only treat real delivery
+  // (getDeliveryUrls / signed content) as access (ADR 0035 + retention docs).
   const versions: NonNullable<ProgressEvent['versions']> = {
     _original: {
       version: '_original',

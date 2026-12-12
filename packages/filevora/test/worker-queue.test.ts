@@ -48,7 +48,7 @@ async function waitFor(
 test(
   'a second supervisor call does not spawn another worker, and a killed job finishes once',
   {
-    timeout: 20_000,
+    timeout: 30_000,
   },
   async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m3-'));
@@ -58,7 +58,7 @@ test(
       const record = await uploaded(files);
       const job = await files.process(
         record.id,
-        { delayMs: 1_500 },
+        { delayMs: 4_000 },
         { principal },
       );
       const firstPid = files.ensureWorker();
@@ -77,10 +77,13 @@ test(
       await waitFor(
         async () =>
           (await files.getJob(job.id, { principal })).state === 'succeeded',
+        15_000,
       );
       const finished = await files.getJob(job.id, { principal });
+      // Stall + retry after SIGKILL; public getJob never returns job payloads
+      // (result is always null from 1.3.0 — webhook secrets).
       assert.equal(finished.attempts >= 2, true);
-      assert.equal(finished.result?.held, true);
+      assert.equal(finished.result, null);
       const again = await files.getJob(job.id, { principal });
       assert.equal(again.state, 'succeeded');
     } finally {

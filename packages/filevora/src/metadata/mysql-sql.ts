@@ -1,4 +1,4 @@
-import type { Sql } from './sqlite.js';
+import { sqlTransactionStore, type Sql } from './sqlite.js';
 
 type Row = Record<string, unknown>;
 
@@ -9,9 +9,8 @@ export async function openMysql(url: string): Promise<Sql> {
     url.replace(/^mariadb:/i, 'mysql:'),
   );
   let chain: Promise<unknown> = Promise.resolve();
-  let inTx = false;
   const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
-    if (inTx) return fn();
+    if (sqlTransactionStore.getStore()) return fn();
     const run = chain.then(fn, fn);
     chain = run.then(
       () => undefined,
@@ -42,24 +41,30 @@ export async function openMysql(url: string): Promise<Sql> {
       await enqueue(() => query(statement, params));
     },
     async transaction<T>(fn: () => Promise<T>) {
-      return enqueue(async () => {
-        inTx = true;
-        try {
-          await connection.query('BEGIN');
-          const result = await fn();
-          await connection.query('COMMIT');
-          return result;
-        } catch (error) {
+      // Nested call from inside this transaction's async context joins it.
+      if (sqlTransactionStore.getStore()) return fn();
+      const begin = () =>
+        sqlTransactionStore.run(true, async () => {
           try {
-            await connection.query('ROLLBACK');
-          } catch {
-            // The original error is the one the caller needs.
+            await connection.query('BEGIN');
+            const result = await fn();
+            await connection.query('COMMIT');
+            return result;
+          } catch (error) {
+            try {
+              await connection.query('ROLLBACK');
+            } catch {
+              // The original error is the one the caller needs.
+            }
+            throw error;
           }
-          throw error;
-        } finally {
-          inTx = false;
-        }
-      });
+        });
+      const run = chain.then(begin, begin);
+      chain = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
     },
     async close() {
       await connection.end();

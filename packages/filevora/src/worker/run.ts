@@ -199,6 +199,8 @@ export interface RunnableJob {
   data: ProcessingJobData;
   opts: { attempts?: number };
   attemptsMade?: number;
+  /** BullMQ stall count; included so SQL attempts match public getJob. */
+  stalledCounter?: number;
 }
 
 /** Run one processing job on an open metadata connection. Sync tests use this instead of BullMQ. */
@@ -216,7 +218,12 @@ function runnableFromBull(job: Job<ProcessingJobData>): RunnableJob {
     data: job.data,
     opts: { ...(job.opts.attempts ? { attempts: job.opts.attempts } : {}) },
     attemptsMade: job.attemptsMade,
+    stalledCounter: job.stalledCounter,
   };
+}
+
+function attemptCount(job: RunnableJob): number {
+  return (job.attemptsMade ?? 0) + (job.stalledCounter ?? 0) + 1;
 }
 
 async function executeJob(
@@ -231,7 +238,7 @@ async function executeJob(
   if (jobId && !SYSTEM_JOB_TYPES.has(data.type)) {
     await touchJobRow(sql, jobId, {
       state: 'running',
-      attempts: (job.attemptsMade ?? 0) + 1,
+      attempts: attemptCount(job),
     });
   }
   const storage = await openStorage(config.storage);
@@ -740,7 +747,7 @@ async function executeJob(
         ? error
         : fail('FFMPEG_FAILED', { message: 'The job failed.' });
       const attempts = job.opts.attempts ?? 1;
-      const made = (job.attemptsMade ?? 0) + 1;
+      const made = attemptCount(job);
       const terminal = !sdk.retryable || made >= attempts;
       if (jobId) {
         await touchJobRow(sql, jobId, {

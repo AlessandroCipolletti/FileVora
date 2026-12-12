@@ -101,7 +101,9 @@ export async function insertEventRow(
     ],
   );
   if (input.redisUrl) {
-    await publishEventWake(input.redisUrl, input.tenantId).catch(
+    // Do not await: wake-ups must not hold an open SQL transaction (audit is
+    // often written inside one), and a dead Redis must not stall uploads.
+    void publishEventWake(input.redisUrl, input.tenantId).catch(
       () => undefined,
     );
   }
@@ -125,11 +127,20 @@ export async function publishEventWake(
   redisUrl: string,
   tenantId: string,
 ): Promise<void> {
-  const client = new Redis(redisUrl, { maxRetriesPerRequest: null });
+  const client = new Redis(redisUrl, {
+    maxRetriesPerRequest: 1,
+    connectTimeout: 1000,
+    lazyConnect: true,
+    enableOfflineQueue: false,
+  });
+  client.on('error', () => undefined);
   try {
+    await client.connect();
     await client.publish(eventsChannel(tenantId), '1');
+  } catch {
+    // Wake is best-effort; dead Redis must not fail the writer.
   } finally {
-    await client.quit();
+    client.disconnect();
   }
 }
 
