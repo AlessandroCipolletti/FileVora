@@ -64,7 +64,7 @@ test('the committed manifest matches the generator', () => {
   assert.equal(catalog.progress.fileId, 'string');
   assert.ok(Array.isArray(manifest.productionUsage));
   assert.equal(typeof manifest.productionVerified, 'object');
-  assert.equal((manifest.maintenance as { status: string }).status, 'pre-1.0');
+  assert.equal((manifest.maintenance as { status: string }).status, 'active');
 });
 
 test('buildManifest derives productionVerified and rejects unknown feature keys', () => {

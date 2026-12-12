@@ -122,7 +122,7 @@
   ],
   "productionVerified": {},
   "maintenance": {
-    "status": "pre-1.0",
+    "status": "active",
     "scope": [
       "security fixes",
       "bug fixes",

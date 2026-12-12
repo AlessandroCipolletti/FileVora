@@ -88,7 +88,7 @@
     }
   ],
   "maintenance": {
-    "status": "pre-1.0",
+    "status": "active",
     "scope": ["security fixes", "bug fixes", "runtime and dependency updates"],
     "maintainers": 1,
     "response": "best effort",
