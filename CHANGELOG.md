@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-12
+
 ### Added
 
 - **Tenant usage and per-tenant quotas (1.2.0).** `files.getUsage` / `GET /usage` / `filevora usage` / client `getUsage` / React `useUsage` / MCP `get_usage` return a versioned `UsageReport` (`schemaVersion: 1`) with `quota` (originals + pending, `counts: 'originals'`), `storage` (originals, versions, pending), `byType` aligned with list `type`, and `trash`. Per-tenant limits via `UploadPolicy.tenantQuotaBytes` (`null` = unlimited, `undefined` = `FILEVORA_TENANT_QUOTA_BYTES` fallback); optional `ownerQuotaBytes`. Redis cache under `filevora:usage:` (`FILEVORA_USAGE_CACHE_TTL_SECONDS`, default `30`); enforcement never uses it. Authorize `usage.read` / `usage.read.owner`. See [ADR 0034](adr/0034-tenant-usage-and-quotas.md) and [docs/usage-and-quotas.md](docs/usage-and-quotas.md).

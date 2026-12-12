@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "package": "filevora",
-  "package_version": "1.1.0",
+  "package_version": "1.2.0",
   "needs_account": false,
   "capabilities": [
     "resumable_uploads",
