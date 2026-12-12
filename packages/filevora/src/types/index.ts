@@ -46,7 +46,15 @@ export type JobState =
   | 'succeeded'
   | 'failed'
   | 'dead'
-  | 'cancelled';
+  | 'cancelled'
+  /** Durable job-record state for an active worker (1.3.0). Synonym of processing. */
+  | 'running'
+  /** Reconciliation: missing from BullMQ or timed out (1.3.0). */
+  | 'lost';
+
+/** Durable job-record states stored in `filevora_jobs` (1.3.0). */
+export type JobRecordState =
+  'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'lost';
 
 export type FileOperation =
   | 'upload.create'
@@ -68,6 +76,12 @@ export type FileOperation =
   | 'file.import'
   | 'job.read'
   | 'job.cancel'
+  | 'jobs.read'
+  | 'jobs.retry'
+  | 'jobs.cancel'
+  | 'jobs.retry.bulk'
+  | 'files.reprocess'
+  | 'events.read'
   | 'webhook.register'
   | 'retention.read'
   | 'retention.run'
@@ -222,10 +236,65 @@ export interface ProcessingJob {
   schemaVersion: number;
   errorCode: string | null;
   errorMessage: string | null;
+  /**
+   * Always null on public projections from 1.3.0 onward (job payloads may
+   * contain webhook secrets). Kept for type compatibility.
+   */
   result: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
   runAfter: string;
+}
+
+/** Redacted job projection for list/get/retry APIs (1.3.0). Never includes payloads. */
+export interface JobSummary {
+  id: string;
+  fileId: string;
+  tenantId: string;
+  type: string;
+  state: JobRecordState;
+  attempts: number;
+  maxAttempts: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+  retryOf: string | null;
+  requestedBy: string;
+  queuedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  updatedAt: string;
+  /** Present for ProcessingJob compatibility when getJob returns a JobSummary. */
+  schemaVersion?: number;
+  createdAt?: string;
+  runAfter?: string;
+  result?: null;
+}
+
+export interface RetryReport {
+  dryRun: boolean;
+  matched: number;
+  retried: number;
+  skipped: number;
+  limit: number;
+  jobs: JobSummary[];
+  errors: Array<{ jobId: string; code: string; message: string }>;
+}
+
+/** Event-log entry (1.3.0). Payload never contains signed URLs. */
+export interface FilevoraEvent {
+  id: string;
+  tenantId: string;
+  fileId: string | null;
+  type: string;
+  schemaVersion: number;
+  payload: Record<string, unknown>;
+  actor: string;
+  createdAt: string;
+}
+
+export interface EventPage {
+  events: FilevoraEvent[];
+  nextCursor: string | null;
 }
 
 export interface DeliveryTarget {

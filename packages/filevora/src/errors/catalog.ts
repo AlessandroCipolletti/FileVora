@@ -930,6 +930,38 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  JOB_NOT_RETRYABLE: {
+    httpStatus: 409,
+    category: 'processing',
+    retryable: false,
+    message: 'This job cannot be retried.',
+    resolution: resolution(
+      'docs/errors/JOB_NOT_RETRYABLE.md',
+      'Only failed, cancelled, or lost jobs can be retried. Refuse when the file is trashed or purged, the job is still active, or a newer job of the same kind already succeeded.',
+      [
+        action(
+          'check_state',
+          'List jobs for the file, restore it if trashed, or call reprocessFile when the preset or tooling changed.',
+        ),
+      ],
+    ),
+  },
+  EVENTS_CURSOR_EXPIRED: {
+    httpStatus: 410,
+    category: 'storage',
+    retryable: false,
+    message: 'The event cursor is older than the retention window.',
+    resolution: resolution(
+      'docs/errors/EVENTS_CURSOR_EXPIRED.md',
+      'Event-log rows older than events.retentionDays are pruned. Resynchronize from current file state instead of continuing from this cursor.',
+      [
+        action(
+          'resync',
+          'List current files (and trash if needed), store a fresh cursor from listEvents without after, then resume polling.',
+        ),
+      ],
+    ),
+  },
 } as const satisfies Record<string, ErrorSpec>;
 
 for (const spec of Object.values(ERROR_CATALOG)) {

@@ -269,6 +269,10 @@ function envTemplate(databaseUrl?: string): string {
     '# FILEVORA_TRASH_RETENTION_DAYS=30',
     '# FILEVORA_USAGE_CACHE_TTL_SECONDS=30',
     '# FILEVORA_TENANT_QUOTA_BYTES=',
+    '# FILEVORA_JOB_HISTORY_DAYS=30',
+    '# FILEVORA_JOB_FAILED_RETENTION_DAYS=7',
+    '# FILEVORA_EVENTS_RETENTION_DAYS=7',
+    '# FILEVORA_EVENTS_MAX_WAIT_SECONDS=30',
   ];
   return `${lines.join('\n')}\n`;
 }

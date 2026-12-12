@@ -13,7 +13,7 @@ The following surfaces are covered by semantic versioning starting at `1.0.0`:
 - **Environment variable names and configuration options**: `FILEVORA_*` variables, `REDIS_URL`, and `FilesOptions` (see `schemas/config.schema.json` and [docs/configuration.md](configuration.md)).
 - **CLI commands, flags, and `--json` output schemas**: all commands in `CLI_COMMANDS`, their documented flags, exit codes, and `--json` payloads (see `schemas/cli-output.schema.json` and [docs/reference/cli.md](reference/cli.md)).
 - **Manifest schema**: `docs/agents/capabilities.json` and `schemas/capabilities.schema.json`.
-- **Database schema as created by `filevora migrate`**: the tables `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings` and their documented columns.
+- **Database schema as created by `filevora migrate`**: the tables `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`, `filevora_jobs`, and `filevora_events` and their documented columns.
 
 ## Not public
 
@@ -63,6 +63,10 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `trash.enabled` | `FILEVORA_TRASH_ENABLED` | `false` | `DELETE` stays permanent until the host opts into soft-trash; explicit trash APIs still work ([ADR 0033](../adr/0033-trash-and-restore.md)). |
 | `trash.retentionDays` | `FILEVORA_TRASH_RETENTION_DAYS` | `30` | User-trashed files are auto-purged after 30 days (range 1–3650) ([ADR 0033](../adr/0033-trash-and-restore.md)). |
 | `usage.cacheTtlSeconds` | `FILEVORA_USAGE_CACHE_TTL_SECONDS` | `30` | Short Redis cache for `GET /usage` under `filevora:usage:`; `0` disables. Quota enforcement never reads this cache ([ADR 0034](../adr/0034-tenant-usage-and-quotas.md)). |
+| `jobs.historyDays` | `FILEVORA_JOB_HISTORY_DAYS` | `30` | Prunes finished `filevora_jobs` rows after this many days ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
+| `jobs.failedRetentionDays` | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `7` | Removes failed jobs from BullMQ after this many days; the DB keeps history ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
+| `events.retentionDays` | `FILEVORA_EVENTS_RETENTION_DAYS` | `7` | Prunes `filevora_events` rows; cursors older than this return `EVENTS_CURSOR_EXPIRED` ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
+| `events.maxWaitSeconds` | `FILEVORA_EVENTS_MAX_WAIT_SECONDS` | `30` | Upper bound for long-polling `GET /events` ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
 | `allowRetentionCleanup` (HTTP) | — | `false` | `POST /retention/cleanup` returns `403 FORBIDDEN` unless the host opts in on `createFilesHandler`. |
 | `safety.exif` | `FILEVORA_EXIF_STRIP` | `'gps'` | Strips GPS location metadata from image versions by default. |
 | `remote.allowPrivate` | `FILEVORA_REMOTE_ALLOW_PRIVATE` | `false` | Blocks private, loopback, and cloud metadata IPs on `POST /files/from-url` (SSRF protection). |

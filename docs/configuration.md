@@ -73,6 +73,10 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_TRASH_ENABLED` | `trash.enabled` | `false` | `stable` |
 | `FILEVORA_TRASH_RETENTION_DAYS` | `trash.retentionDays` | `30` | `stable` |
 | `FILEVORA_USAGE_CACHE_TTL_SECONDS` | `usage.cacheTtlSeconds` | `30` | `stable` |
+| `FILEVORA_JOB_HISTORY_DAYS` | `jobs.historyDays` | `30` | `stable` |
+| `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `jobs.failedRetentionDays` | `7` | `stable` |
+| `FILEVORA_EVENTS_RETENTION_DAYS` | `events.retentionDays` | `7` | `stable` |
+| `FILEVORA_EVENTS_MAX_WAIT_SECONDS` | `events.maxWaitSeconds` | `30` | `stable` |
 | `FILEVORA_DESCRIBE_FILES` | `descriptions.enabled` | `false` | `stable` |
 | `FILEVORA_GEMINI_API_KEY` | `descriptions.apiKey` | — | `stable` |
 | `FILEVORA_GEMINI_MODEL` | `descriptions.model` | `gemini-3.5-flash-lite` | `stable` |

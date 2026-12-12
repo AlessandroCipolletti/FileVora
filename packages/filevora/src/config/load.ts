@@ -104,6 +104,18 @@ export interface ResolvedConfig {
     /** Redis TTL for usage reports. `0` disables. Enforcement never reads this cache. */
     cacheTtlSeconds: number;
   };
+  jobs: {
+    /** Days to keep finished job rows in the host database. */
+    historyDays: number;
+    /** Days before failed BullMQ jobs are removed (DB keeps history). */
+    failedRetentionDays: number;
+  };
+  events: {
+    /** Days to keep event-log rows. */
+    retentionDays: number;
+    /** Upper bound for long-polling GET /events. */
+    maxWaitSeconds: number;
+  };
   descriptions: {
     enabled: boolean;
     apiKey: string;
@@ -359,6 +371,32 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
     },
     ...(e.FILEVORA_USAGE_CACHE_TTL_SECONDS !== undefined
       ? { usage: { cacheTtlSeconds: e.FILEVORA_USAGE_CACHE_TTL_SECONDS } }
+      : {}),
+    ...(e.FILEVORA_JOB_HISTORY_DAYS !== undefined ||
+    e.FILEVORA_JOB_FAILED_RETENTION_DAYS !== undefined
+      ? {
+          jobs: {
+            ...(e.FILEVORA_JOB_HISTORY_DAYS !== undefined
+              ? { historyDays: e.FILEVORA_JOB_HISTORY_DAYS }
+              : {}),
+            ...(e.FILEVORA_JOB_FAILED_RETENTION_DAYS !== undefined
+              ? { failedRetentionDays: e.FILEVORA_JOB_FAILED_RETENTION_DAYS }
+              : {}),
+          },
+        }
+      : {}),
+    ...(e.FILEVORA_EVENTS_RETENTION_DAYS !== undefined ||
+    e.FILEVORA_EVENTS_MAX_WAIT_SECONDS !== undefined
+      ? {
+          events: {
+            ...(e.FILEVORA_EVENTS_RETENTION_DAYS !== undefined
+              ? { retentionDays: e.FILEVORA_EVENTS_RETENTION_DAYS }
+              : {}),
+            ...(e.FILEVORA_EVENTS_MAX_WAIT_SECONDS !== undefined
+              ? { maxWaitSeconds: e.FILEVORA_EVENTS_MAX_WAIT_SECONDS }
+              : {}),
+          },
+        }
       : {}),
     ...(e.FILEVORA_DESCRIBE_FILES !== undefined ||
     e.FILEVORA_GEMINI_API_KEY ||
@@ -801,6 +839,14 @@ export function resolveConfig(
     },
     usage: {
       cacheTtlSeconds: input.usage?.cacheTtlSeconds ?? 30,
+    },
+    jobs: {
+      historyDays: input.jobs?.historyDays ?? 30,
+      failedRetentionDays: input.jobs?.failedRetentionDays ?? 7,
+    },
+    events: {
+      retentionDays: input.events?.retentionDays ?? 7,
+      maxWaitSeconds: input.events?.maxWaitSeconds ?? 30,
     },
     descriptions: {
       enabled: input.descriptions?.enabled ?? false,

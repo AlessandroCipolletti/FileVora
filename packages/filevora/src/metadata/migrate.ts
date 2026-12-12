@@ -23,7 +23,10 @@ WHERE deleted_at IS NOT NULL
   AND trashed_at IS NULL
 `.trim();
 
-/** Create filevora_assets and filevora_asset_versions. Does not touch any other table. */
+/**
+ * Create Filevora host tables (assets, versions, tags, favorites, embeddings,
+ * jobs, events). Additive and idempotent. Does not touch host-owned tables.
+ */
 export async function migrate(
   db: Sql,
   dialect: HostDialect = 'sqlite',

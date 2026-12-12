@@ -19,6 +19,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`DESCRIPTION_FAILED`](../errors/DESCRIPTION_FAILED.md) | 502 | no |
 | [`DESCRIPTION_NOT_CONFIGURED`](../errors/DESCRIPTION_NOT_CONFIGURED.md) | 422 | no |
 | [`EMBEDDING_UNAVAILABLE`](../errors/EMBEDDING_UNAVAILABLE.md) | 503 | yes |
+| [`EVENTS_CURSOR_EXPIRED`](../errors/EVENTS_CURSOR_EXPIRED.md) | 410 | no |
 | [`FFMPEG_FAILED`](../errors/FFMPEG_FAILED.md) | 422 | no |
 | [`FFMPEG_NOT_FOUND`](../errors/FFMPEG_NOT_FOUND.md) | 501 | no |
 | [`FILE_NOT_FOUND`](../errors/FILE_NOT_FOUND.md) | 404 | no |
@@ -27,6 +28,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`IDEMPOTENCY_CONFLICT`](../errors/IDEMPOTENCY_CONFLICT.md) | 409 | no |
 | [`INVALID_CONFIG`](../errors/INVALID_CONFIG.md) | 500 | no |
 | [`INVALID_RECIPE`](../errors/INVALID_RECIPE.md) | 400 | no |
+| [`JOB_NOT_RETRYABLE`](../errors/JOB_NOT_RETRYABLE.md) | 409 | no |
 | [`JOB_VERSION_UNSUPPORTED`](../errors/JOB_VERSION_UNSUPPORTED.md) | 409 | no |
 | [`LIST_QUERY_INVALID`](../errors/LIST_QUERY_INVALID.md) | 400 | no |
 | [`MALWARE_DETECTED`](../errors/MALWARE_DETECTED.md) | 422 | no |

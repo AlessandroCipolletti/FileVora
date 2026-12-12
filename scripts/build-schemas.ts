@@ -364,6 +364,22 @@ export function buildConfigSchema(): Record<string, unknown> {
           cacheTtlSeconds: { type: 'integer', minimum: 0, maximum: 86400 },
         },
       },
+      jobs: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          historyDays: { type: 'integer', minimum: 1, maximum: 3650 },
+          failedRetentionDays: { type: 'integer', minimum: 1, maximum: 3650 },
+        },
+      },
+      events: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          retentionDays: { type: 'integer', minimum: 1, maximum: 3650 },
+          maxWaitSeconds: { type: 'integer', minimum: 0, maximum: 120 },
+        },
+      },
       descriptions: {
         type: 'object',
         additionalProperties: false,

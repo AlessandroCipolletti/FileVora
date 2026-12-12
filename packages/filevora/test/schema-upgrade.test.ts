@@ -302,6 +302,80 @@ async function assertUsageIndexes(
   }
 }
 
+/** 1.3.0 additive tables from ADR 0035. */
+async function assertJobsEventsTables(
+  sql: Sql,
+  dialect: HostDialect,
+): Promise<void> {
+  for (const table of ['filevora_jobs', 'filevora_events'] as const) {
+    if (dialect === 'sqlite') {
+      const row = await sql.get<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`,
+        [table],
+      );
+      assert.ok(row, `missing SQLite table ${table}`);
+    } else if (dialect === 'postgres') {
+      const row = await sql.get<{ tablename: string }>(
+        `SELECT tablename FROM pg_tables
+         WHERE schemaname = current_schema() AND tablename = ?`,
+        [table],
+      );
+      assert.ok(row, `missing PostgreSQL table ${table}`);
+    } else {
+      const row = await sql.get<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = DATABASE() AND table_name = ?
+         LIMIT 1`,
+        [table],
+      );
+      assert.ok(row, `missing MySQL table ${table}`);
+    }
+  }
+  // Empty after upgrade; insert/select prove columns exist.
+  await sql.run(
+    `INSERT INTO filevora_jobs
+      (id, tenant_id, file_id, type, state, attempts, max_attempts, queued_at, updated_at, requested_by, descriptor_json)
+     VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 'system', '{}')`,
+    [
+      'job_upgrade_probe',
+      'tenant_05x',
+      'file_05x_photo_01',
+      'preset',
+      'queued',
+      '2026-12-01T00:00:00.000Z',
+      '2026-12-01T00:00:00.000Z',
+    ],
+  );
+  await sql.run(
+    `INSERT INTO filevora_events
+      (id, tenant_id, file_id, type, schema_version, payload_json, actor, created_at)
+     VALUES (?, ?, ?, ?, 1, '{}', 'system', ?)`,
+    [
+      'evt_upgrade_probe',
+      'tenant_05x',
+      'file_05x_photo_01',
+      'upload.completed',
+      '2026-12-01T00:00:00.000Z',
+    ],
+  );
+  const job = await sql.get<{ id: string }>(
+    'SELECT id FROM filevora_jobs WHERE id = ?',
+    ['job_upgrade_probe'],
+  );
+  const event = await sql.get<{ id: string }>(
+    'SELECT id FROM filevora_events WHERE id = ?',
+    ['evt_upgrade_probe'],
+  );
+  assert.equal(job?.id, 'job_upgrade_probe');
+  assert.equal(event?.id, 'evt_upgrade_probe');
+  await sql.run('DELETE FROM filevora_jobs WHERE id = ?', [
+    'job_upgrade_probe',
+  ]);
+  await sql.run('DELETE FROM filevora_events WHERE id = ?', [
+    'evt_upgrade_probe',
+  ]);
+}
+
 async function assertGraceMigratedToTrash(sql: Sql): Promise<{
   grace: TrashMigrationRow;
   tombstone: TrashMigrationRow;
@@ -489,7 +563,7 @@ async function verifyUpgrade(options: {
   }
 
   // 4. Grace → trash data migration: restorable trash row; purged tombstone untouched.
-  //    Also confirm 1.2.0 usage aggregate indexes landed on the upgrade path.
+  //    Also confirm 1.2.0 usage indexes and 1.3.0 jobs/events tables on the upgrade path.
   const trashSql = await openRawSql();
   let trashSnapshot: {
     grace: TrashMigrationRow;
@@ -497,6 +571,7 @@ async function verifyUpgrade(options: {
   };
   try {
     await assertUsageIndexes(trashSql, dialect);
+    await assertJobsEventsTables(trashSql, dialect);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
     await trashSql.run(

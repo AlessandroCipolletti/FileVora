@@ -171,6 +171,24 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    jobs: z
+      .object({
+        /** Days to keep finished job rows. Default 30. */
+        historyDays: z.number().int().min(1).max(3650).optional(),
+        /** Days before failed BullMQ jobs are removed. Default 7. DB keeps history. */
+        failedRetentionDays: z.number().int().min(1).max(3650).optional(),
+      })
+      .strict()
+      .optional(),
+    events: z
+      .object({
+        /** Days to keep event-log rows. Default 7. */
+        retentionDays: z.number().int().min(1).max(3650).optional(),
+        /** Upper bound for GET /events long polling. Default 30. */
+        maxWaitSeconds: z.number().int().min(0).max(120).optional(),
+      })
+      .strict()
+      .optional(),
     descriptions: z
       .object({
         enabled: z.boolean().optional(),
@@ -322,6 +340,10 @@ const envShape = {
   FILEVORA_TRASH_ENABLED: boolString.optional(),
   FILEVORA_TRASH_RETENTION_DAYS: byteString.optional(),
   FILEVORA_USAGE_CACHE_TTL_SECONDS: byteString.optional(),
+  FILEVORA_JOB_HISTORY_DAYS: byteString.optional(),
+  FILEVORA_JOB_FAILED_RETENTION_DAYS: byteString.optional(),
+  FILEVORA_EVENTS_RETENTION_DAYS: byteString.optional(),
+  FILEVORA_EVENTS_MAX_WAIT_SECONDS: byteString.optional(),
   FILEVORA_DESCRIBE_FILES: boolString.optional(),
   FILEVORA_GEMINI_API_KEY: z.string().optional(),
   FILEVORA_GEMINI_MODEL: z.string().optional(),
@@ -517,6 +539,22 @@ export const ENV_OPTION_MAP: Record<
   },
   FILEVORA_USAGE_CACHE_TTL_SECONDS: {
     option: 'usage.cacheTtlSeconds',
+    default: 30,
+  },
+  FILEVORA_JOB_HISTORY_DAYS: {
+    option: 'jobs.historyDays',
+    default: 30,
+  },
+  FILEVORA_JOB_FAILED_RETENTION_DAYS: {
+    option: 'jobs.failedRetentionDays',
+    default: 7,
+  },
+  FILEVORA_EVENTS_RETENTION_DAYS: {
+    option: 'events.retentionDays',
+    default: 7,
+  },
+  FILEVORA_EVENTS_MAX_WAIT_SECONDS: {
+    option: 'events.maxWaitSeconds',
     default: 30,
   },
   FILEVORA_DESCRIBE_FILES: { option: 'descriptions.enabled', default: false },

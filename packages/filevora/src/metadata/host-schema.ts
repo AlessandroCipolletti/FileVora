@@ -28,6 +28,7 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
 /**
  * The only tables Filevora creates on a host database.
  * Upload session fields live on the asset row so no other tables are touched.
+ * 1.3.0 adds filevora_jobs and filevora_events (adr/0035).
  */
 export function hostStatements(dialect: HostDialect): string[] {
   const id = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
@@ -134,6 +135,38 @@ CREATE TABLE IF NOT EXISTS filevora_asset_embeddings (
   content_hash ${short} NOT NULL,
   embedded_at ${short} NOT NULL
 )`.trim();
+  // 1.3.0 job history (BullMQ remains the execution engine). See adr/0035-jobs-and-event-log.md.
+  const jobs = `
+CREATE TABLE IF NOT EXISTS filevora_jobs (
+  id ${id} PRIMARY KEY,
+  tenant_id ${label} NOT NULL,
+  file_id ${id} NOT NULL,
+  type ${label} NOT NULL,
+  state ${label} NOT NULL,
+  attempts ${int} NOT NULL DEFAULT 0,
+  max_attempts ${int} NOT NULL DEFAULT 1,
+  error_code ${label},
+  error_message ${blob},
+  queued_at ${blob} NOT NULL DEFAULT '',
+  started_at ${blob},
+  finished_at ${blob},
+  updated_at ${blob} NOT NULL DEFAULT '',
+  retry_of ${id},
+  requested_by ${label} NOT NULL DEFAULT 'system',
+  descriptor_json ${blob} NOT NULL DEFAULT '{}'
+)`.trim();
+  // 1.3.0 transactional event outbox / audit trail. Cursor = (created_at, id).
+  const events = `
+CREATE TABLE IF NOT EXISTS filevora_events (
+  id ${id} PRIMARY KEY,
+  tenant_id ${label} NOT NULL,
+  file_id ${id},
+  type ${label} NOT NULL,
+  schema_version ${int} NOT NULL DEFAULT 1,
+  payload_json ${blob} NOT NULL DEFAULT '{}',
+  actor ${label} NOT NULL DEFAULT 'system',
+  created_at ${blob} NOT NULL DEFAULT ''
+)`.trim();
   const table = (statement: string) =>
     dialect === 'mysql'
       ? statement.replace(/DEFAULT '([^']*)'/g, "DEFAULT ('$1')")
@@ -148,6 +181,8 @@ CREATE TABLE IF NOT EXISTS filevora_asset_embeddings (
     table(tags),
     table(favorites),
     table(embeddings),
+    table(jobs),
+    table(events),
     index(
       dialect === 'mysql'
         ? 'CREATE INDEX filevora_assets_tenant_created ON filevora_assets (tenant_id, created_at(64), id)'
@@ -203,6 +238,34 @@ CREATE TABLE IF NOT EXISTS filevora_asset_embeddings (
       dialect === 'mysql'
         ? 'CREATE INDEX filevora_asset_versions_file ON filevora_asset_versions (file_id, status(32))'
         : 'CREATE INDEX IF NOT EXISTS filevora_asset_versions_file ON filevora_asset_versions (file_id, status)',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE INDEX filevora_jobs_tenant_state ON filevora_jobs (tenant_id, state(32), queued_at(64))'
+        : 'CREATE INDEX IF NOT EXISTS filevora_jobs_tenant_state ON filevora_jobs (tenant_id, state, queued_at)',
+    ),
+    index(
+      'CREATE INDEX IF NOT EXISTS filevora_jobs_tenant_file ON filevora_jobs (tenant_id, file_id)',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE INDEX filevora_jobs_state_updated ON filevora_jobs (state(32), updated_at(64))'
+        : 'CREATE INDEX IF NOT EXISTS filevora_jobs_state_updated ON filevora_jobs (state, updated_at)',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE INDEX filevora_events_tenant_created ON filevora_events (tenant_id, created_at(64), id)'
+        : 'CREATE INDEX IF NOT EXISTS filevora_events_tenant_created ON filevora_events (tenant_id, created_at, id)',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE INDEX filevora_events_tenant_file ON filevora_events (tenant_id, file_id, created_at(64))'
+        : 'CREATE INDEX IF NOT EXISTS filevora_events_tenant_file ON filevora_events (tenant_id, file_id, created_at)',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE INDEX filevora_events_tenant_type ON filevora_events (tenant_id, type(64), created_at(64))'
+        : 'CREATE INDEX IF NOT EXISTS filevora_events_tenant_type ON filevora_events (tenant_id, type, created_at)',
     ),
   ];
 }

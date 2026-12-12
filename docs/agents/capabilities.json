@@ -292,6 +292,7 @@
           "DeliveryTarget",
           "EmptyTrashOptions",
           "EmptyTrashReport",
+          "EventPage",
           "FileInfo",
           "FileKind",
           "FileOperation",
@@ -303,10 +304,13 @@
           "FileTransformOperation",
           "FileVariant",
           "FileVersionInfo",
+          "FilevoraEvent",
           "GetFileOptions",
           "GetUsageOptions",
           "InactivityEvidence",
+          "JobRecordState",
           "JobState",
+          "JobSummary",
           "MetadataExport",
           "MultipartInit",
           "MultipartUpload",
@@ -326,6 +330,7 @@
           "PurgeExpiredTrashReport",
           "PutObjectInput",
           "RetentionReport",
+          "RetryReport",
           "RowError",
           "SemanticSearchFileHit",
           "SemanticSearchFilesInput",
@@ -1332,6 +1337,22 @@
         "type": "number"
       },
       {
+        "key": "jobs.historyDays",
+        "type": "number"
+      },
+      {
+        "key": "jobs.failedRetentionDays",
+        "type": "number"
+      },
+      {
+        "key": "events.retentionDays",
+        "type": "number"
+      },
+      {
+        "key": "events.maxWaitSeconds",
+        "type": "number"
+      },
+      {
         "key": "descriptions.enabled",
         "type": "boolean"
       },
@@ -1741,6 +1762,18 @@
         "default": "development"
       },
       {
+        "key": "FILEVORA_EVENTS_MAX_WAIT_SECONDS",
+        "option": "events.maxWaitSeconds",
+        "type": "string",
+        "default": 30
+      },
+      {
+        "key": "FILEVORA_EVENTS_RETENTION_DAYS",
+        "option": "events.retentionDays",
+        "type": "string",
+        "default": 7
+      },
+      {
         "key": "FILEVORA_EXIF_STRIP",
         "option": "safety.exif",
         "type": "string",
@@ -1797,6 +1830,18 @@
         "option": "queue.backoffBaseMs",
         "type": "string",
         "default": 1000
+      },
+      {
+        "key": "FILEVORA_JOB_FAILED_RETENTION_DAYS",
+        "option": "jobs.failedRetentionDays",
+        "type": "string",
+        "default": 7
+      },
+      {
+        "key": "FILEVORA_JOB_HISTORY_DAYS",
+        "option": "jobs.historyDays",
+        "type": "string",
+        "default": 30
       },
       {
         "key": "FILEVORA_JOB_LEASE_SECONDS",
@@ -2633,6 +2678,22 @@
         "retryable": false,
         "cause": "Trash requires a completed, verified upload. Abort an in-progress upload with the upload abort API instead.",
         "fix": "Call POST /uploads/:uploadId/abort, or finish the upload and then trash the file."
+      },
+      {
+        "code": "JOB_NOT_RETRYABLE",
+        "httpStatus": 409,
+        "category": "processing",
+        "retryable": false,
+        "cause": "Only failed, cancelled, or lost jobs can be retried. Refuse when the file is trashed or purged, the job is still active, or a newer job of the same kind already succeeded.",
+        "fix": "List jobs for the file, restore it if trashed, or call reprocessFile when the preset or tooling changed."
+      },
+      {
+        "code": "EVENTS_CURSOR_EXPIRED",
+        "httpStatus": 410,
+        "category": "storage",
+        "retryable": false,
+        "cause": "Event-log rows older than events.retentionDays are pruned. Resynchronize from current file state instead of continuing from this cursor.",
+        "fix": "List current files (and trash if needed), store a fresh cursor from listEvents without after, then resume polling."
       }
     ],
     "progress": {

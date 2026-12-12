@@ -84,6 +84,10 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_TRASH_ENABLED: 'true',
   FILEVORA_TRASH_RETENTION_DAYS: '14',
   FILEVORA_USAGE_CACHE_TTL_SECONDS: '60',
+  FILEVORA_JOB_HISTORY_DAYS: '45',
+  FILEVORA_JOB_FAILED_RETENTION_DAYS: '10',
+  FILEVORA_EVENTS_RETENTION_DAYS: '14',
+  FILEVORA_EVENTS_MAX_WAIT_SECONDS: '20',
   FILEVORA_DIAGNOSTICS_AI_ENABLED: 'true',
   FILEVORA_DIAGNOSTICS_AI_PROVIDER: 'gemini',
   FILEVORA_DIAGNOSTICS_AI_MODEL: 'gemini-2.5-flash',
@@ -149,6 +153,21 @@ test('usage cache TTL defaults to 30 when unset', () => {
     {},
   );
   assert.equal(resolved.usage.cacheTtlSeconds, 30);
+});
+
+test('jobs and events retention defaults when unset', () => {
+  const resolved = resolveConfig(
+    {
+      database: { url: 'sqlite://./jobs-events-defaults.sqlite' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
+      storage: { s3: { bucket: 'jobs-events-defaults', region: 'us-east-1' } },
+    },
+    {},
+  );
+  assert.equal(resolved.jobs.historyDays, 30);
+  assert.equal(resolved.jobs.failedRetentionDays, 7);
+  assert.equal(resolved.events.retentionDays, 7);
+  assert.equal(resolved.events.maxWaitSeconds, 30);
 });
 
 test('every manifest env var is in ENV_OPTION_MAP and read by resolveConfig', () => {
