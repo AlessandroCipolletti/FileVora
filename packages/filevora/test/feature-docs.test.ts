@@ -182,6 +182,8 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   retention: ['retention'],
   trash: ['trash'],
   tenant_usage: ['tenantUsage'],
+  jobs: ['jobManagement'],
+  event_log: ['eventLog'],
   webhooks: ['webhooks'],
   diagnostics: ['doctor', 'aiDiagnostics'],
   asset_descriptions: ['assetDescriptions'],
