@@ -39,11 +39,13 @@ export function buildWebhookBody(
   progress: ProgressEvent,
   event: WebhookEventName,
   extras: WebhookBodyExtras = {},
+  /** Shared with the event-log outbox row when provided. */
+  eventId?: string,
 ): WebhookBody {
   return {
     ...progress,
     schemaVersion: 1,
-    eventId: createId('evt'),
+    eventId: eventId ?? createId('evt'),
     event,
     timestamp: nowIso(),
     ...(extras.trashReason !== undefined

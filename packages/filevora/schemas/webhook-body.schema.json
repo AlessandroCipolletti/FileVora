@@ -144,7 +144,9 @@
         "description.failed",
         "file.trashed",
         "file.restored",
-        "file.purged"
+        "file.purged",
+        "job.failed",
+        "job.retried"
       ]
     },
     "timestamp": {

@@ -140,6 +140,69 @@ const tools = [
       required: ['tenantId'],
     },
   },
+  {
+    name: 'list_jobs',
+    description:
+      'List durable processing jobs for a tenant (GET /jobs / files.listJobs). Never returns payloads or secrets. Optional state, type, fileId filters.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tenantId: { type: 'string' },
+        state: { type: 'string' },
+        type: { type: 'string' },
+        fileId: { type: 'string' },
+        limit: { type: 'number' },
+        cursor: { type: 'string' },
+        env: { type: 'object' },
+      },
+      required: ['tenantId'],
+    },
+  },
+  {
+    name: 'get_job',
+    description:
+      'Get one job by id for a tenant (GET /jobs/:jobId). Returns a redacted JobSummary; never includes webhook secrets or signed URLs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tenantId: { type: 'string' },
+        jobId: { type: 'string' },
+        env: { type: 'object' },
+      },
+      required: ['tenantId', 'jobId'],
+    },
+  },
+  {
+    name: 'list_events',
+    description:
+      'Poll the durable event log for a tenant (GET /events / files.listEvents). Payloads never include signed URLs. Optional after cursor, types, fileId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tenantId: { type: 'string' },
+        after: { type: 'string' },
+        types: { type: 'string', description: 'Comma-separated event types.' },
+        fileId: { type: 'string' },
+        limit: { type: 'number' },
+        env: { type: 'object' },
+      },
+      required: ['tenantId'],
+    },
+  },
+  {
+    name: 'retry_job',
+    description:
+      'Retry one failed/cancelled/lost job for a tenant (POST /jobs/:jobId/retry). Enqueues a new job with retry_of. Never use for bulk or cross-tenant retries.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tenantId: { type: 'string' },
+        jobId: { type: 'string' },
+        env: { type: 'object' },
+      },
+      required: ['tenantId', 'jobId'],
+    },
+  },
 ];
 
 export async function handleMcpMessage(
@@ -295,6 +358,101 @@ async function runTool(
             ...(fresh ? { fresh: true } : {}),
           },
         ),
+      );
+    } finally {
+      await files.close();
+    }
+  }
+  if (name === 'list_jobs') {
+    const tenantId = typeof args.tenantId === 'string' ? args.tenantId : '';
+    if (!tenantId)
+      throw fail('INVALID_CONFIG', { message: 'tenantId is required.' });
+    const files = new FileService(
+      resolveConfig({}, { ...process.env, ...env }),
+    );
+    try {
+      return JSON.stringify(
+        await files.listJobs(
+          { principal: { id: 'mcp', tenantId } },
+          {
+            ...(typeof args.state === 'string'
+              ? { state: args.state as never }
+              : {}),
+            ...(typeof args.type === 'string' ? { type: args.type } : {}),
+            ...(typeof args.fileId === 'string' ? { fileId: args.fileId } : {}),
+            ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+            ...(typeof args.cursor === 'string' ? { cursor: args.cursor } : {}),
+          },
+        ),
+      );
+    } finally {
+      await files.close();
+    }
+  }
+  if (name === 'get_job') {
+    const tenantId = typeof args.tenantId === 'string' ? args.tenantId : '';
+    const jobId = typeof args.jobId === 'string' ? args.jobId : '';
+    if (!tenantId || !jobId) {
+      throw fail('INVALID_CONFIG', {
+        message: 'tenantId and jobId are required.',
+      });
+    }
+    const files = new FileService(
+      resolveConfig({}, { ...process.env, ...env }),
+    );
+    try {
+      return JSON.stringify(
+        await files.getJob(jobId, { principal: { id: 'mcp', tenantId } }),
+      );
+    } finally {
+      await files.close();
+    }
+  }
+  if (name === 'list_events') {
+    const tenantId = typeof args.tenantId === 'string' ? args.tenantId : '';
+    if (!tenantId)
+      throw fail('INVALID_CONFIG', { message: 'tenantId is required.' });
+    const typesRaw = typeof args.types === 'string' ? args.types : undefined;
+    const files = new FileService(
+      resolveConfig({}, { ...process.env, ...env }),
+    );
+    try {
+      return JSON.stringify(
+        await files.listEvents(
+          { principal: { id: 'mcp', tenantId } },
+          {
+            ...(typeof args.after === 'string' ? { after: args.after } : {}),
+            ...(typesRaw
+              ? {
+                  types: typesRaw
+                    .split(',')
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                }
+              : {}),
+            ...(typeof args.fileId === 'string' ? { fileId: args.fileId } : {}),
+            ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+          },
+        ),
+      );
+    } finally {
+      await files.close();
+    }
+  }
+  if (name === 'retry_job') {
+    const tenantId = typeof args.tenantId === 'string' ? args.tenantId : '';
+    const jobId = typeof args.jobId === 'string' ? args.jobId : '';
+    if (!tenantId || !jobId) {
+      throw fail('INVALID_CONFIG', {
+        message: 'tenantId and jobId are required.',
+      });
+    }
+    const files = new FileService(
+      resolveConfig({}, { ...process.env, ...env }),
+    );
+    try {
+      return JSON.stringify(
+        await files.retryJob(jobId, { principal: { id: 'mcp', tenantId } }),
       );
     } finally {
       await files.close();

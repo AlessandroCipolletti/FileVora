@@ -768,6 +768,22 @@ async function executeJob(
             : [new Date().toISOString(), data.fileId],
         );
         await notifyTerminal(sql, config, data, 'processing.failed', jobId);
+        if (jobId) {
+          const { recordSystemEvent } = await import('../webhooks/notify.js');
+          await recordSystemEvent(sql, config, {
+            tenantId: data.tenantId,
+            fileId: data.fileId,
+            type: 'job.failed',
+            payload: {
+              jobId,
+              jobType: data.type,
+              errorCode: sdk.code,
+              errorMessage: sdk.message,
+            },
+            actor: 'system',
+            webhook: true,
+          }).catch(() => undefined);
+        }
       }
       const wrapped = new Error(`${sdk.code}: ${sdk.message}`);
       if (!sdk.retryable) wrapped.name = 'UnrecoverableError';

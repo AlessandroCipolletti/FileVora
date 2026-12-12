@@ -351,6 +351,249 @@ export async function runCli(
       }
       return 0;
     }
+    if (command === 'jobs') {
+      const tenant = readOption(args, '--tenant');
+      const allTenants = args.includes('--all-tenants');
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        if (sub === 'list') {
+          if (!tenant) {
+            out.stderr('jobs list requires --tenant <id>.\n');
+            return 2;
+          }
+          const state = readOption(args, '--state');
+          const type = readOption(args, '--type');
+          const page = await files.listJobs(
+            { principal: { id: 'cli', tenantId: tenant } },
+            {
+              ...(state ? { state: state as never } : {}),
+              ...(type ? { type } : {}),
+            },
+          );
+          out.stdout(`${JSON.stringify(page, null, json ? 2 : 0)}\n`);
+          return 0;
+        }
+        if (sub === 'cancel') {
+          const jobId = args[2];
+          if (!tenant || !jobId) {
+            out.stderr('jobs cancel requires <jobId> and --tenant <id>.\n');
+            return 2;
+          }
+          const job = await files.cancelJob(jobId, {
+            principal: { id: 'cli', tenantId: tenant },
+          });
+          out.stdout(`${JSON.stringify(job, null, json ? 2 : 0)}\n`);
+          return 0;
+        }
+        if (sub === 'retry') {
+          const jobId =
+            args[2] && !args[2].startsWith('--') ? args[2] : undefined;
+          if (jobId) {
+            if (!tenant) {
+              out.stderr('jobs retry <jobId> requires --tenant <id>.\n');
+              return 2;
+            }
+            const job = await files.retryJob(jobId, {
+              principal: { id: 'cli', tenantId: tenant },
+            });
+            out.stdout(`${JSON.stringify(job, null, json ? 2 : 0)}\n`);
+            return 0;
+          }
+          if (!args.includes('--failed')) {
+            out.stderr(
+              'jobs retry requires <jobId> or --failed [--tenant | --all-tenants].\n',
+            );
+            return 2;
+          }
+          const type = readOption(args, '--type');
+          const errorCode = readOption(args, '--error-code');
+          const since = readOption(args, '--since');
+          const dryRun = args.includes('--dry-run');
+          const limitRaw = readOption(args, '--limit');
+          const limit = limitRaw ? Number(limitRaw) : undefined;
+          const filter = {
+            ...(type ? { type } : {}),
+            ...(errorCode ? { errorCode } : {}),
+            ...(since ? { since } : {}),
+          };
+          if (allTenants) {
+            // Operator-only: walk tenants via usage listing.
+            const reports: unknown[] = [];
+            let cursor: string | undefined;
+            do {
+              const page = await files.getUsageAll(
+                { principal: { id: 'cli', tenantId: tenant ?? 'tenant' } },
+                { limit: 50, ...(cursor ? { cursor } : {}), fresh: true },
+              );
+              for (const report of page.items) {
+                const result = await files.retryJobs(
+                  filter,
+                  { principal: { id: 'cli', tenantId: report.tenantId } },
+                  {
+                    dryRun,
+                    ...(limit !== undefined && Number.isFinite(limit)
+                      ? { limit }
+                      : {}),
+                  },
+                );
+                reports.push({ tenantId: report.tenantId, ...result });
+              }
+              cursor = page.nextCursor ?? undefined;
+            } while (cursor);
+            out.stdout(`${JSON.stringify(reports, null, json ? 2 : 0)}\n`);
+            return 0;
+          }
+          if (!tenant) {
+            out.stderr(
+              'jobs retry --failed requires --tenant <id> or --all-tenants.\n',
+            );
+            return 2;
+          }
+          const result = await files.retryJobs(
+            filter,
+            { principal: { id: 'cli', tenantId: tenant } },
+            {
+              dryRun,
+              ...(limit !== undefined && Number.isFinite(limit)
+                ? { limit }
+                : {}),
+            },
+          );
+          out.stdout(`${JSON.stringify(result, null, json ? 2 : 0)}\n`);
+          return 0;
+        }
+        out.stderr('Unknown jobs command. Use list, retry, or cancel.\n');
+        return 2;
+      } finally {
+        await files.close();
+      }
+    }
+    if (command === 'reprocess') {
+      const fileId = sub;
+      const tenant = readOption(args, '--tenant');
+      if (!fileId || !tenant) {
+        out.stderr('reprocess requires <fileId> and --tenant <id>.\n');
+        return 2;
+      }
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        const job = await files.reprocessFile(
+          fileId,
+          {
+            onlyFailed: !args.includes('--all-versions'),
+            describe: args.includes('--describe'),
+          },
+          { principal: { id: 'cli', tenantId: tenant } },
+        );
+        out.stdout(`${JSON.stringify(job, null, json ? 2 : 0)}\n`);
+      } finally {
+        await files.close();
+      }
+      return 0;
+    }
+    if (command === 'events') {
+      const tenant = readOption(args, '--tenant');
+      if (!tenant) {
+        out.stderr('events requires --tenant <id>.\n');
+        return 2;
+      }
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        if (sub === 'tail') {
+          const after = readOption(args, '--after');
+          const typesRaw = readOption(args, '--types');
+          const types = typesRaw
+            ? typesRaw
+                .split(',')
+                .map((t) => t.trim())
+                .filter(Boolean)
+            : undefined;
+          let cursor = after;
+          for (;;) {
+            const page = await files.listEvents(
+              { principal: { id: 'cli', tenantId: tenant } },
+              {
+                ...(cursor ? { after: cursor } : {}),
+                ...(types ? { types } : {}),
+                waitMs: 25_000,
+                limit: 50,
+              },
+            );
+            for (const event of page.events) {
+              out.stdout(`${JSON.stringify(event)}\n`);
+            }
+            if (page.nextCursor) cursor = page.nextCursor;
+            if (!process.stdout.writable) break;
+          }
+          return 0;
+        }
+        if (sub === 'replay') {
+          const to = readOption(args, '--to');
+          const after = readOption(args, '--after');
+          if (!to || !after) {
+            out.stderr(
+              'events replay requires --to <webhookUrl> and --after <cursor>.\n',
+            );
+            return 2;
+          }
+          const secret = readOption(args, '--secret');
+          let cursor: string | undefined = after;
+          let replayed = 0;
+          while (cursor) {
+            const page = await files.replayEvents(
+              { principal: { id: 'cli', tenantId: tenant } },
+              {
+                to,
+                after: cursor,
+                ...(secret ? { secret } : {}),
+                limit: 50,
+              },
+            );
+            replayed += page.replayed;
+            cursor = page.nextCursor ?? undefined;
+            if (page.replayed === 0 && !page.nextCursor) break;
+          }
+          out.stdout(
+            `${JSON.stringify({ ok: true, replayed }, null, json ? 2 : 0)}\n`,
+          );
+          return 0;
+        }
+        out.stderr('Unknown events command. Use tail or replay.\n');
+        return 2;
+      } finally {
+        await files.close();
+      }
+    }
     if (command === 'migrate') {
       const { migrateHost } = await import('../metadata/migrate-host.js');
       const config = resolveConfig({}, env);

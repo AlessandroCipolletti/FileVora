@@ -96,14 +96,10 @@ import { assertDetectedSize } from '../safety/limits.js';
 import { checkRemoteUrl } from '../remote/policy.js';
 import { runCleanup } from '../retention/cleanup.js';
 import {
-  enqueueWebhookJob,
+  WEBHOOK_EVENT_NAMES,
   type WebhookEventName,
 } from '../webhooks/deliver.js';
-import {
-  buildWebhookBody,
-  webhookProgress,
-  type WebhookBodyExtras,
-} from '../webhooks/payload.js';
+import { type WebhookBodyExtras } from '../webhooks/payload.js';
 import {
   assertWebhookUrl,
   webhookFields,
@@ -1491,6 +1487,379 @@ export class FileService {
     const { touchJobRow } = await import('../jobs/store.js');
     await touchJobRow(sql, jobId, { state: 'cancelled' });
     return { ...job, state: 'cancelled', result: null };
+  }
+
+  /** List durable job rows for the caller's tenant (never includes payloads). */
+  async listJobs(
+    ctx: RequestContext,
+    filter: {
+      state?:
+        | import('../types/index.js').JobRecordState
+        | import('../types/index.js').JobRecordState[];
+      type?: string;
+      fileId?: string;
+      since?: string;
+      limit?: number;
+      cursor?: string;
+    } = {},
+  ): Promise<{
+    items: import('../types/index.js').JobSummary[];
+    nextCursor: string | null;
+  }> {
+    const sql = await this.db();
+    const { listJobRows } = await import('../jobs/store.js');
+    return listJobRows(sql, {
+      tenantId: ctx.principal.tenantId,
+      ...filter,
+    });
+  }
+
+  /**
+   * Enqueue a new job that retries a failed/cancelled/lost one (`retry_of`).
+   * Does not reopen the old job.
+   */
+  async retryJob(
+    jobId: string,
+    ctx: RequestContext,
+  ): Promise<import('../types/index.js').JobSummary> {
+    const sql = await this.db();
+    const { assertJobRetryable, planRetryJob } =
+      await import('../jobs/actions.js');
+    const { projectJobRow, getJobRow } = await import('../jobs/store.js');
+    const { recordSystemEvent } = await import('../webhooks/notify.js');
+    const row = await assertJobRetryable(sql, jobId, ctx.principal.tenantId);
+    const plan = planRetryJob(row, ctx.principal.id);
+    await this.dispatchJob({
+      id: plan.newId,
+      fileId: plan.fileId,
+      tenantId: plan.tenantId,
+      type: plan.type,
+      payload: plan.payload,
+      maxAttempts: plan.maxAttempts,
+      requestedBy: plan.requestedBy,
+      retryOf: plan.retryOf,
+    });
+    await recordSystemEvent(sql, this.config, {
+      tenantId: plan.tenantId,
+      fileId: plan.fileId,
+      type: 'job.retried',
+      payload: { jobId: plan.newId, retryOf: plan.retryOf, jobType: plan.type },
+      actor: ctx.principal.id,
+      webhook: true,
+    }).catch(() => undefined);
+    const created = await getJobRow(sql, plan.newId, plan.tenantId);
+    if (created) return projectJobRow(created);
+    return {
+      id: plan.newId,
+      fileId: plan.fileId,
+      tenantId: plan.tenantId,
+      type: plan.type,
+      state: 'queued',
+      attempts: 0,
+      maxAttempts: plan.maxAttempts,
+      errorCode: null,
+      errorMessage: null,
+      retryOf: plan.retryOf,
+      requestedBy: plan.requestedBy,
+      queuedAt: nowIso(),
+      startedAt: null,
+      finishedAt: null,
+      updatedAt: nowIso(),
+      schemaVersion: 1,
+      result: null,
+    };
+  }
+
+  /** Bulk retry matching failed/cancelled/lost jobs (tenant-scoped). */
+  async retryJobs(
+    filter: {
+      state?:
+        | import('../types/index.js').JobRecordState
+        | import('../types/index.js').JobRecordState[];
+      type?: string;
+      errorCode?: string;
+      since?: string;
+      fileId?: string;
+    },
+    ctx: RequestContext,
+    opts: { dryRun?: boolean; limit?: number } = {},
+  ): Promise<import('../types/index.js').RetryReport> {
+    const sql = await this.db();
+    const { planBulkRetry } = await import('../jobs/actions.js');
+    const { recordSystemEvent } = await import('../webhooks/notify.js');
+    const { report, plans } = await planBulkRetry(
+      sql,
+      { tenantId: ctx.principal.tenantId, ...filter },
+      {
+        dryRun: opts.dryRun,
+        limit: opts.limit,
+        requestedBy: ctx.principal.id,
+      },
+    );
+    for (const plan of plans) {
+      await this.dispatchJob({
+        id: plan.newId,
+        fileId: plan.fileId,
+        tenantId: plan.tenantId,
+        type: plan.type,
+        payload: plan.payload,
+        maxAttempts: plan.maxAttempts,
+        requestedBy: plan.requestedBy,
+        retryOf: plan.retryOf,
+      });
+      await recordSystemEvent(sql, this.config, {
+        tenantId: plan.tenantId,
+        fileId: plan.fileId,
+        type: 'job.retried',
+        payload: {
+          jobId: plan.newId,
+          retryOf: plan.retryOf,
+          jobType: plan.type,
+        },
+        actor: ctx.principal.id,
+        webhook: true,
+      }).catch(() => undefined);
+    }
+    return report;
+  }
+
+  /**
+   * Re-run processing for a file in failed / partially_ready / ready state.
+   * Returns an already-active job when one exists for the same kind.
+   */
+  async reprocessFile(
+    fileId: string,
+    options: {
+      preset?: string;
+      onlyFailed?: boolean;
+      describe?: boolean;
+    } = {},
+    ctx: RequestContext,
+  ): Promise<import('../types/index.js').JobSummary> {
+    const record = await this.get(fileId, ctx);
+    const state = record.processingState;
+    if (
+      state !== 'failed' &&
+      state !== 'partially_ready' &&
+      state !== 'ready'
+    ) {
+      throw fail('JOB_NOT_RETRYABLE', {
+        message: `Cannot reprocess a file in state ${state}.`,
+      });
+    }
+    const sql = await this.db();
+    const { findActiveJobForFile } = await import('../jobs/actions.js');
+    const { projectJobRow, getJobRow } = await import('../jobs/store.js');
+    const active = await findActiveJobForFile(
+      sql,
+      ctx.principal.tenantId,
+      fileId,
+      ['preset', 'recipe'],
+    );
+    if (active) return active;
+
+    const onlyFailed = options.onlyFailed !== false;
+    if (options.preset) {
+      await sql.run(
+        `UPDATE files SET preset = ?, updated_at = ? WHERE id = ?`,
+        [options.preset, nowIso(), fileId],
+      );
+    }
+    const jobId = createId('job');
+    await this.dispatchJob({
+      id: jobId,
+      fileId,
+      tenantId: ctx.principal.tenantId,
+      type: 'preset',
+      payload: {
+        schemaVersion: 1,
+        onlyFailed,
+        ...(options.preset ? { preset: options.preset } : {}),
+      },
+      maxAttempts: this.config.queue.maxAttempts,
+      requestedBy: ctx.principal.id,
+    });
+    if (this.config.processing.mode !== 'sync') {
+      await sql.run(
+        `UPDATE files SET processing_state = 'queued', updated_at = ? WHERE id = ?`,
+        [nowIso(), fileId],
+      );
+    }
+    if (options.describe) {
+      const storage = await this.driver();
+      await enqueueAssetDescription(sql, storage, this.config, fileId, {
+        retrigger: true,
+      }).catch(() => undefined);
+    }
+    const row = await getJobRow(sql, jobId, ctx.principal.tenantId);
+    if (row) return projectJobRow(row);
+    return {
+      id: jobId,
+      fileId,
+      tenantId: ctx.principal.tenantId,
+      type: 'preset',
+      state: this.config.processing.mode === 'sync' ? 'succeeded' : 'queued',
+      attempts: 0,
+      maxAttempts: this.config.queue.maxAttempts,
+      errorCode: null,
+      errorMessage: null,
+      retryOf: null,
+      requestedBy: ctx.principal.id,
+      queuedAt: nowIso(),
+      startedAt: null,
+      finishedAt: this.config.processing.mode === 'sync' ? nowIso() : null,
+      updatedAt: nowIso(),
+      schemaVersion: 1,
+      result: null,
+    };
+  }
+
+  /**
+   * Re-send logged events to a webhook URL with fresh signed URLs.
+   * Opt-in operator recovery; respects webhook URL safety rules.
+   */
+  async replayEvents(
+    ctx: RequestContext,
+    input: {
+      to: string;
+      after: string;
+      secret?: string;
+      types?: string[];
+      limit?: number;
+    },
+  ): Promise<{ replayed: number; nextCursor: string | null }> {
+    const { assertWebhookUrl } = await import('../webhooks/target.js');
+    const { enqueueWebhookJob } = await import('../webhooks/deliver.js');
+    const { webhookProgress, buildWebhookBody } =
+      await import('../webhooks/payload.js');
+    await assertWebhookUrl(input.to, this.config);
+    const secret = input.secret || this.config.webhooks.secret;
+    if (!secret) {
+      throw fail('WEBHOOK_REJECTED', {
+        message: 'A webhook secret is required to replay events.',
+      });
+    }
+    const sql = await this.db();
+    const page = await this.listEvents(ctx, {
+      after: input.after,
+      ...(input.types ? { types: input.types } : {}),
+      limit: input.limit ?? 50,
+    });
+    let replayed = 0;
+    for (const event of page.events) {
+      if (!event.fileId) continue;
+      if (!(WEBHOOK_EVENT_NAMES as readonly string[]).includes(event.type))
+        continue;
+      const progress = await webhookProgress(sql, this.config, event.fileId);
+      const body = buildWebhookBody(
+        progress,
+        event.type as WebhookEventName,
+        {},
+        event.id,
+      );
+      await enqueueWebhookJob({
+        config: this.config,
+        fileId: event.fileId,
+        tenantId: ctx.principal.tenantId,
+        event: event.type as WebhookEventName,
+        url: input.to,
+        secret,
+        body: JSON.stringify(body),
+        sql,
+        eventId: event.id,
+      });
+      replayed += 1;
+    }
+    if (this.config.processing.mode !== 'sync') this.ensureWorker();
+    return { replayed, nextCursor: page.nextCursor };
+  }
+
+  /** Poll the durable event log with a settle-window cursor (ADR 0035). */
+  async listEvents(
+    ctx: RequestContext,
+    filter: {
+      after?: string;
+      types?: string[];
+      fileId?: string;
+      limit?: number;
+      waitMs?: number;
+    } = {},
+  ): Promise<import('../types/index.js').EventPage> {
+    const sql = await this.db();
+    const { listEventRows, waitForEventWake } =
+      await import('../events/outbox.js');
+    const maxWait = Math.min(
+      Math.max(filter.waitMs ?? 0, 0),
+      this.config.events.maxWaitSeconds * 1000,
+    );
+    const run = () =>
+      listEventRows(sql, {
+        tenantId: ctx.principal.tenantId,
+        retentionDays: this.config.events.retentionDays,
+        ...(filter.after ? { after: filter.after } : {}),
+        ...(filter.types ? { types: filter.types } : {}),
+        ...(filter.fileId ? { fileId: filter.fileId } : {}),
+        ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
+      });
+    let page = await run();
+    if (page.events.length === 0 && maxWait > 0 && this.config.queue.redisUrl) {
+      await waitForEventWake({
+        redisUrl: this.config.queue.redisUrl,
+        tenantId: ctx.principal.tenantId,
+        waitMs: maxWait,
+      });
+      page = await run();
+    }
+    return page;
+  }
+
+  /**
+   * Async iterator over the event log. Keeps its own cursor and reconnects
+   * by re-polling after gaps (at-least-once; dedupe by event id).
+   */
+  async *watchEvents(
+    ctx: RequestContext,
+    opts: {
+      after?: string;
+      types?: string[];
+      fileId?: string;
+      intervalMs?: number;
+      signal?: AbortSignal;
+    } = {},
+  ): AsyncGenerator<
+    import('../types/index.js').FilevoraEvent,
+    void,
+    undefined
+  > {
+    let cursor = opts.after;
+    const intervalMs = opts.intervalMs ?? 500;
+    const seen = new Set<string>();
+    while (!opts.signal?.aborted) {
+      const page = await this.listEvents(ctx, {
+        ...(cursor ? { after: cursor } : {}),
+        ...(opts.types ? { types: opts.types } : {}),
+        ...(opts.fileId ? { fileId: opts.fileId } : {}),
+        waitMs: intervalMs,
+        limit: 100,
+      });
+      for (const event of page.events) {
+        if (seen.has(event.id)) continue;
+        seen.add(event.id);
+        yield event;
+      }
+      if (page.nextCursor) cursor = page.nextCursor;
+      else if (page.events.length > 0) {
+        const last = page.events[page.events.length - 1]!;
+        cursor = Buffer.from(
+          JSON.stringify({ createdAt: last.createdAt, id: last.id }),
+          'utf8',
+        ).toString('base64url');
+      }
+      if (opts.signal?.aborted) return;
+      if (page.events.length === 0) {
+        await pause(intervalMs, opts.signal);
+      }
+    }
   }
 
   /**
@@ -4173,35 +4542,21 @@ export class FileService {
     event: WebhookEventName,
   ): Promise<void> {
     const sql = await this.db();
-    const row = await sql.get<{ metadata_json: string }>(
-      'SELECT metadata_json FROM files WHERE id = ?',
-      [fileId],
-    );
-    const meta = safeMeta(row?.metadata_json);
-    const url = meta.filevoraWebhookUrl || this.config.webhooks.url;
-    const secret = meta.filevoraWebhookSecret || this.config.webhooks.secret;
-    if (!url || !secret) return;
-    const progress = await this.processingSnapshot(fileId, ctx, {
-      baseUrl: this.config.publicBaseUrl ?? 'http://localhost',
-    });
-    const payload = buildWebhookBody(progress, event);
-    await enqueueWebhookJob({
-      config: this.config,
-      fileId,
-      tenantId: ctx.principal.tenantId,
-      event,
-      url,
-      secret,
-      body: JSON.stringify(payload),
+    const { notifyAssetEvent } = await import('../webhooks/notify.js');
+    await notifyAssetEvent(
       sql,
-      eventId: payload.eventId,
-    });
+      this.config,
+      { fileId, tenantId: ctx.principal.tenantId },
+      event,
+      { actor: ctx.principal.id },
+    );
     if (this.config.processing.mode !== 'sync') this.ensureWorker();
   }
 
   /**
-   * Queue trash lifecycle webhooks. Uses webhookProgress so trashed and
-   * tombstoned rows still produce a body (get()/processingSnapshot do not).
+   * Always write trash lifecycle events to the outbox; enqueue webhook when
+   * configured. Uses webhookProgress so trashed/tombstoned rows still produce
+   * a body (get()/processingSnapshot do not).
    */
   private async queueTrashWebhook(
     fileId: string,
@@ -4211,30 +4566,17 @@ export class FileService {
   ): Promise<void> {
     try {
       const sql = await this.db();
-      const row = await sql.get<{ metadata_json: string }>(
-        'SELECT metadata_json FROM files WHERE id = ?',
-        [fileId],
-      );
-      const meta = safeMeta(row?.metadata_json);
-      const url = meta.filevoraWebhookUrl || this.config.webhooks.url;
-      const secret = meta.filevoraWebhookSecret || this.config.webhooks.secret;
-      if (!url || !secret) return;
-      const progress = await webhookProgress(sql, this.config, fileId);
-      const payload = buildWebhookBody(progress, event, extras);
-      await enqueueWebhookJob({
-        config: this.config,
-        fileId,
-        tenantId: ctx.principal.tenantId,
-        event,
-        url,
-        secret,
-        body: JSON.stringify(payload),
+      const { notifyAssetEvent } = await import('../webhooks/notify.js');
+      await notifyAssetEvent(
         sql,
-        eventId: payload.eventId,
-      });
+        this.config,
+        { fileId, tenantId: ctx.principal.tenantId },
+        event,
+        { extras, actor: ctx.principal.id },
+      );
       if (this.config.processing.mode !== 'sync') this.ensureWorker();
     } catch {
-      // Asset state is already stored; webhook delivery must not fail the mutation.
+      // Asset state is already stored; event/webhook delivery must not fail the mutation.
     }
   }
 
@@ -4338,19 +4680,14 @@ export class FileService {
     action: string,
     details: Record<string, unknown>,
   ): Promise<void> {
-    await sql.run(
-      `INSERT INTO audit_events (id, tenant_id, file_id, action, actor_id, details_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        createId('aud'),
-        principal.tenantId,
-        fileId,
-        action,
-        principal.id,
-        JSON.stringify(details),
-        nowIso(),
-      ],
-    );
+    const { recordSystemEvent } = await import('../webhooks/notify.js');
+    await recordSystemEvent(sql, this.config, {
+      tenantId: principal.tenantId,
+      fileId,
+      type: `audit.${action}`,
+      payload: { action, details },
+      actor: principal.id,
+    }).catch(() => undefined);
   }
 }
 

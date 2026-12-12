@@ -511,6 +511,116 @@ async function dispatch(
       requestId,
     );
   }
+  if (route.name === 'list-jobs') {
+    const params = new URL(request.url).searchParams;
+    const stateRaw = params.get('state')?.trim();
+    const type = params.get('type')?.trim() || undefined;
+    const fileId = params.get('fileId')?.trim() || undefined;
+    const since = params.get('since')?.trim() || undefined;
+    const cursor = params.get('cursor')?.trim() || undefined;
+    const limitRaw = params.get('limit');
+    const limit = limitRaw ? Number(limitRaw) : undefined;
+    return json(
+      await options.files.listJobs(ctx, {
+        ...(stateRaw
+          ? {
+              state: stateRaw.includes(',')
+                ? (stateRaw.split(',').map((s) => s.trim()) as never)
+                : (stateRaw as never),
+            }
+          : {}),
+        ...(type ? { type } : {}),
+        ...(fileId ? { fileId } : {}),
+        ...(since ? { since } : {}),
+        ...(cursor ? { cursor } : {}),
+        ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+      }),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'retry-jobs') {
+    const body = asRecord(await readJson(request).catch(() => ({})));
+    return json(
+      await options.files.retryJobs(
+        {
+          ...(typeof body.type === 'string' ? { type: body.type } : {}),
+          ...(typeof body.errorCode === 'string'
+            ? { errorCode: body.errorCode }
+            : {}),
+          ...(typeof body.since === 'string' ? { since: body.since } : {}),
+          ...(typeof body.fileId === 'string' ? { fileId: body.fileId } : {}),
+          ...(body.state !== undefined ? { state: body.state as never } : {}),
+        },
+        ctx,
+        {
+          ...(body.dryRun === true ? { dryRun: true } : {}),
+          ...(typeof body.limit === 'number' ? { limit: body.limit } : {}),
+        },
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'get-job' && route.jobId) {
+    return json(await options.files.getJob(route.jobId, ctx), 200, requestId);
+  }
+  if (route.name === 'retry-job' && route.jobId) {
+    return json(await options.files.retryJob(route.jobId, ctx), 200, requestId);
+  }
+  if (route.name === 'cancel-job' && route.jobId) {
+    return json(
+      await options.files.cancelJob(route.jobId, ctx),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'list-events') {
+    const params = new URL(request.url).searchParams;
+    const after = params.get('after')?.trim() || undefined;
+    const typesRaw = params.get('types')?.trim();
+    const fileId = params.get('fileId')?.trim() || undefined;
+    const limitRaw = params.get('limit');
+    const waitRaw = params.get('wait');
+    const limit = limitRaw ? Number(limitRaw) : undefined;
+    const waitSeconds = waitRaw ? Number(waitRaw) : undefined;
+    return json(
+      await options.files.listEvents(ctx, {
+        ...(after ? { after } : {}),
+        ...(typesRaw
+          ? {
+              types: typesRaw
+                .split(',')
+                .map((t) => t.trim())
+                .filter(Boolean),
+            }
+          : {}),
+        ...(fileId ? { fileId } : {}),
+        ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+        ...(waitSeconds !== undefined && Number.isFinite(waitSeconds)
+          ? { waitMs: Math.max(0, waitSeconds) * 1000 }
+          : {}),
+      }),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'reprocess' && route.fileId) {
+    const body = asRecord(await readJson(request).catch(() => ({})));
+    return json(
+      await options.files.reprocessFile(
+        route.fileId,
+        {
+          ...(typeof body.preset === 'string' ? { preset: body.preset } : {}),
+          ...(body.onlyFailed === false ? { onlyFailed: false } : {}),
+          ...(body.describe === true ? { describe: true } : {}),
+        },
+        ctx,
+      ),
+      202,
+      requestId,
+    );
+  }
   if (route.name === 'get' && route.fileId) {
     const params = new URL(request.url).searchParams;
     const detailed = params.get('detailed') !== 'false';

@@ -192,6 +192,99 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
   },
   {
     method: 'GET',
+    path: '/jobs',
+    name: 'list-jobs',
+    operation: 'jobs.read',
+    auth: 'principal',
+    request: {
+      query: {
+        state: 'string?',
+        type: 'string?',
+        fileId: 'string?',
+        since: 'iso?',
+        limit: 'number?',
+        cursor: 'string?',
+      },
+    },
+    response: { status: 200, body: '{ items: JobSummary[], nextCursor }' },
+  },
+  {
+    method: 'POST',
+    path: '/jobs/retry',
+    name: 'retry-jobs',
+    operation: 'jobs.retry.bulk',
+    auth: 'principal',
+    request: {
+      body: {
+        state: 'string | string[]?',
+        type: 'string?',
+        errorCode: 'string?',
+        since: 'iso?',
+        fileId: 'string?',
+        dryRun: 'boolean?',
+        limit: 'number?',
+      },
+    },
+    response: { status: 200, body: 'RetryReport' },
+  },
+  {
+    method: 'GET',
+    path: '/jobs/:jobId',
+    name: 'get-job',
+    operation: 'jobs.read',
+    auth: 'principal',
+    request: { params: { jobId: 'string' } },
+    response: { status: 200, body: 'JobSummary | ProcessingJob' },
+  },
+  {
+    method: 'POST',
+    path: '/jobs/:jobId/retry',
+    name: 'retry-job',
+    operation: 'jobs.retry',
+    auth: 'principal',
+    request: { params: { jobId: 'string' } },
+    response: { status: 200, body: 'JobSummary' },
+  },
+  {
+    method: 'POST',
+    path: '/jobs/:jobId/cancel',
+    name: 'cancel-job',
+    operation: 'jobs.cancel',
+    auth: 'principal',
+    request: { params: { jobId: 'string' } },
+    response: { status: 200, body: 'ProcessingJob' },
+  },
+  {
+    method: 'GET',
+    path: '/events',
+    name: 'list-events',
+    operation: 'events.read',
+    auth: 'principal',
+    request: {
+      query: {
+        after: 'string?',
+        types: 'string?',
+        fileId: 'string?',
+        limit: 'number?',
+        wait: 'number?',
+      },
+    },
+    response: { status: 200, body: 'EventPage' },
+  },
+  {
+    method: 'POST',
+    path: '/files/:fileId/reprocess',
+    name: 'reprocess',
+    operation: 'files.reprocess',
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ preset?: string, onlyFailed?: boolean, describe?: boolean }?',
+    },
+    response: { status: 202, body: 'JobSummary' },
+  },
+  {
+    method: 'GET',
     path: '/files',
     name: 'list',
     operation: 'file.list',
@@ -555,6 +648,7 @@ export interface MatchedRoute {
   name: string;
   uploadId?: string;
   fileId?: string;
+  jobId?: string;
   partNumber?: number;
 }
 
@@ -572,6 +666,7 @@ export function matchRoute(
     };
     if (params.uploadId) route.uploadId = params.uploadId;
     if (params.fileId) route.fileId = params.fileId;
+    if (params.jobId) route.jobId = params.jobId;
     if (params.partNumber) route.partNumber = Number(params.partNumber);
     return route;
   }

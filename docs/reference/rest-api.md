@@ -29,6 +29,13 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `POST` | `/files/restore` | `file.restore` | `principal` | `stable` |
 | `POST` | `/trash/empty` | `trash.empty` | `principal` | `stable` |
 | `GET` | `/usage` | `usage.read` | `principal` | `stable` |
+| `GET` | `/jobs` | `jobs.read` | `principal` | `stable` |
+| `POST` | `/jobs/retry` | `jobs.retry.bulk` | `principal` | `stable` |
+| `GET` | `/jobs/:jobId` | `jobs.read` | `principal` | `stable` |
+| `POST` | `/jobs/:jobId/retry` | `jobs.retry` | `principal` | `stable` |
+| `POST` | `/jobs/:jobId/cancel` | `jobs.cancel` | `principal` | `stable` |
+| `GET` | `/events` | `events.read` | `principal` | `stable` |
+| `POST` | `/files/:fileId/reprocess` | `files.reprocess` | `principal` | `stable` |
 | `GET` | `/files` | `file.list` | `principal` | `stable` |
 | `POST` | `/files/semantic-search` | `file.list` | `principal` | `experimental` |
 | `GET` | `/files/:fileId` | `file.read` | `principal` | `stable` |

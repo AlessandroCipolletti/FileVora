@@ -34,6 +34,14 @@
     "trash stats --json",
     "usage --tenant <id> [--owner <id>] [--json]",
     "usage --all [--json]",
+    "jobs list --tenant <id> [--state] [--type] [--json]",
+    "jobs retry <jobId> --tenant <id> [--json]",
+    "jobs retry --failed --tenant <id> [--type] [--error-code] [--since] [--dry-run] [--limit] [--json]",
+    "jobs retry --failed --all-tenants [--type] [--error-code] [--since] [--dry-run] [--limit] [--json]",
+    "jobs cancel <jobId> --tenant <id> [--json]",
+    "reprocess <fileId> --tenant <id> [--only-failed] [--describe] [--json]",
+    "events tail --tenant <id> [--after] [--types] [--json]",
+    "events replay --tenant <id> --to <webhookUrl> --after <cursor> [--json]",
     "init [--framework express|fastify|hono|next|node] [--database-url url] [--dry-run] [--json]",
     "init --profile local-s3",
     "worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]",
@@ -225,6 +233,7 @@
           "DoctorReport",
           "EmptyTrashOptions",
           "EmptyTrashReport",
+          "EventPage",
           "Explainer",
           "FileRecord",
           "FileSdkError",
@@ -233,8 +242,11 @@
           "FileTransformOperation",
           "Files",
           "FilesOptions",
+          "FilevoraEvent",
           "GetFileOptions",
           "GetUsageOptions",
+          "JobRecordState",
+          "JobSummary",
           "ListQueryInput",
           "OpenedContent",
           "PresetSummary",
@@ -243,6 +255,7 @@
           "PurgeExpiredTrashReport",
           "RequestContext",
           "ResolvedConfig",
+          "RetryReport",
           "TransformLaunch",
           "TransformRequest",
           "TrashReason",
@@ -604,6 +617,127 @@
         "response": {
           "status": 200,
           "body": "UsageReport"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/jobs",
+        "operation": "jobs.read",
+        "auth": "principal",
+        "request": {
+          "query": {
+            "state": "string?",
+            "type": "string?",
+            "fileId": "string?",
+            "since": "iso?",
+            "limit": "number?",
+            "cursor": "string?"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "{ items: JobSummary[], nextCursor }"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/jobs/retry",
+        "operation": "jobs.retry.bulk",
+        "auth": "principal",
+        "request": {
+          "body": {
+            "state": "string | string[]?",
+            "type": "string?",
+            "errorCode": "string?",
+            "since": "iso?",
+            "fileId": "string?",
+            "dryRun": "boolean?",
+            "limit": "number?"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "RetryReport"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/jobs/:jobId",
+        "operation": "jobs.read",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "jobId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "JobSummary | ProcessingJob"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/jobs/:jobId/retry",
+        "operation": "jobs.retry",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "jobId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "JobSummary"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/jobs/:jobId/cancel",
+        "operation": "jobs.cancel",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "jobId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "ProcessingJob"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/events",
+        "operation": "events.read",
+        "auth": "principal",
+        "request": {
+          "query": {
+            "after": "string?",
+            "types": "string?",
+            "fileId": "string?",
+            "limit": "number?",
+            "wait": "number?"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "EventPage"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/files/:fileId/reprocess",
+        "operation": "files.reprocess",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ preset?: string, onlyFailed?: boolean, describe?: boolean }?"
+        },
+        "response": {
+          "status": 202,
+          "body": "JobSummary"
         }
       },
       {
