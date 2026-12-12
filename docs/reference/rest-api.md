@@ -64,3 +64,9 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 - `DELETE /files/:fileId?permanent=true` forces permanent delete (legal erasure) even when `trash.enabled` is true. Default DELETE stays permanent while `trash.enabled` is false.
 - `GET /files?trashed=exclude|include|only` (default `exclude`); sort `trashedAt` for the trash view. `GET /files/:fileId?trashed=include` reads a trashed row.
 - Full lifecycle: [docs/trash.md](../trash.md).
+
+## Usage query notes
+
+- `GET /usage` is top-level (not under `/files`) so it cannot collide with `/files/:fileId`. Query `ownerId` and `fresh=true`.
+- Authorize `usage.read`. When `ownerId` differs from the principal's id, the handler also requires `usage.read.owner` (deny → 403).
+- Response `UsageReport` (`schemaVersion: 1`): use `quota.usedBytes` against the plan limit; `storage` for physical footprint; `byType` matches list `type`; `trash` is still counted in quota until purge. See [docs/usage-and-quotas.md](../usage-and-quotas.md).

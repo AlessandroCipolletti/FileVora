@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **Tenant usage and per-tenant quotas (1.2.0).** `files.getUsage` / `GET /usage` / `filevora usage` / client `getUsage` / React `useUsage` / MCP `get_usage` return a versioned `UsageReport` (`schemaVersion: 1`) with `quota` (originals + pending, `counts: 'originals'`), `storage` (originals, versions, pending), `byType` aligned with list `type`, and `trash`. Per-tenant limits via `UploadPolicy.tenantQuotaBytes` (`null` = unlimited, `undefined` = `FILEVORA_TENANT_QUOTA_BYTES` fallback); optional `ownerQuotaBytes`. Redis cache under `filevora:usage:` (`FILEVORA_USAGE_CACHE_TTL_SECONDS`, default `30`); enforcement never uses it. Authorize `usage.read` / `usage.read.owner`. See [ADR 0034](adr/0034-tenant-usage-and-quotas.md) and [docs/usage-and-quotas.md](docs/usage-and-quotas.md).
+
+### Fixed
+
+- **Quota enforcement on every creation path.** `QUOTA_EXCEEDED` was only checked on chunked `createUpload`. Direct upload (grant and completion), URL import, text files, and transform/split/merge that create new counted originals now enforce the same limit, with `context.limitBytes` / `usedBytes` / `requestedBytes` / `scope`. Hosts with no quota configured see no change. Check and reservation run in the same transaction; pending reserved bytes shrink the concurrency window.
+- **Usage file counts under host-sql.** Aggregate `COUNT(*) AS files` was rewritten to `AS filevora_assets` by the `files` → `filevora_assets` table alias, so `UsageReport` file counts stayed at 0 while byte sums were correct. Counts now use `AS file_count`.
+
 ## 1.1.0 - 2026-12-12
 
 ### Added

@@ -103,24 +103,26 @@ const response = await client.fetchSigned(record.variants.thumbnail.url);
 
 ```tsx
 import { createUploadClient } from 'filevora/client';
-import { useFileProgress, useUpload } from 'filevora/react';
+import { useFileProgress, useUpload, useUsage } from 'filevora/react';
 
 const client = createUploadClient({ endpoint: '/api/files' });
 
 export function UploadButton() {
   const upload = useUpload(client);
   const progress = useFileProgress(client, upload.fileId);
+  const { usage, loading, refresh } = useUsage(client);
   return (
     <button
       onClick={() => upload.start(fileInput.files[0], { describe: true })}
     >
       {upload.progress?.percentage ?? 0} {progress.update?.state}
+      {!loading && usage ? ` · ${usage.quota.usedBytes} used` : ''}
     </button>
   );
 }
 ```
 
-The button in that example is the app's UI, not a component shipped by Filevora.
+The button in that example is the app's UI, not a component shipped by Filevora. `useUsage` returns `{ usage, loading, error, refresh }` and renders nothing on its own.
 
 ## List
 

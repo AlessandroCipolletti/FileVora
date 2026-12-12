@@ -56,13 +56,14 @@ async function sumBytes(
   where: string[],
   params: unknown[],
 ): Promise<{ files: number; bytes: number }> {
-  const row = await sql.get<{ files: number; bytes: number }>(
-    `SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes
+  // Alias must not be `files` — host-sql rewrites `\bfiles\b` → `filevora_assets`.
+  const row = await sql.get<{ file_count: number; bytes: number }>(
+    `SELECT COUNT(*) AS file_count, COALESCE(SUM(bytes), 0) AS bytes
      FROM files WHERE ${where.join(' AND ')}`,
     params,
   );
   return {
-    files: Number(row?.files ?? 0),
+    files: Number(row?.file_count ?? 0),
     bytes: Number(row?.bytes ?? 0),
   };
 }

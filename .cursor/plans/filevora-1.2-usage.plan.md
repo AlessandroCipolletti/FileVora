@@ -19,13 +19,13 @@ todos:
     status: completed
   - id: step-06
     content: "Docs, manifest, skill, QUOTA_EXCEEDED accuracy"
-    status: pending
+    status: completed
   - id: step-07
     content: "Benchmark docs/benchmarks usage large tenant"
-    status: pending
+    status: completed
   - id: step-08
     content: "Tests matrix + CHANGELOG Unreleased for 1.2.0"
-    status: pending
+    status: completed
 isProject: true
 ---
 

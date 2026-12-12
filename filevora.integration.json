@@ -27,6 +27,7 @@
     "access_control",
     "retention",
     "trash",
+    "tenant_usage",
     "webhooks",
     "diagnostics",
     "asset_descriptions",

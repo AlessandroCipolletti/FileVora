@@ -4,7 +4,7 @@ overview: "Add docs/benchmarks usage on large tenant (~100k files) on PostgreSQL
 todos:
   - id: bench
     content: "Benchmark doc + script or recipe as fits repo patterns"
-    status: pending
+    status: completed
 isProject: true
 ---
 

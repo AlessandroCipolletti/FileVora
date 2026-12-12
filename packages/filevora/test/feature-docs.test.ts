@@ -181,6 +181,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   access_control: ['storageProxy', 'downloadTickets'],
   retention: ['retention'],
   trash: ['trash'],
+  tenant_usage: ['tenantUsage'],
   webhooks: ['webhooks'],
   diagnostics: ['doctor', 'aiDiagnostics'],
   asset_descriptions: ['assetDescriptions'],

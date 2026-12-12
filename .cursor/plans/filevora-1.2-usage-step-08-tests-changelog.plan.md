@@ -4,10 +4,10 @@ overview: "Full usage/quota test matrix from prompt; CHANGELOG Unreleased Added+
 todos:
   - id: tests
     content: "usage.test.ts, quota-enforcement.test.ts, etc. covering tests 1–14"
-    status: pending
+    status: completed
   - id: changelog
     content: "Unreleased Added usage API; Fixed enforcement on all paths"
-    status: pending
+    status: completed
 isProject: true
 ---
 

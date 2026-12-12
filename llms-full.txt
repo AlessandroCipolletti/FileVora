@@ -19,16 +19,17 @@ Single-file reference for coding agents integrating `filevora` (TypeScript/Node.
 
 ## Key server & client APIs
 
-- `filevora/server`: `createFiles(options, env?)` — uploads (`createUpload`, `writePart`, `completeUpload`, `abortUpload`, `createDirectUpload`, `completeDirectUpload`), files (`get`, `getMany`, `list`, `listFileIds`, `delete`, `trash`, `restore`, `purge`, `trashMany`, `restoreMany`, `emptyTrash`, `createFromUrl`, `createTextFile`), delivery (`getDeliveryUrls`, `signProxyUrl`, `mintDownloadTicket`, `openOriginal`, `openPublic`, `setVisibility`, `revokeUrls`), processing (`process`, `transform`, `processingSnapshot`, `watchProgress`, `describeFile`, `mergePdfs`, `splitPdf`), metadata (`patchAttrs`, `addTags`, `removeTags`, `replaceTags`, `setFavorite`, `setLibraryHidden`, `semanticSearch` [experimental]), diagnostics (`explainError` [experimental], `redactConfig`), ops (`migrate`, `doctor`, `retentionSweep`, `close`).
+- `filevora/server`: `createFiles(options, env?)` — uploads (`createUpload`, `writePart`, `completeUpload`, `abortUpload`, `createDirectUpload`, `completeDirectUpload`), files (`get`, `getMany`, `list`, `listFileIds`, `delete`, `trash`, `restore`, `purge`, `trashMany`, `restoreMany`, `emptyTrash`, `createFromUrl`, `createTextFile`, `getUsage`, `getUsageAll`), delivery (`getDeliveryUrls`, `signProxyUrl`, `mintDownloadTicket`, `openOriginal`, `openPublic`, `setVisibility`, `revokeUrls`), processing (`process`, `transform`, `processingSnapshot`, `watchProgress`, `describeFile`, `mergePdfs`, `splitPdf`), metadata (`patchAttrs`, `addTags`, `removeTags`, `replaceTags`, `setFavorite`, `setLibraryHidden`, `semanticSearch` [experimental]), diagnostics (`explainError` [experimental], `redactConfig`), ops (`migrate`, `doctor`, `retentionSweep`, `close`).
 - **Trash** (additive 1.1): explicit trash APIs always work. `FILEVORA_TRASH_ENABLED` defaults to `false` so DELETE stays permanent. Legal erasure: `delete(…, { permanent: true })` or `purge`. `FILEVORA_TRASH_RETENTION_DAYS` (user trash) ≠ `FILEVORA_RETENTION_GRACE_DAYS` (retention→trash). List with `trashed: 'exclude'|'include'|'only'`. See `docs/agents/trash.md`, `docs/trash.md`, and `adr/0033-trash-and-restore.md`.
+- **Usage and quotas** (additive 1.2): `files.getUsage` / `GET /usage` / `filevora usage` / client `getUsage` / React `useUsage` / MCP `get_usage`. Quota counts originals + pending (`quota.counts: 'originals'`). Per-tenant via `policy().tenantQuotaBytes` (`null` = unlimited); fallback `FILEVORA_TENANT_QUOTA_BYTES`. Optional `ownerQuotaBytes`. Cache `FILEVORA_USAGE_CACHE_TTL_SECONDS` (default 30); enforcement never uses it. Authorize `usage.read` / `usage.read.owner`. See `docs/agents/usage.md`, `docs/usage-and-quotas.md`, and `adr/0034-tenant-usage-and-quotas.md`.
 - **Experimental features** (shipped and tested, excluded from the 1.0 semver stability promise; see `docs/agents/capabilities.json` and `adr/0030-experimental-features.md`): `semanticSearch` (`POST /files/semantic-search`, `files.semanticSearch`, `client.semanticSearch`, MCP `semantic_search_files`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`) and `aiDiagnostics` (`explainError`, `Explainer`, `FILEVORA_DIAGNOSTICS_AI_*` — in-process hook only, no built-in LLM provider).
-- `filevora/client`: `createUploadClient({ endpoint, headers?, fetch? })` — browser-safe resumable uploader (`upload`, `resume`, `pause`, `cancel`, `history`, `watchProgress`) plus `trash`, `restore`, `purge`, and list `trashed` / `sort: 'trashedAt'`. Never imports Node built-ins.
+- `filevora/client`: `createUploadClient({ endpoint, headers?, fetch? })` — browser-safe resumable uploader (`upload`, `resume`, `pause`, `cancel`, `history`, `watchProgress`) plus `trash`, `restore`, `purge`, `getUsage`, and list `trashed` / `sort: 'trashedAt'`. Never imports Node built-ins.
 - `filevora/testing`: `createTestFiles()`, `uploadBytes()`, `samplePng()`, `samplePdf()`, `sampleMp4()`, `assertProgress()` — zero-infrastructure local evaluation and tests only (never production).
 
 ## Environment variables
 
 - **Required**: `FILEVORA_DATABASE_URL` (`postgres://`, `mysql://`, or `sqlite://`), `REDIS_URL` (BullMQ queue + optional delivery URL cache), `FILEVORA_S3_BUCKET` (plus `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ACCESS_KEY_ID`, `FILEVORA_S3_SECRET_ACCESS_KEY`, `FILEVORA_S3_FORCE_PATH_STYLE` for MinIO/R2/S3-compatible), `FILEVORA_SIGNING_SECRET` (required in production; >=16 chars).
-- **Optional**: `FILEVORA_THUMBNAIL_WIDTH` (`320` or `480`), `FILEVORA_ALLOW_PUBLIC_FILES`, `FILEVORA_MALWARE_SCAN` (`clamav`), `FILEVORA_EXIF_STRIP` (`gps`), `FILEVORA_TYPE_MAX_BYTES`, `FILEVORA_REMOTE_ALLOW_PRIVATE`, `FILEVORA_DELIVERY_URL_CACHE_ENABLED`, `FILEVORA_TRASH_ENABLED` (default `false`), `FILEVORA_TRASH_RETENTION_DAYS` (default `30`), `FILEVORA_GEMINI_API_KEY` (explicit opt-in only; sends bytes to Google Gemini).
+- **Optional**: `FILEVORA_THUMBNAIL_WIDTH` (`320` or `480`), `FILEVORA_ALLOW_PUBLIC_FILES`, `FILEVORA_MALWARE_SCAN` (`clamav`), `FILEVORA_EXIF_STRIP` (`gps`), `FILEVORA_TYPE_MAX_BYTES`, `FILEVORA_REMOTE_ALLOW_PRIVATE`, `FILEVORA_DELIVERY_URL_CACHE_ENABLED`, `FILEVORA_TRASH_ENABLED` (default `false`), `FILEVORA_TRASH_RETENTION_DAYS` (default `30`), `FILEVORA_TENANT_QUOTA_BYTES`, `FILEVORA_USAGE_CACHE_TTL_SECONDS` (default `30`), `FILEVORA_GEMINI_API_KEY` (explicit opt-in only; sends bytes to Google Gemini).
 
 ## Error codes
 
@@ -58,6 +59,7 @@ Stop and ask the user before:
 - schemas/openapi.json
 - schemas/progress-event.schema.json
 - schemas/webhook-body.schema.json
+- schemas/usage-report.schema.json
 
 ### Agent skill & integration
 - skills/filevora/SKILL.md
@@ -85,6 +87,8 @@ Stop and ask the user before:
 - docs/presets.md
 - docs/trash.md
 - docs/agents/trash.md
+- docs/usage-and-quotas.md
+- docs/agents/usage.md
 - docs/agents/retention.md
 - docs/reference/sdk-api.md
 - docs/reference/rest-api.md

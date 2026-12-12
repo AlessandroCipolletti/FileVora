@@ -113,6 +113,17 @@ Use trash for accidental-delete recovery. Do not invent a second soft-delete tab
 
 Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
 
+## Usage and quotas
+
+Show a storage bar and enforce plan limits without raw SQL.
+
+- `files.getUsage(ctx, { ownerId?, fresh? })` / `GET /usage` returns `UsageReport` (`quota`, `storage`, `byType`, `trash`). Quota counts originals + pending (`quota.counts: 'originals'`). Versions are in `storage.versionBytes` only. Use `quota.usedBytes` for the bar, not `storage.totalBytes`. `files.count` includes trash and pending; `byType` matches live list `type` only.
+- Set per-tenant limits in `policy()`: `tenantQuotaBytes` (number, or `null` for unlimited). Omit it to fall back to `FILEVORA_TENANT_QUOTA_BYTES`. Optional `ownerQuotaBytes` for per-user caps.
+- Authorize `usage.read`; reading another owner's usage needs `usage.read.owner`.
+- Client: `getUsage`. React: `useUsage(client)` (no UI). CLI: `filevora usage --tenant …` / `--all`. MCP: `get_usage`.
+
+Details: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage-and-quotas.md).
+
 ## Hand a file to a browser or another service
 
 | Goal | Call | Result |

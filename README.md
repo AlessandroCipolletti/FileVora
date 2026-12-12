@@ -199,6 +199,7 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Webhooks.** Optional `FILEVORA_WEBHOOK_URL` or a per-request `webhook`. Events are `upload.completed`, `processing.completed`, `processing.failed`, `transform.completed`, and, for assets that asked for a description, `description.completed` and `description.failed`. The body is the terminal progress event, HMAC-signed. [docs/agents/webhooks.md](docs/agents/webhooks.md)
 - **Retention and cleanup.** `FILEVORA_RETENTION_*` and `FILEVORA_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` on the asset row. Grace > 0 moves candidates to trash. Cleanup also removes old orphans and expired trash (even when retention is off). Pins are kept from retention. [docs/agents/retention.md](docs/agents/retention.md)
 - **Trash and restore.** Soft-delete into a per-tenant trash, restore until `purge_after`, then permanent purge. Explicit trash APIs always work. `FILEVORA_TRASH_ENABLED` defaults to `false` so `DELETE` stays permanent (1.0). Legal erasure uses `permanent=true` or purge. [docs/trash.md](docs/trash.md)
+- **Usage and quotas.** `files.getUsage` / `GET /usage` reports quota used, storage breakdown, type buckets, and trash. Per-tenant limits via `policy().tenantQuotaBytes` (`null` = unlimited); fallback `FILEVORA_TENANT_QUOTA_BYTES`. Quota counts originals + pending; versions are reported separately. [docs/usage-and-quotas.md](docs/usage-and-quotas.md)
 - **Upload safety.** Optional ClamAV scan after the original is stored and before encoding. No scanner means the scan is skipped. `FILEVORA_EXIF_STRIP` defaults to `gps`. `FILEVORA_TYPE_MAX_BYTES` limits size by the sniffed type, not the extension.
 - **Test helpers.** `filevora/testing` uses SQLite, an in-process S3 emulator, Redis, and synchronous processing when `env` is `test`. [docs/agents/testing.md](docs/agents/testing.md)
 - **Init and doctor.** `filevora init` detects Express, Fastify, Hono, Next.js, or Node and writes files only with `--force` when they already exist. The env template sets `FILEVORA_DEFAULT_PRESET`. `filevora doctor` checks config, database, storage, Redis, ffmpeg, ffprobe, the scanner, webhooks, unknown env vars, and that the default preset exists. `health: true` serves that report. [docs/agents/init.md](docs/agents/init.md) · [docs/agents/doctor.md](docs/agents/doctor.md)
@@ -207,7 +208,7 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. `describe` overrides `FILEVORA_DESCRIBE_FILES` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
 - **Semantic search (experimental).** Optional natural-language search (`POST /files/semantic-search`, `files.semanticSearch`, MCP `semantic_search_files`) using `gemini-embedding-2` vectors stored in your host database. Shipped and tested, but excluded from the 1.0 semver stability promise (`minScore` default `0.65` is provisional). [docs/search.md](docs/search.md)
 - **AI diagnostics (experimental).** Optional in-process `explainError(error, explainer?)` hook (`FILEVORA_DIAGNOSTICS_AI_*`) that redacts secrets before passing an error report to a host-supplied `Explainer`. Shipped and tested, but excluded from the 1.0 semver stability promise; no built-in LLM provider client is included. [adr/0030-experimental-features.md](adr/0030-experimental-features.md)
-- **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload` and `useFileProgress` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
+- **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload`, `useFileProgress`, and `useUsage` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
 - **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
 - **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:fileId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
 - **Host fields.** String `attrs` on create and `PATCH /files/:id/attrs`. Manual tags, per-user favorites, and hide-from-library need the notes in [docs/agents/host-integration.md](docs/agents/host-integration.md). `POST /files/text` stores text with no encode job. Preset `media-library` publishes `HD`, `STD`, and `SD`.
@@ -318,6 +319,13 @@ await files.trash(file.id, ctx);
 await files.restore(file.id, ctx);
 await files.purge(file.id, ctx);
 await files.emptyTrash(ctx, { dryRun: true });
+```
+
+**`getUsage(ctx, options?: { ownerId?, fresh? }): Promise<UsageReport>`** returns quota used, storage breakdown, by-type originals, and trash for the tenant (optional owner scope). `fresh: true` bypasses the Redis usage cache. Authorize HTTP with `usage.read` / `usage.read.owner`. See [docs/usage-and-quotas.md](docs/usage-and-quotas.md).
+
+```ts
+const usage = await files.getUsage(ctx);
+// usage.quota.usedBytes vs usage.quota.limitBytes; usage.trash.bytes still count
 ```
 
 ### Processing
@@ -471,6 +479,7 @@ Routes come from `HTTP_ROUTES`. The host principal is required on every route ex
 | `POST` | `/files/trash` | Trash many files. Body `{ fileIds }`. | `trashMany` |
 | `POST` | `/files/restore` | Restore many files. Body `{ fileIds }`. | `restoreMany` |
 | `POST` | `/trash/empty` | Permanently purge every trashed file in the tenant (optional `ownerId`, `dryRun`). Gate `trash.empty` in `authorize`. | `emptyTrash` |
+| `GET` | `/usage` | Tenant (or owner) storage usage and quota. Query `ownerId`, `fresh=true`. Authorize `usage.read` / `usage.read.owner`. | `getUsage` |
 | `POST` | `/files/semantic-search` | Semantic search (experimental). Requires `FILEVORA_GEMINI_API_KEY`. See [docs/search.md](docs/search.md). | `semanticSearch` |
 | `GET` | `/files/:fileId` | Read one file. | `get` |
 | `DELETE` | `/files/:fileId` | Permanent delete by default; soft-trash when `trash.enabled`. Pass `?permanent=true` for legal erasure. | `delete` |

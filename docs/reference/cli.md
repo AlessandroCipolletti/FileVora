@@ -15,7 +15,9 @@ Invoke via `npx filevora <command>` (binary: `packages/filevora/bin/filevora.js`
 | `filevora cleanup [--dry-run] [--json]` | Run the retention sweep against expired/unused assets (`--dry-run` previews deletions). |
 | `filevora trash purge-expired [--dry-run] [--json]` | Permanently delete trashed files whose `purge_after` has elapsed for one tenant (`--tenant`, default `tenant`). Does not run retention max-age/unused. |
 | `filevora trash stats --json` | Print trash counts and bytes per tenant. Pass `--tenant` to scope to one tenant; omit it to include every tenant. |
-| `filevora mcp` | Start the stdio MCP server for coding agents. MCP exposes trash only as a `list_files` `trashed` filter — never purge or empty-trash tools. |
+| `filevora usage --tenant <id> [--owner <id>] [--json]` | Print a `UsageReport` for one tenant (optional owner scope). Schema: [`schemas/usage-report.schema.json`](../../schemas/usage-report.schema.json). |
+| `filevora usage --all [--json]` | Stream one `UsageReport` per line (NDJSON) for every tenant that has files, paginated so large estates stay out of memory. |
+| `filevora mcp` | Start the stdio MCP server for coding agents. MCP exposes trash only as a `list_files` `trashed` filter — never purge or empty-trash tools. Read-only `get_usage` when tenant context exists. |
 | `filevora --help` / `filevora --version` | Print CLI usage or the installed package version. |
 
 ## Exit codes

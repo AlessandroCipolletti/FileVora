@@ -470,9 +470,16 @@ export interface UsageReport {
   ownerId: string | null;
   generatedAt: string;
   cached: boolean;
+  /**
+   * Tenant plan limit vs counted bytes (originals + pending).
+   * With `ownerId`, `usedBytes` is that owner's contribution toward the tenant limit.
+   */
   quota: UsageQuotaBlock;
   /** Owner quota block when `ownerId` is set and an owner limit applies; else `null`. */
   owner: UsageQuotaBlock | null;
+  /**
+   * Non-tombstone file rows (live + trash + pending). Not the sum of `byType`.
+   */
   files: { count: number };
   byType: UsageByType;
   storage: {

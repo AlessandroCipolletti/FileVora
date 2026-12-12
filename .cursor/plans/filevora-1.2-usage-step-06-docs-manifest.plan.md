@@ -4,7 +4,7 @@ overview: "docs/usage-and-quotas.md, agents/usage.md, skill, llms, QUOTA_EXCEEDE
 todos:
   - id: docs
     content: "Full agent-ready docs and capabilities"
-    status: pending
+    status: completed
 isProject: true
 ---
 
