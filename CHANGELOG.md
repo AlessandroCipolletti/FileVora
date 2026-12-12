@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **Trash and restore as an additive 1.1 feature.** Soft-delete, restore, purge, and empty trash with no breaking changes to 1.0 defaults. `trash.enabled` / `FILEVORA_TRASH_ENABLED` defaults to `false`, so `DELETE /files/:fileId` and `files.delete()` stay permanent. Explicit trash APIs always work regardless of the flag. Permanent erasure remains available via `?permanent=true`, `{ permanent: true }`, `purge`, and empty trash. See [ADR 0033](adr/0033-trash-and-restore.md) and [docs/trash.md](docs/trash.md).
+- **Trash configuration.** `trash.enabled` (`FILEVORA_TRASH_ENABLED`, default `false`) and `trash.retentionDays` (`FILEVORA_TRASH_RETENTION_DAYS`, default `30`, range 1–3650) in Zod options, env map, `schemas/config.schema.json`, configuration docs, and safe-defaults tables.
+- **Additive schema columns and 1.0→1.1 migration.** `trashed_at`, `purge_after`, `trash_reason` (`user` \| `retention`), and `trashed_by` on `filevora_assets`, with indexes on `(tenant_id, trashed_at)` and `(purge_after)`. Existing retention grace rows (`deleted_at` + `grace_until` with bytes present) migrate idempotently into trash (`reason=retention`, clear `deleted_at`).
+- **SDK and HTTP trash APIs.** `files.trash` / `restore` / `purge`, `trashMany` / `restoreMany`, `emptyTrash`, `delete(..., { permanent? })`, list `trashed` / sort `trashedAt`, and get/getMany `includeTrashed`. Routes: `POST /files/:fileId/trash|restore|purge`, `POST /files/trash|restore`, `POST /trash/empty`, `GET /files?trashed=`, `DELETE …?permanent=true`. Authorize ops: `file.trash`, `file.restore`, `file.purge`, `trash.empty`. Client helpers: `trash`, `restore`, `purge` plus list filters.
+- **Trash lifecycle visibility and side effects.** Live-file predicate (`deleted_at` and `trashed_at` both null); trashed files are invisible by default (`FILE_NOT_FOUND`). Delivery salt rotates and cache invalidates on trash; restore mints a fresh salt. Processing jobs cancel/skip while trashed; restore re-queues interrupted presets. Quota still counts trashed bytes until purge. Errors: `TRASH_EXPIRED` (410), `TRASH_INCOMPLETE_UPLOAD`.
+- **Webhooks, CLI, doctor, and MCP.** Events `file.trashed`, `file.restored`, `file.purged` (`schemaVersion` stays `1`). CLI: `filevora trash purge-expired`, `filevora trash stats`. Doctor checks for trash config, cleanup loop, and expired backlog. MCP may list with a `trashed` filter and never exposes purge or empty-trash tools.
+- **Agent and reference docs for trash.** `docs/trash.md`, `docs/agents/trash.md`, skill/llms/README/host-integration/retention/access-control/production-checklist updates, OpenAPI and error pages, capability `trash` marked `tested`, and ADR 0033.
+
+### Changed
+
+- **Unified retention grace with trash.** When `gracePeriodDays > 0`, retention candidates move to trash (`trash_reason=retention`) instead of an irreversible grace tombstone. Expired trash (`purge_after <= now`) auto-purges even when `retention.enabled` is false; cleanup reports include additive `trashPurged` / `filesTrashed`. `gracePeriodDays = 0` still purges immediately. Pins: retention never trashes pinned files; user trash may; expired auto-purge ignores pin.
+
 ## 1.0.1 - 2026-12-12
 
 ### Changed
