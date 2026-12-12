@@ -59,17 +59,33 @@ export async function enqueueAssetDescription(
   }
   // A finished manual job would block the same id, so clear it before queuing the next run.
   if (options.retrigger) await removeProcessingJob({ ...target, id: manual });
+  const jobId = options.retrigger
+    ? manual
+    : options.allowOriginal
+      ? ready
+      : early;
+  const payload = {
+    schemaVersion: 1,
+    allowOriginal: options.allowOriginal === true,
+  };
+  const { insertJobRow, safeJobDescriptor } = await import('../jobs/store.js');
+  await insertJobRow(sql, {
+    id: jobId,
+    tenantId: row.tenant_id,
+    fileId,
+    type: 'describe',
+    maxAttempts: 1,
+    descriptor: safeJobDescriptor('describe', payload),
+  }).catch(() => undefined);
   await enqueueProcessingJob({
     ...target,
-    id: options.retrigger ? manual : options.allowOriginal ? ready : early,
+    id: jobId,
     fileId,
     tenantId: row.tenant_id,
     type: 'describe',
-    payload: {
-      schemaVersion: 1,
-      allowOriginal: options.allowOriginal === true,
-    },
+    payload,
     maxAttempts: 1,
     backoffMs: config.queue.backoffBaseMs,
+    failedRetentionDays: config.jobs.failedRetentionDays,
   });
 }

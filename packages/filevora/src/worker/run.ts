@@ -226,15 +226,25 @@ async function executeJob(
   retention: { retentionCleanup?: RetentionCleanupFn } = {},
 ): Promise<Record<string, unknown>> {
   const data = job.data;
+  const jobId = job.id;
+  const { touchJobRow, SYSTEM_JOB_TYPES } = await import('../jobs/store.js');
+  if (jobId && !SYSTEM_JOB_TYPES.has(data.type)) {
+    await touchJobRow(sql, jobId, {
+      state: 'running',
+      attempts: (job.attemptsMade ?? 0) + 1,
+    });
+  }
   const storage = await openStorage(config.storage);
   try {
     if (data.type === 'describe') {
       if (await fileIsTrashed(sql, data.fileId)) {
+        if (jobId) await touchJobRow(sql, jobId, { state: 'cancelled' });
         return { skipped: true, reason: 'trashed' };
       }
       await runAssetDescription(sql, storage, config, data.fileId, {
         allowOriginal: data.payload.allowOriginal === true,
       });
+      if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
       return { described: true };
     }
     if (data.type === 'retention') {
@@ -254,6 +264,10 @@ async function executeJob(
         dryRun,
         purgeEmbeddings: true,
       });
+      if (!dryRun) {
+        const { reconcileJobsAndEvents } = await import('../jobs/reconcile.js');
+        await reconcileJobsAndEvents({ sql, config }).catch(() => undefined);
+      }
       return { ...report };
     }
     if (data.type === 'webhook') {
@@ -264,6 +278,7 @@ async function executeJob(
         body?: string;
       };
       if (!payload.url || !payload.secret || !payload.body) {
+        if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
         return { delivered: false };
       }
       await postWebhook({
@@ -273,6 +288,7 @@ async function executeJob(
         body: payload.body,
         config,
       });
+      if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
       return { delivered: true };
     }
     if (data.schemaVersion > JOB_SCHEMA_VERSION)
@@ -303,6 +319,7 @@ async function executeJob(
         `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
         [new Date().toISOString(), data.fileId],
       );
+      if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
       return { held: true };
     }
     const file = await sql.get<{
@@ -385,7 +402,7 @@ async function executeJob(
         return { skipped: true, reason: 'trashed' };
       }
       await ensureDescription(sql, storage, config, data.fileId);
-      await notifyTerminal(sql, config, data, 'processing.completed');
+      await notifyTerminal(sql, config, data, 'processing.completed', jobId);
       return { assetId: data.fileId, processingState: 'ready' };
     }
     if (data.type === 'pdf.split') {
@@ -469,7 +486,7 @@ async function executeJob(
         `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
         [nowIso(), data.fileId],
       );
-      await notifyTerminal(sql, config, data, 'processing.completed');
+      await notifyTerminal(sql, config, data, 'processing.completed', jobId);
       return { assetIds: outputs, processingState: 'ready' };
     }
     const paths = {
@@ -510,7 +527,7 @@ async function executeJob(
           return { skipped: true, reason: 'trashed' };
         }
         await ensureDescription(sql, storage, config, data.fileId);
-        await notifyTerminal(sql, config, data, 'processing.completed');
+        await notifyTerminal(sql, config, data, 'processing.completed', jobId);
         return { variants: names, processingState: 'ready' };
       }
       if (data.type === 'transform') {
@@ -550,7 +567,7 @@ async function executeJob(
           return { skipped: true, reason: 'trashed' };
         }
         await ensureDescription(sql, storage, config, data.fileId);
-        await notifyTerminal(sql, config, data, 'transform.completed');
+        await notifyTerminal(sql, config, data, 'transform.completed', jobId);
         return { variants: ['_original'], processingState: 'ready' };
       }
       if (data.type === 'preset') {
@@ -581,7 +598,13 @@ async function executeJob(
             return { skipped: true, reason: 'trashed' };
           }
           await ensureDescription(sql, storage, config, data.fileId);
-          await notifyTerminal(sql, config, data, 'processing.completed');
+          await notifyTerminal(
+            sql,
+            config,
+            data,
+            'processing.completed',
+            jobId,
+          );
           return { variants: names, processingState: 'ready' };
         }
         if (named.delivery !== 'legacy') {
@@ -603,7 +626,13 @@ async function executeJob(
             return { skipped: true, reason: 'trashed' };
           }
           await ensureDescription(sql, storage, config, data.fileId);
-          await notifyTerminal(sql, config, data, 'processing.completed');
+          await notifyTerminal(
+            sql,
+            config,
+            data,
+            'processing.completed',
+            jobId,
+          );
           return { variants: names, processingState: 'ready' };
         }
         if (file.detected_mime?.startsWith('image/')) {
@@ -628,7 +657,13 @@ async function executeJob(
             return { skipped: true, reason: 'trashed' };
           }
           await ensureDescription(sql, storage, config, data.fileId);
-          await notifyTerminal(sql, config, data, 'processing.completed');
+          await notifyTerminal(
+            sql,
+            config,
+            data,
+            'processing.completed',
+            jobId,
+          );
           return { variants: names, processingState: 'ready' };
         }
         if (file.detected_mime?.startsWith('video/')) {
@@ -644,7 +679,13 @@ async function executeJob(
             return { skipped: true, reason: 'trashed' };
           }
           await ensureDescription(sql, storage, config, data.fileId);
-          await notifyTerminal(sql, config, data, 'processing.completed');
+          await notifyTerminal(
+            sql,
+            config,
+            data,
+            'processing.completed',
+            jobId,
+          );
           return { variants: names, processingState: 'ready' };
         }
         if (file.detected_mime?.startsWith('audio/')) {
@@ -660,7 +701,13 @@ async function executeJob(
             return { skipped: true, reason: 'trashed' };
           }
           await ensureDescription(sql, storage, config, data.fileId);
-          await notifyTerminal(sql, config, data, 'processing.completed');
+          await notifyTerminal(
+            sql,
+            config,
+            data,
+            'processing.completed',
+            jobId,
+          );
           return { variants: names, processingState: 'ready' };
         }
         throw fail('PROCESSOR_UNAVAILABLE', {
@@ -671,18 +718,39 @@ async function executeJob(
         message: `Unknown job type ${data.type}.`,
       });
     } catch (error) {
-      if (data.type === 'webhook') throw error;
+      if (data.type === 'webhook') {
+        if (jobId) {
+          const message =
+            error instanceof Error ? error.message : 'Webhook delivery failed.';
+          await touchJobRow(sql, jobId, {
+            state: 'failed',
+            errorCode: 'REMOTE_FETCH_FAILED',
+            errorMessage: message,
+          });
+        }
+        throw error;
+      }
       // Trash cancel/stop can surface as a failed job; do not overwrite the
       // trash-interrupt queued state or emit processing.failed while trashed.
       if (await fileIsTrashed(sql, data.fileId)) {
+        if (jobId) await touchJobRow(sql, jobId, { state: 'cancelled' });
         return { skipped: true, reason: 'trashed' };
       }
       const sdk = isFileSdkError(error)
         ? error
         : fail('FFMPEG_FAILED', { message: 'The job failed.' });
       const attempts = job.opts.attempts ?? 1;
-      const terminal =
-        !sdk.retryable || (job.attemptsMade ?? 0) + 1 >= attempts;
+      const made = (job.attemptsMade ?? 0) + 1;
+      const terminal = !sdk.retryable || made >= attempts;
+      if (jobId) {
+        await touchJobRow(sql, jobId, {
+          state: terminal ? 'failed' : 'queued',
+          attempts: made,
+          errorCode: sdk.code,
+          errorMessage: sdk.message,
+          ...(terminal ? {} : { finishedAt: null }),
+        });
+      }
       if (terminal) {
         const malware =
           sdk.code === 'MALWARE_DETECTED' || sdk.code === 'MALWARE_SCAN_FAILED';
@@ -699,7 +767,7 @@ async function executeJob(
               ]
             : [new Date().toISOString(), data.fileId],
         );
-        await notifyTerminal(sql, config, data, 'processing.failed');
+        await notifyTerminal(sql, config, data, 'processing.failed', jobId);
       }
       const wrapped = new Error(`${sdk.code}: ${sdk.message}`);
       if (!sdk.retryable) wrapped.name = 'UnrecoverableError';
@@ -715,7 +783,16 @@ async function notifyTerminal(
   config: ResolvedConfig,
   data: ProcessingJobData,
   event: WebhookEventName,
+  jobId?: string,
 ): Promise<void> {
+  if (jobId) {
+    const { touchJobRow } = await import('../jobs/store.js');
+    if (event.endsWith('.failed')) {
+      await touchJobRow(sql, jobId, { state: 'failed' });
+    } else if (event.endsWith('.completed')) {
+      await touchJobRow(sql, jobId, { state: 'succeeded' });
+    }
+  }
   await notifyAssetEvent(sql, config, data, event);
   await invalidateDeliveryCache(data.tenantId, data.fileId);
   await invalidateUsageCache(data.tenantId);

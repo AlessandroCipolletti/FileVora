@@ -1251,7 +1251,7 @@ export class FileService {
   }) {
     const storage = await this.driver();
     const sql = await this.db();
-    return runCleanup({
+    const report = await runCleanup({
       sql,
       storage,
       retention: this.config.retention,
@@ -1329,6 +1329,13 @@ export class FileService {
         return true;
       },
     });
+    if (!input.dryRun) {
+      const { reconcileJobsAndEvents } = await import('../jobs/reconcile.js');
+      await reconcileJobsAndEvents({ sql, config: this.config }).catch(
+        () => undefined,
+      );
+    }
+    return report;
   }
 
   async normalize(
@@ -1465,7 +1472,8 @@ export class FileService {
     if (
       job.state === 'succeeded' ||
       job.state === 'failed' ||
-      job.state === 'cancelled'
+      job.state === 'cancelled' ||
+      job.state === 'lost'
     )
       return job;
     await stopRunner(jobId);
@@ -1475,13 +1483,14 @@ export class FileService {
       id: jobId,
       scope: queueScope(this.config),
     });
-    await (
-      await this.db()
-    ).run(
+    const sql = await this.db();
+    await sql.run(
       `UPDATE files SET processing_state = 'failed', updated_at = ? WHERE id = ?`,
       [nowIso(), job.fileId],
     );
-    return { ...job, state: 'cancelled' };
+    const { touchJobRow } = await import('../jobs/store.js');
+    await touchJobRow(sql, jobId, { state: 'cancelled' });
+    return { ...job, state: 'cancelled', result: null };
   }
 
   /**
@@ -1766,6 +1775,30 @@ export class FileService {
   }
 
   async getJob(jobId: string, ctx: RequestContext): Promise<ProcessingJob> {
+    const sql = await this.db();
+    const { getJobRow, projectJobRow } = await import('../jobs/store.js');
+    const row = await getJobRow(sql, jobId, ctx.principal.tenantId);
+    if (row) {
+      const summary = projectJobRow(row);
+      const apiState =
+        summary.state === 'running' ? 'processing' : summary.state;
+      return {
+        id: summary.id,
+        fileId: summary.fileId,
+        tenantId: summary.tenantId,
+        type: summary.type,
+        state: apiState,
+        attempts: summary.attempts,
+        maxAttempts: summary.maxAttempts,
+        schemaVersion: summary.schemaVersion ?? 1,
+        errorCode: summary.errorCode,
+        errorMessage: summary.errorMessage,
+        result: null,
+        createdAt: summary.queuedAt,
+        updatedAt: summary.updatedAt,
+        runAfter: summary.queuedAt,
+      };
+    }
     const job = await readProcessingJob({
       env: this.config.env,
       redisUrl: this.config.queue.redisUrl,
@@ -1800,10 +1833,8 @@ export class FileService {
         state === 'failed' ? readJobFailure(job.failedReason).code : null,
       errorMessage:
         state === 'failed' ? readJobFailure(job.failedReason).message : null,
-      result:
-        job.returnvalue && typeof job.returnvalue === 'object'
-          ? (job.returnvalue as Record<string, unknown>)
-          : null,
+      // Never return BullMQ returnvalue — webhook jobs embed secrets.
+      result: null,
       createdAt: now,
       updatedAt: now,
       runAfter: now,
@@ -4141,9 +4172,8 @@ export class FileService {
     ctx: RequestContext,
     event: WebhookEventName,
   ): Promise<void> {
-    const row = await (
-      await this.db()
-    ).get<{ metadata_json: string }>(
+    const sql = await this.db();
+    const row = await sql.get<{ metadata_json: string }>(
       'SELECT metadata_json FROM files WHERE id = ?',
       [fileId],
     );
@@ -4163,6 +4193,8 @@ export class FileService {
       url,
       secret,
       body: JSON.stringify(payload),
+      sql,
+      eventId: payload.eventId,
     });
     if (this.config.processing.mode !== 'sync') this.ensureWorker();
   }
@@ -4197,6 +4229,8 @@ export class FileService {
         url,
         secret,
         body: JSON.stringify(payload),
+        sql,
+        eventId: payload.eventId,
       });
       if (this.config.processing.mode !== 'sync') this.ensureWorker();
     } catch {
@@ -4212,11 +4246,26 @@ export class FileService {
     type: string;
     payload: Record<string, unknown>;
     maxAttempts: number;
+    requestedBy?: string;
+    retryOf?: string | null;
   }): Promise<void> {
+    const sql = await this.db();
+    const { insertJobRow, safeJobDescriptor, touchJobRow } =
+      await import('../jobs/store.js');
+    await insertJobRow(sql, {
+      id: input.id,
+      tenantId: input.tenantId,
+      fileId: input.fileId,
+      type: input.type,
+      maxAttempts: input.maxAttempts,
+      requestedBy: input.requestedBy ?? 'system',
+      retryOf: input.retryOf ?? null,
+      descriptor: safeJobDescriptor(input.type, input.payload),
+    }).catch(() => undefined);
     if (this.config.processing.mode === 'sync') {
       try {
         await executeProcessingJob(
-          await this.db(),
+          sql,
           {
             id: input.id,
             data: {
@@ -4231,8 +4280,15 @@ export class FileService {
           },
           this.config,
         );
-      } catch {
+        await touchJobRow(sql, input.id, { state: 'succeeded' });
+      } catch (error) {
         // The job records the failed asset before throwing.
+        const message =
+          error instanceof Error ? error.message : 'The job failed.';
+        await touchJobRow(sql, input.id, {
+          state: 'failed',
+          errorMessage: message,
+        });
       }
       return;
     }
@@ -4247,6 +4303,7 @@ export class FileService {
       maxAttempts: input.maxAttempts,
       backoffMs: this.config.queue.backoffBaseMs,
       scope: queueScope(this.config),
+      failedRetentionDays: this.config.jobs.failedRetentionDays,
     });
     this.ensureWorker();
   }

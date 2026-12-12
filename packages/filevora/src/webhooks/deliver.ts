@@ -66,24 +66,44 @@ export async function enqueueWebhookJob(input: {
   url: string;
   secret: string;
   body: string;
+  /** Optional host SQL so the durable job row is written (1.3.0). */
+  sql?: import('../metadata/sqlite.js').Sql;
+  /** Shared with the event-log outbox row when delivery is driven from it. */
+  eventId?: string;
 }): Promise<void> {
   await assertWebhookUrl(input.url, input.config);
+  const id = `wh_${createId('job')}`;
+  const payload = {
+    url: input.url,
+    secret: input.secret,
+    event: input.event,
+    body: input.body,
+    ...(input.eventId ? { eventId: input.eventId } : {}),
+  };
+  if (input.sql) {
+    const { insertJobRow, safeJobDescriptor } =
+      await import('../jobs/store.js');
+    await insertJobRow(input.sql, {
+      id,
+      tenantId: input.tenantId,
+      fileId: input.fileId,
+      type: 'webhook',
+      maxAttempts: input.config.queue.maxAttempts,
+      descriptor: safeJobDescriptor('webhook', payload),
+    }).catch(() => undefined);
+  }
   await enqueueProcessingJob({
     env: input.config.env,
     redisUrl: input.config.queue.redisUrl,
-    id: `wh_${createId('job')}`,
+    id,
     fileId: input.fileId,
     tenantId: input.tenantId,
     type: 'webhook',
-    payload: {
-      url: input.url,
-      secret: input.secret,
-      event: input.event,
-      body: input.body,
-    },
+    payload,
     maxAttempts: input.config.queue.maxAttempts,
     backoffMs: input.config.queue.backoffBaseMs,
     scope: queueScope(input.config),
+    failedRetentionDays: input.config.jobs.failedRetentionDays,
   });
 }
 

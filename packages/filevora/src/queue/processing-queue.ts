@@ -150,6 +150,11 @@ export async function enqueueProcessingJob(input: {
   maxAttempts: number;
   backoffMs: number;
   scope?: string;
+  /**
+   * Days to keep failed jobs in BullMQ. Default 7.
+   * The host DB (`filevora_jobs`) keeps durable history (ADR 0035).
+   */
+  failedRetentionDays?: number;
 }): Promise<string> {
   const data: ProcessingJobData = {
     fileId: input.fileId,
@@ -173,13 +178,18 @@ export async function enqueueProcessingJob(input: {
     redisDown(error);
   }
   if (current) return input.id;
+  const failedAgeSeconds = Math.max(
+    1,
+    Math.floor((input.failedRetentionDays ?? 7) * 86_400),
+  );
   try {
     await queue.add(input.type, data, {
       jobId: input.id,
       attempts: input.maxAttempts,
       backoff: { type: 'exponential', delay: input.backoffMs },
       removeOnComplete: { age: 86_400, count: 1000 },
-      removeOnFail: false,
+      // Fixed in 1.3.0: previously false forever, so Redis grew without bound.
+      removeOnFail: { age: failedAgeSeconds },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';

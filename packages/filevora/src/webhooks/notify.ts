@@ -33,6 +33,8 @@ export async function notifyAssetEvent(
       url,
       secret,
       body: JSON.stringify(payload),
+      sql,
+      eventId: payload.eventId,
     });
   } catch {
     // Nothing to do. The asset state is already stored.
