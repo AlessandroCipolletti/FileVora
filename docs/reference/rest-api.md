@@ -62,6 +62,8 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `POST` | `/files/:fileId/download-ticket` | `delivery.sign` | `principal` | `stable` |
 | `PUT` | `/files/:fileId/visibility` | `file.visibility` | `principal` | `stable` |
 | `POST` | `/files/:fileId/revoke-urls` | `delivery.revoke` | `principal` | `stable` |
+| `GET` | `/content/hls/:token/:hlsPath` | `delivery.sign` | `token` | `experimental` |
+| `GET` | `/public/:fileId/hls/:hlsPath` | `delivery.sign` | `token` | `experimental` |
 | `GET` | `/public/:fileId/:version` | `delivery.sign` | `token` | `stable` |
 | `GET` | `/content/:token` | `delivery.sign` | `token` | `stable` |
 | `GET` | `/health` | `health` | `none` | `stable` |

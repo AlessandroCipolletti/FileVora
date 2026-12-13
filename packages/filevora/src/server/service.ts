@@ -87,6 +87,15 @@ import {
 } from '../queue/processing-queue.js';
 import { assertTransformFits } from '../transform/schema.js';
 import { readHlsMetadata } from '../hls/metadata.js';
+import {
+  assertHlsSubPath,
+  loadHlsTarget,
+  openHlsObject,
+  type HlsDeliveryResult,
+  type HlsTarget,
+} from '../hls/delivery.js';
+import { HLS_MIME } from '../hls/keys.js';
+import { hlsMasterUrl, verifyHlsToken } from '../security/hls-token.js';
 import { measureOriginal } from '../transform/apply.js';
 import {
   assertKnownPreset,
@@ -128,6 +137,8 @@ import type {
   FileVariant,
   GetFileOptions,
   GetUsageOptions,
+  HlsInfo,
+  HlsUrlResult,
   Page,
   Principal,
   PurgeExpiredTrashReport,
@@ -228,6 +239,8 @@ export interface WatchProgressOptions {
 const DESCRIPTION_STREAM_TIMEOUT_MS = 600_000;
 
 const SUMMARY_BATCH_CAP = 20;
+
+const NO_HLS = 'No HLS version. Process the file with preset video-hls.';
 
 export interface CreateUploadInput {
   filename: string;
@@ -3832,6 +3845,33 @@ export class FileService {
     }
     const variants: DeliveryResult['variants'] = {};
     for (const variant of await loadVariants(await this.db(), record.id)) {
+      if (variant.name === 'hls' && variant.hls) {
+        // The package is served under its own token route; relative playlist
+        // URIs resolve below the master URL. Longer TTL: the token sits in
+        // every segment URL during playback.
+        const hlsExp =
+          Math.floor(Date.now() / 1000) +
+          (input.expiresInSeconds ?? this.config.hls.urlTtlSeconds);
+        variants[variant.name] = {
+          url: hlsMasterUrl({
+            baseUrl: base,
+            secret: this.signingKeys()[0] ?? '',
+            fileId: record.id,
+            packageId: variant.hls.packageId,
+            salt,
+            visibility,
+            exp: hlsExp,
+          }),
+          expiresAt: new Date(hlsExp * 1000).toISOString(),
+          mimeType: variant.mimeType,
+          bytes: variant.bytes,
+          variantId: variant.id,
+          ...(variant.width ? { width: variant.width } : {}),
+          ...(variant.height ? { height: variant.height } : {}),
+          hls: variant.hls,
+        };
+        continue;
+      }
       variants[variant.name] = {
         url:
           visibility === 'public'
@@ -3949,6 +3989,157 @@ export class FileService {
     }
     const stream = await storage.getObject(opened.objectKey);
     return { ...opened, body: stream, start: 0, end: opened.total - 1 };
+  }
+
+  /**
+   * @experimental HLS output (ADR 0030). One object of a private HLS package,
+   * for `GET /content/hls/{token}/{subPath}`. The token names the file and
+   * package; the tenant comes from the file row. Salt, visibility, or package
+   * changes since signing give `DELIVERY_REVOKED`. Only `master.m3u8` updates
+   * `last_accessed_at`.
+   */
+  async openHlsPrivate(
+    token: string,
+    subPath: string,
+    range?: { start: number; end?: number },
+  ): Promise<HlsDeliveryResult> {
+    assertHlsSubPath(subPath);
+    const claims = verifyHlsToken(token, this.signingKeys());
+    const target = await loadHlsTarget(await this.db(), claims.fileId);
+    if (!target) throw fail('DELIVERY_NOT_FOUND');
+    if (
+      target.salt !== claims.salt ||
+      target.visibility !== claims.visibility
+    ) {
+      throw fail('DELIVERY_REVOKED');
+    }
+    if (!target.packageId) throw fail('DELIVERY_NOT_FOUND');
+    if (target.packageId !== claims.packageId) {
+      throw fail('DELIVERY_REVOKED', {
+        message: 'The HLS package was replaced. Request a new URL.',
+      });
+    }
+    return this.serveHls(
+      { ...target, packageId: target.packageId },
+      subPath,
+      range,
+      'private',
+    );
+  }
+
+  /**
+   * @experimental HLS output (ADR 0030). One object of a public file's current
+   * HLS package, for `GET /public/{fileId}/hls/{subPath}`. Private or missing
+   * files give `DELIVERY_PRIVATE`, like `/public/{fileId}/{version}`.
+   */
+  async openHlsPublic(
+    fileId: string,
+    subPath: string,
+    range?: { start: number; end?: number },
+  ): Promise<HlsDeliveryResult> {
+    assertHlsSubPath(subPath);
+    const target = await loadHlsTarget(await this.db(), fileId);
+    if (!target || target.visibility !== 'public') {
+      throw fail('DELIVERY_PRIVATE', {
+        message: 'A missing or private asset is not served from /public.',
+      });
+    }
+    if (!target.packageId) throw fail('DELIVERY_NOT_FOUND');
+    return this.serveHls(
+      { ...target, packageId: target.packageId },
+      subPath,
+      range,
+      'public',
+    );
+  }
+
+  /**
+   * @experimental HLS output (ADR 0030). Master playlist URL of the file's
+   * current HLS package. Private files get a package-scoped token in the path
+   * that lasts `expiresIn` seconds (default `hls.urlTtlSeconds`, 30..86400);
+   * public files get the `/public/{fileId}/hls/master.m3u8` path. Does not
+   * update `last_accessed_at` (the master fetch does).
+   */
+  async getHlsUrl(
+    fileId: string,
+    options: { expiresIn?: number; baseUrl?: string } = {},
+    ctx: RequestContext,
+  ): Promise<HlsUrlResult> {
+    const record = await this.get(fileId, ctx);
+    const target = await loadHlsTarget(await this.db(), record.id);
+    if (!target?.packageId) throw fail('NOT_FOUND', { message: NO_HLS });
+    const ttl = options.expiresIn ?? this.config.hls.urlTtlSeconds;
+    if (!Number.isInteger(ttl) || ttl < 30 || ttl > 86_400) {
+      throw fail('INVALID_CONFIG', {
+        message: 'Delivery TTL is outside the allowed range.',
+      });
+    }
+    const exp = Math.floor(Date.now() / 1000) + ttl;
+    const url = hlsMasterUrl({
+      baseUrl:
+        options.baseUrl ?? this.config.publicBaseUrl ?? 'http://localhost',
+      secret: this.signingKeys()[0] ?? '',
+      fileId: record.id,
+      packageId: target.packageId,
+      salt: target.salt,
+      visibility: target.visibility,
+      exp,
+    });
+    return {
+      fileId: record.id,
+      url,
+      expiresAt:
+        target.visibility === 'public'
+          ? null
+          : new Date(exp * 1000).toISOString(),
+      packageId: target.packageId,
+    };
+  }
+
+  /** @experimental HLS output (ADR 0030). Package metadata, without URLs or keys. */
+  async getHlsInfo(fileId: string, ctx: RequestContext): Promise<HlsInfo> {
+    const record = await this.get(fileId, ctx);
+    const row = await (
+      await this.db()
+    ).get<{
+      bytes: number;
+      duration_ms: number | null;
+      created_at: string;
+      metadata_json: string | null;
+    }>(
+      `SELECT bytes, duration_ms, created_at, metadata_json FROM variants
+       WHERE file_id = ? AND name = 'hls' AND status = 'ready'`,
+      [record.id],
+    );
+    const details = row ? hlsVersionDetails(row.metadata_json) : null;
+    if (!row || !details) throw fail('NOT_FOUND', { message: NO_HLS });
+    return {
+      fileId: record.id,
+      ...details,
+      bytes: row.bytes,
+      durationMs: row.duration_ms ?? null,
+      createdAt: row.created_at,
+    };
+  }
+
+  private async serveHls(
+    target: HlsTarget & { packageId: string },
+    subPath: string,
+    range: { start: number; end?: number } | undefined,
+    scope: 'private' | 'public',
+  ): Promise<HlsDeliveryResult> {
+    const result = await openHlsObject({
+      storage: await this.driver(),
+      target,
+      subPath,
+      ...(range ? { range } : {}),
+      scope,
+      segmentDelivery: this.config.hls.segmentDelivery,
+      segmentUrlTtlSeconds: this.config.hls.segmentUrlTtlSeconds,
+    });
+    // One write per playback session, not per segment.
+    if (subPath === 'master.m3u8') await this.touchAccess(target.fileId);
+    return result;
   }
 
   async signUrl(
@@ -4358,19 +4549,29 @@ export class FileService {
           storage_key: string;
           bytes: number;
           mime: string;
+          name: string;
         }>(
-          `SELECT storage_key, bytes, mime FROM variants WHERE file_id = ? AND name = ? AND status = 'ready'`,
+          `SELECT storage_key, bytes, mime, name FROM variants WHERE file_id = ? AND name = ? AND status = 'ready'`,
           [assetId, version],
         )) ??
         (await sql.get<{
           storage_key: string;
           bytes: number;
           mime: string;
+          name: string;
         }>(
-          `SELECT storage_key, bytes, mime FROM variants WHERE id = ? AND file_id = ? AND status = 'ready'`,
+          `SELECT storage_key, bytes, mime, name FROM variants WHERE id = ? AND file_id = ? AND status = 'ready'`,
           [version, assetId],
         ));
       if (!variant) throw fail('DELIVERY_NOT_FOUND');
+      if (variant.name === 'hls' && variant.mime === HLS_MIME) {
+        // A lone master playlist is useless without its package route. The
+        // HTTP adapter turns `hlsPackage` into a redirect for `/public/{id}/hls`.
+        throw fail('DELIVERY_NOT_FOUND', {
+          message: 'Use files.getHlsUrl() or versions.hls.url for HLS.',
+          context: { hlsPackage: true },
+        });
+      }
       objectKey = variant.storage_key;
       total = variant.bytes;
       contentType = variant.mime;

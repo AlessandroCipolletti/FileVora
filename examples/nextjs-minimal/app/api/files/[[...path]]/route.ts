@@ -15,6 +15,8 @@ function routes(): Handlers {
 
 export const GET = async (request: Request): Promise<Response> =>
   routes().GET(request);
+export const HEAD = async (request: Request): Promise<Response> =>
+  routes().HEAD(request);
 export const POST = async (request: Request): Promise<Response> =>
   routes().POST(request);
 export const PUT = async (request: Request): Promise<Response> =>

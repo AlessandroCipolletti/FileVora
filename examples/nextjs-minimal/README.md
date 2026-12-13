@@ -1,6 +1,6 @@
 # nextjs-minimal
 
-Next.js App Router route for Filevora. The catch-all route is `app/api/files/[[...path]]/route.ts`. It exports `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` built from `createNextHandlers` in `filevora/next`.
+Next.js App Router route for Filevora. The catch-all route is `app/api/files/[[...path]]/route.ts`. It exports `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, and `DELETE` built from `createNextHandlers` in `filevora/next`.
 
 Next.js is not installed in this example. `server.ts` loads the same route module and serves it with Node's `http`, so the recipe runs without the Next build. Copy `app/api/files/[[...path]]/route.ts` into a Next app to use it as-is, and adjust the imports to your own `lib/` and `shared/` modules.
 

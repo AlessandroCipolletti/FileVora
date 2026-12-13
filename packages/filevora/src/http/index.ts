@@ -1,4 +1,5 @@
 import { createRequestId, fail, isFileSdkError } from '../errors/error.js';
+import type { HlsDeliveryResult } from '../hls/delivery.js';
 import type { Files, TransformRequest } from '../server/index.js';
 import { parseListSearchParams } from '../server/list-query.js';
 import { HTTP_ROUTES, matchRoute, type MatchedRoute } from './route-table.js';
@@ -88,6 +89,38 @@ export function createFilesHandler(
         const report = await options.files.doctor();
         return json(report, report.ok ? 200 : 503, requestId);
       }
+      // Experimental HLS routes, checked before the `/content/` catch-all and
+      // the 3-segment `/public/:fileId/:version` route.
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        if (pathname.startsWith('/content/hls/')) {
+          const match = HLS_PRIVATE_RE.exec(pathname);
+          if (!match?.[1] || !match[2] || url.search) throw hlsNotFound();
+          return await sendHls(
+            await options.files.openHlsPrivate(
+              match[1],
+              match[2],
+              hlsRange(request, match[2]),
+            ),
+            request,
+            requestId,
+          );
+        }
+        const publicHls = HLS_PUBLIC_RE.exec(pathname);
+        if (publicHls?.[1]) {
+          const fileId = decodeURIComponent(publicHls[1]);
+          const subPath = publicHls[2];
+          if (!subPath || url.search) throw hlsNotFound();
+          return await sendHls(
+            await options.files.openHlsPublic(
+              fileId,
+              subPath,
+              hlsRange(request, subPath),
+            ),
+            request,
+            requestId,
+          );
+        }
+      }
       const content = HTTP_ROUTES.find((route) => route.name === 'content');
       if (
         content &&
@@ -103,13 +136,30 @@ export function createFilesHandler(
       }
       const publicMatch = /^\/public\/([^/]+)\/([^/]+)$/.exec(pathname);
       if (request.method === 'GET' && publicMatch?.[1] && publicMatch[2]) {
-        return await sendPublic(
-          options.files,
-          decodeURIComponent(publicMatch[1]),
-          decodeURIComponent(publicMatch[2]),
-          request,
-          requestId,
-        );
+        const version = decodeURIComponent(publicMatch[2]);
+        try {
+          return await sendPublic(
+            options.files,
+            decodeURIComponent(publicMatch[1]),
+            version,
+            request,
+            requestId,
+          );
+        } catch (error) {
+          // `/public/{fileId}/hls` of an HLS package: the master playlist,
+          // relative to this path. A pre-1.4 custom version named `hls` is
+          // served above exactly as before.
+          if (version !== 'hls' || !isHlsPackageSignal(error)) throw error;
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: 'hls/master.m3u8',
+              'cache-control': 'public, max-age=60',
+              'x-content-type-options': 'nosniff',
+              'x-request-id': requestId,
+            },
+          });
+        }
       }
       const principal = await options.authenticate(request);
       if (!principal?.id || !principal.tenantId)
@@ -892,6 +942,71 @@ async function sendContent(
       ? new Response(opened.body).body
       : opened.body;
   return new Response(stream, { status: 200, headers });
+}
+
+/**
+ * `/content/hls/{token}/{subPath}`. The sub-path is matched raw (never
+ * percent-decoded) against the package allowlist by the service, so `%2F`,
+ * `%2e%2e`, `//`, or any other encoding never reaches storage.
+ */
+const HLS_PRIVATE_RE = /^\/content\/hls\/([A-Za-z0-9_\-.]{20,1024})\/(.+)$/;
+/** `/public/{fileId}/hls/{subPath}`. The bare `/public/{fileId}/hls` stays on the `/public/:fileId/:version` route. */
+const HLS_PUBLIC_RE = /^\/public\/([^/]+)\/hls\/(.*)$/;
+
+function isHlsPackageSignal(error: unknown): boolean {
+  return (
+    isFileSdkError(error) &&
+    error.code === 'DELIVERY_NOT_FOUND' &&
+    error.context?.hlsPackage === true
+  );
+}
+
+function hlsNotFound() {
+  return fail('DELIVERY_NOT_FOUND', {
+    message: 'The path is not part of an HLS package.',
+  });
+}
+
+/** Range applies to segments and init files; playlists are always sent whole. */
+function hlsRange(
+  request: Request,
+  subPath: string,
+): { start: number; end?: number } | undefined {
+  const header = request.headers.get('range');
+  if (!header || subPath.endsWith('.m3u8')) return undefined;
+  return parseRange(header);
+}
+
+/** No content-disposition: players fetch these objects inline. */
+function sendHls(
+  result: HlsDeliveryResult,
+  request: Request,
+  requestId: string,
+): Response {
+  const headers = new Headers({
+    'cache-control': result.cacheControl,
+    'x-content-type-options': 'nosniff',
+    'x-request-id': requestId,
+  });
+  if (result.kind === 'redirect') {
+    headers.set('location', result.location);
+    return new Response(null, { status: 302, headers });
+  }
+  headers.set('content-type', result.contentType);
+  headers.set('content-length', String(result.contentLength));
+  if (result.contentRange) headers.set('content-range', result.contentRange);
+  if (result.acceptRanges) headers.set('accept-ranges', result.acceptRanges);
+  if (request.method === 'HEAD') {
+    if (!(result.body instanceof Uint8Array)) {
+      void result.body.cancel().catch(() => undefined);
+    }
+    return new Response(null, { status: result.status, headers });
+  }
+  const body =
+    result.body instanceof Uint8Array
+      ? new Response(result.body).body
+      : result.body;
+  return new Response(body, { status: result.status, headers });
 }
 
 function clientIp(request: Request): string | undefined {

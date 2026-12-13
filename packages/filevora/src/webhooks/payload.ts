@@ -10,6 +10,8 @@ import {
   signDeliveryToken,
   versionTokenName,
 } from '../security/delivery.js';
+import { hlsMasterUrl } from '../security/hls-token.js';
+import { readHlsMetadata } from '../hls/metadata.js';
 import type { TrashReason } from '../types/index.js';
 import type { WebhookEventName } from './deliver.js';
 
@@ -194,11 +196,36 @@ export async function webhookProgress(
     name: string;
     mime: string;
     bytes: number;
+    metadata_json: string | null;
   }>(
-    `SELECT id, name, mime, bytes FROM variants WHERE file_id = ? AND status = 'ready' ORDER BY name ASC`,
+    `SELECT id, name, mime, bytes, metadata_json FROM variants WHERE file_id = ? AND status = 'ready' ORDER BY name ASC`,
     [fileId],
   );
   for (const variant of variants) {
+    // HLS master URL (package-scoped token), never `/content/{token}`. A
+    // pre-1.4 custom version named `hls` has no package and keeps its URL.
+    const packageId =
+      variant.name === 'hls'
+        ? readHlsMetadata(variant.metadata_json)?.packageId
+        : undefined;
+    if (packageId) {
+      versions[variant.name] = {
+        version: variant.name,
+        status: 'ready',
+        url: hlsMasterUrl({
+          baseUrl: base,
+          secret,
+          fileId,
+          packageId,
+          salt,
+          visibility,
+          exp: Math.floor(Date.now() / 1000) + config.hls.urlTtlSeconds,
+        }),
+        mime: variant.mime,
+        bytes: variant.bytes,
+      };
+      continue;
+    }
     versions[variant.name] = {
       version: variant.name,
       status: 'ready',

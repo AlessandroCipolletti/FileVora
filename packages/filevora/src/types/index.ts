@@ -129,6 +129,30 @@ export interface HlsVersionDetails {
   }>;
 }
 
+/**
+ * @experimental HLS output (ADR 0030). Result of `files.getHlsUrl`.
+ * Private files: `{base}/content/hls/{token}/master.m3u8`, valid until
+ * `expiresAt`. Public files: `{base}/public/{fileId}/hls/master.m3u8`,
+ * `expiresAt` null.
+ */
+export interface HlsUrlResult {
+  fileId: string;
+  url: string;
+  expiresAt: string | null;
+  packageId: string;
+}
+
+/**
+ * @experimental HLS output (ADR 0030). Result of `files.getHlsInfo`: package
+ * metadata without URLs or storage keys. `bytes` is the whole package.
+ */
+export interface HlsInfo extends HlsVersionDetails {
+  fileId: string;
+  bytes: number;
+  durationMs: number | null;
+  createdAt: string;
+}
+
 export type FileKind =
   'image' | 'video' | 'audio' | 'pdf' | 'tabular' | 'other';
 
@@ -336,6 +360,11 @@ export interface DeliveryTarget {
   width?: number;
   height?: number;
   durationMs?: number;
+  /**
+   * @experimental HLS package details, only on the `hls` version, whose `url`
+   * is the master playlist URL.
+   */
+  hls?: HlsVersionDetails;
 }
 
 export interface DeliveryResult {

@@ -78,6 +78,74 @@ test('route ordering: static trash paths do not collide with /files/:fileId', ()
   assert.equal(matchRoute('GET', '/files')?.name, 'list');
 });
 
+test('route ordering: HLS routes do not collide with /content/:token or /public/:fileId/:version', async () => {
+  // Token routes are matched by the handler, not matchRoute.
+  assert.equal(matchRoute('GET', '/content/hls/x/master.m3u8'), null);
+  assert.equal(matchRoute('GET', '/public/f/hls/master.m3u8'), null);
+  const harness = await createTestFiles();
+  try {
+    const seen: string[] = [];
+    const files = new Proxy(harness.files, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver) as unknown;
+        if (
+          typeof prop === 'string' &&
+          [
+            'openHlsPrivate',
+            'openHlsPublic',
+            'openOriginal',
+            'openPublic',
+          ].includes(prop) &&
+          typeof value === 'function'
+        ) {
+          return (...args: unknown[]) => {
+            seen.push(prop);
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const handler = createFilesHandler({
+      files,
+      authenticate: async () => null,
+      authorize: async () => true,
+      policy: async () => ({}),
+    });
+    const route = async (path: string) => {
+      seen.length = 0;
+      const response = await handler(new Request(`http://localhost${path}`));
+      return { status: response.status, seen: [...seen] };
+    };
+    const token = 'a'.repeat(30) + '.' + 'b'.repeat(43);
+    assert.deepEqual((await route(`/content/hls/${token}/master.m3u8`)).seen, [
+      'openHlsPrivate',
+    ]);
+    assert.deepEqual(
+      (await route(`/content/hls/${token}/360p/seg_00000.m4s`)).seen,
+      ['openHlsPrivate'],
+    );
+    // A malformed HLS path never reaches /content/:token.
+    assert.deepEqual((await route('/content/hls/short/master.m3u8')).seen, []);
+    assert.deepEqual((await route(`/content/${token}`)).seen, ['openOriginal']);
+    assert.deepEqual((await route('/public/f/hls/master.m3u8')).seen, [
+      'openHlsPublic',
+    ]);
+    assert.deepEqual((await route('/public/f/hls/360p/index.m3u8')).seen, [
+      'openHlsPublic',
+    ]);
+    // The bare `/public/{id}/hls` stays on the version route (302 only for
+    // a real HLS package; a missing file is DELIVERY_PRIVATE as before).
+    const bare = await route('/public/f/hls');
+    assert.equal(bare.status, 403);
+    assert.deepEqual(bare.seen, ['openPublic']);
+    assert.deepEqual((await route('/public/f/thumbnail')).seen, ['openPublic']);
+    assert.deepEqual((await route('/public/f/_original')).seen, ['openPublic']);
+  } finally {
+    await harness.close();
+  }
+});
+
 test('POST /trash/empty is gated only by authorize (no handler disable flag)', async () => {
   const harness = await createTestFiles();
   try {

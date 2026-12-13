@@ -29,6 +29,8 @@ export async function startS3Emulator(options: {
   close: () => Promise<void>;
 }> {
   const objects = new Map<string, Buffer>();
+  /** Content-Type sent with each PUT, echoed on GET and HEAD. */
+  const types = new Map<string, string>();
   const uploads = new Map<string, Upload>();
   const stats = { deleteObjects: 0, deleteObject: 0 };
   const refuses = options.failDeleteKeys ?? (() => false);
@@ -103,6 +105,9 @@ export async function startS3Emulator(options: {
       if (req.method === 'PUT' && !uploadId) {
         const body = await readBody(req);
         objects.set(key, body);
+        const type = req.headers['content-type'];
+        if (typeof type === 'string' && type) types.set(key, type);
+        else types.delete(key);
         res.writeHead(200, {
           etag: `"${createHash('md5').update(body).digest('hex')}"`,
           ...cors(),
@@ -189,9 +194,41 @@ export async function startS3Emulator(options: {
           res.end();
           return;
         }
+        // Presigned GETs may override the type (`response-content-type`).
+        const contentType =
+          url.searchParams.get('response-content-type') ??
+          types.get(key) ??
+          'application/octet-stream';
+        const range = /^bytes=(\d+)-(\d*)$/.exec(
+          String(req.headers.range ?? '').trim(),
+        );
+        if (range?.[1] !== undefined) {
+          const start = Number(range[1]);
+          const end = Math.min(
+            range[2] ? Number(range[2]) : object.byteLength - 1,
+            object.byteLength - 1,
+          );
+          if (start >= object.byteLength || end < start) {
+            res.writeHead(416, {
+              'content-range': `bytes */${object.byteLength}`,
+              ...cors(),
+            });
+            res.end();
+            return;
+          }
+          const slice = object.subarray(start, end + 1);
+          res.writeHead(206, {
+            'content-length': slice.byteLength,
+            'content-range': `bytes ${start}-${end}/${object.byteLength}`,
+            'content-type': contentType,
+            ...cors(),
+          });
+          res.end(slice);
+          return;
+        }
         res.writeHead(200, {
           'content-length': object.byteLength,
-          'content-type': 'application/octet-stream',
+          'content-type': contentType,
           ...cors(),
         });
         res.end(object);
@@ -204,7 +241,11 @@ export async function startS3Emulator(options: {
           res.end();
           return;
         }
-        res.writeHead(200, { 'content-length': object.byteLength, ...cors() });
+        res.writeHead(200, {
+          'content-length': object.byteLength,
+          ...(types.has(key) ? { 'content-type': types.get(key) } : {}),
+          ...cors(),
+        });
         res.end();
         return;
       }

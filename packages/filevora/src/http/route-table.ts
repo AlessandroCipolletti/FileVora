@@ -647,6 +647,46 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
   },
   {
     method: 'GET',
+    path: '/content/hls/:token/:hlsPath',
+    name: 'hls-content',
+    operation: 'delivery.sign',
+    auth: 'token',
+    experimental: true,
+    request: {
+      params: {
+        token: 'string (package-scoped HLS token from files.getHlsUrl)',
+        hlsPath:
+          'allowlisted package sub-path; may contain one "/": master.m3u8 | {rendition}/index.m3u8 | {rendition}/init_N.mp4 | {rendition}/seg_NNNNN.m4s|ts',
+      },
+      headers: { range: 'bytes=start-end? (segments, proxy mode)' },
+    },
+    response: {
+      status: 200,
+      body: 'playlist or segment bytes; 302 to a presigned URL for segments in redirect mode; 206 for Range',
+    },
+  },
+  {
+    method: 'GET',
+    path: '/public/:fileId/hls/:hlsPath',
+    name: 'hls-public',
+    operation: 'delivery.sign',
+    auth: 'token',
+    experimental: true,
+    request: {
+      params: {
+        fileId: 'string',
+        hlsPath:
+          'allowlisted package sub-path; may contain one "/" (same as /content/hls/:token/:hlsPath)',
+      },
+      headers: { range: 'bytes=start-end? (segments, proxy mode)' },
+    },
+    response: {
+      status: 200,
+      body: 'playlist or segment bytes of a public file; 302 to a presigned URL for segments in redirect mode; 206 for Range',
+    },
+  },
+  {
+    method: 'GET',
     path: '/public/:fileId/:version',
     name: 'public-content',
     operation: 'delivery.sign',

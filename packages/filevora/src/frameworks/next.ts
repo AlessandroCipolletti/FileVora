@@ -3,13 +3,24 @@ import type { Files, RequestContext } from '../server/index.js';
 
 type NextHandler = (request: Request) => Promise<Response> | Response;
 
-/** App Router handlers. Mount them from `app/api/files/[[...path]]/route.ts`. */
+/**
+ * App Router handlers. Mount them from `app/api/files/[[...path]]/route.ts`.
+ * `HEAD` is the same handler (HLS routes answer HEAD with headers only); Next.js
+ * would also derive HEAD from GET when a route file does not export it.
+ */
 export function createNextHandlers(
   options: FilesHandlerOptions,
-): Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', NextHandler> {
+): Record<'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', NextHandler> {
   const handle = createFilesHandler(options);
   const route: NextHandler = (request) => handle(request);
-  return { GET: route, POST: route, PUT: route, PATCH: route, DELETE: route };
+  return {
+    GET: route,
+    HEAD: route,
+    POST: route,
+    PUT: route,
+    PATCH: route,
+    DELETE: route,
+  };
 }
 
 /**

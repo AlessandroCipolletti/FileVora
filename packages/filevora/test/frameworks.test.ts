@@ -39,6 +39,7 @@ test('Next and Hono handlers serve health without rendering UI', async () => {
       ...options,
     });
     const health = await next.GET(new Request('http://app.local/health'));
+    assert.equal(next.HEAD, next.GET, 'HEAD uses the same handler');
     assert.equal(health.status === 200 || health.status === 503, true);
     const hono = await honoHandler(handler)({
       req: { raw: new Request('http://app.local/health') },
