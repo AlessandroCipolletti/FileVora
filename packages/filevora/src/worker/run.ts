@@ -818,7 +818,7 @@ async function notifyTerminal(
   }
   await notifyAssetEvent(sql, config, data, event);
   await invalidateDeliveryCache(data.tenantId, data.fileId);
-  await invalidateUsageCache(data.tenantId);
+  await invalidateUsageCache(data.tenantId, queueScope(config));
 }
 
 /**

@@ -3514,7 +3514,8 @@ export class FileService {
     const tenantId = ctx.principal.tenantId;
     const ownerId = options.ownerId?.trim() || undefined;
     const ttl = this.config.usage.cacheTtlSeconds;
-    const cacheKey = usageCacheKey(tenantId, ownerId);
+    const scope = queueScope(this.config);
+    const cacheKey = usageCacheKey(tenantId, ownerId, scope);
     if (!options.fresh && ttl > 0) {
       const cached = await readUsageCache<UsageReport>(cacheKey);
       if (cached && cached.schemaVersion === 1) {
@@ -4323,7 +4324,7 @@ export class FileService {
 
   /** Invalidate Redis usage reports for a tenant after counted-byte mutations. */
   private async bumpUsageCache(tenantId: string): Promise<void> {
-    await invalidateUsageCache(tenantId);
+    await invalidateUsageCache(tenantId, queueScope(this.config));
   }
 
   private quotaOwnerId(ctx: RequestContext, explicit?: string): string {

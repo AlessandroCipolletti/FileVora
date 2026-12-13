@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import path from 'node:path';
 import { Redis } from 'ioredis';
 
 const PREFIX = 'filevora:usage:';
@@ -38,11 +40,30 @@ function connection(): Redis | null {
   }
 }
 
+/**
+ * Prefix for usage cache keys. When `scope` is set (test env: metadata DB path
+ * via `queueScope`), keys are isolated so parallel tests sharing one Redis and
+ * the same tenantId cannot invalidate each other's reports.
+ */
+export function usageCachePrefix(scope?: string): string {
+  if (!scope) return PREFIX;
+  const hash = createHash('sha256')
+    .update(path.resolve(scope))
+    .digest('hex')
+    .slice(0, 20);
+  return `${PREFIX}${hash}:`;
+}
+
 /** Cache key for a tenant usage report, optionally narrowed to one owner. */
-export function usageCacheKey(tenantId: string, ownerId?: string): string {
+export function usageCacheKey(
+  tenantId: string,
+  ownerId?: string,
+  scope?: string,
+): string {
+  const prefix = usageCachePrefix(scope);
   return ownerId
-    ? `${PREFIX}${tenantId}:owner:${ownerId}`
-    : `${PREFIX}${tenantId}`;
+    ? `${prefix}${tenantId}:owner:${ownerId}`
+    : `${prefix}${tenantId}`;
 }
 
 export async function readUsageCache<T>(key: string): Promise<T | null> {
@@ -78,13 +99,17 @@ export async function writeUsageCache(
 }
 
 /** Drop every cached usage report for one tenant (tenant-wide and owner-scoped). */
-export async function invalidateUsageCache(tenantId: string): Promise<void> {
+export async function invalidateUsageCache(
+  tenantId: string,
+  scope?: string,
+): Promise<void> {
   const redis = connection();
   if (!redis) return;
   // Exact tenant key + owner-scoped keys only. Do not use `${tenantId}*` —
   // that would also delete reports for tenants whose ids share a prefix.
-  const tenantKey = usageCacheKey(tenantId);
-  const ownerMatch = `${PREFIX}${tenantId}:owner:*`;
+  const prefix = usageCachePrefix(scope);
+  const tenantKey = usageCacheKey(tenantId, undefined, scope);
+  const ownerMatch = `${prefix}${tenantId}:owner:*`;
   try {
     await ready(redis);
     await redis.del(tenantKey);
