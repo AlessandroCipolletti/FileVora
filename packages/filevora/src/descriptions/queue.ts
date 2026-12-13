@@ -9,6 +9,33 @@ import {
 import type { StorageDriver } from '../types/index.js';
 import { runAssetDescription } from './run.js';
 
+const FINISHED_JOB_STATES = new Set([
+  'succeeded',
+  'failed',
+  'cancelled',
+  'lost',
+]);
+
+async function jobRowFinished(sql: Sql, id: string): Promise<boolean> {
+  const { getJobRow } = await import('../jobs/store.js');
+  const row = await getJobRow(sql, id).catch(() => undefined);
+  return row ? FINISHED_JOB_STATES.has(row.state) : false;
+}
+
+/** Poll BullMQ until the job leaves its live states. False after `timeoutMs`. */
+async function waitUntilNotLive(
+  target: Omit<Parameters<typeof processingJobLive>[0], 'id'>,
+  id: string,
+  timeoutMs = 5_000,
+): Promise<boolean> {
+  const until = Date.now() + timeoutMs;
+  while (await processingJobLive({ ...target, id })) {
+    if (Date.now() > until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return true;
+}
+
 /**
  * Queue a description without failing the asset. Sync mode runs it in process.
  *
@@ -59,7 +86,16 @@ export async function enqueueAssetDescription(
   const ready = `describe_ready_${fileId}`;
   const manual = `describe_manual_${fileId}`;
   for (const id of [early, ready, manual]) {
-    if (await processingJobLive({ ...target, id })) return;
+    if (!(await processingJobLive({ ...target, id }))) continue;
+    if (!options.retrigger) return;
+    // A description job commits `done` (and its job row) before BullMQ marks
+    // it completed. A retrigger in that gap saw a live job and queued
+    // nothing, so the asset stayed `pending`. Only a job that has not
+    // committed yet makes the retrigger redundant. A committed early/ready job
+    // does not block the retrigger, which runs under the manual id; only a
+    // committed manual job must leave BullMQ before its id can be reused.
+    if (!(await jobRowFinished(sql, id))) return;
+    if (id === manual && !(await waitUntilNotLive(target, id))) return;
   }
   // A finished manual job would block the same id, so clear it before queuing the next run.
   if (options.retrigger) await removeProcessingJob({ ...target, id: manual });

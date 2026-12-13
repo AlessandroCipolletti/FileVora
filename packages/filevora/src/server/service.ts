@@ -77,6 +77,7 @@ import { streamsDetailedProgress } from '../progress/estimate.js';
 import {
   closeProcessingQueue,
   enqueueProcessingJob,
+  processingJobLive,
   queueScope,
   readProcessingJob,
   readProcessingProgress,
@@ -526,10 +527,34 @@ export class FileService {
           ? 'recipe'
           : 'preset';
     const now = nowIso();
-    const id = type === 'preset' ? `preset_${fileId}` : createId('job');
-    const jobId =
-      this.config.processing.mode === 'sync' ? `inline_${fileId}` : id;
-    await this.dispatchJob({
+    const sync = this.config.processing.mode === 'sync';
+    const jobId = sync ? `inline_${fileId}` : createId('job');
+    if (!sync && type === 'preset') {
+      // The upload's automatic preset job uses the per-file id
+      // `preset_${fileId}`. While it is still queued or running, join it: its
+      // worker writes the final state. Once it has finished, BullMQ keeps the
+      // id for a day and would silently drop a new job under it (the file then
+      // stayed `queued` forever), so the explicit re-run gets its own id.
+      const uploadJob = `preset_${fileId}`;
+      if (
+        await processingJobLive({
+          env: this.config.env,
+          redisUrl: this.config.queue.redisUrl,
+          id: uploadJob,
+          scope: queueScope(this.config),
+        })
+      ) {
+        await (
+          await this.db()
+        ).run(
+          `UPDATE files SET processing_state = 'queued', updated_at = ? WHERE id = ? AND processing_state = 'none'`,
+          [now, fileId],
+        );
+        this.ensureWorker();
+        return this.getJob(uploadJob, ctx);
+      }
+    }
+    await this.dispatchMarkedQueued({
       id: jobId,
       fileId,
       tenantId: ctx.principal.tenantId,
@@ -542,14 +567,6 @@ export class FileService {
       maxAttempts: this.config.queue.maxAttempts,
       requestedBy: ctx.principal.id,
     });
-    if (this.config.processing.mode !== 'sync') {
-      await (
-        await this.db()
-      ).run(
-        `UPDATE files SET processing_state = 'queued', updated_at = ? WHERE id = ?`,
-        [now, fileId],
-      );
-    }
     return {
       id: jobId,
       fileId,
@@ -1701,7 +1718,7 @@ export class FileService {
       );
     }
     const jobId = createId('job');
-    await this.dispatchJob({
+    await this.dispatchMarkedQueued({
       id: jobId,
       fileId,
       tenantId: ctx.principal.tenantId,
@@ -1714,12 +1731,6 @@ export class FileService {
       maxAttempts: this.config.queue.maxAttempts,
       requestedBy: ctx.principal.id,
     });
-    if (this.config.processing.mode !== 'sync') {
-      await sql.run(
-        `UPDATE files SET processing_state = 'queued', updated_at = ? WHERE id = ?`,
-        [nowIso(), fileId],
-      );
-    }
     if (options.describe) {
       const storage = await this.driver();
       await enqueueAssetDescription(sql, storage, this.config, fileId, {
@@ -4524,6 +4535,16 @@ export class FileService {
     return this.get(fileId, ctx);
   }
 
+  private async hasReadyOptimized(fileId: string): Promise<boolean> {
+    const row = await (
+      await this.db()
+    ).get<{ found: number }>(
+      `SELECT 1 AS found FROM variants WHERE file_id = ? AND name = 'optimized' AND status = 'ready'`,
+      [fileId],
+    );
+    return Boolean(row);
+  }
+
   private async markDescribe(fileId: string): Promise<void> {
     await (
       await this.db()
@@ -4551,7 +4572,20 @@ export class FileService {
       const mime = row?.detected_mime || row?.declared_mime || '';
       const media = /^(image|video|audio)\//.test(mime);
       // Media is described when its optimized variant finishes, unless it already finished.
-      if (media && !(opts.retrigger && row?.processing_state === 'ready')) {
+      // A retrigger also runs now when the optimized variant exists: the worker
+      // checks the description once, right after that variant and again just
+      // before it marks the asset ready. A retrigger that lands after the
+      // second check but before `ready` was otherwise never queued. The status
+      // is already `pending` here, so a worker check after this point and this
+      // call cannot both miss it.
+      if (
+        media &&
+        !(
+          opts.retrigger &&
+          (row?.processing_state === 'ready' ||
+            (await this.hasReadyOptimized(fileId)))
+        )
+      ) {
         return;
       }
       await enqueueAssetDescription(
@@ -4708,6 +4742,45 @@ export class FileService {
       if (this.config.processing.mode !== 'sync') this.ensureWorker();
     } catch {
       // Asset state is already stored; event/webhook delivery must not fail the mutation.
+    }
+  }
+
+  /**
+   * Dispatch a job that owns the file's processing state. The file is marked
+   * `queued` before the job exists, so a worker that finishes it quickly is
+   * never overwritten by a late `queued`. When nothing could be queued, the
+   * previous state is put back.
+   */
+  private async dispatchMarkedQueued(
+    input: Parameters<FileService['dispatchJob']>[0],
+  ): Promise<void> {
+    if (this.config.processing.mode === 'sync') {
+      await this.dispatchJob(input);
+      return;
+    }
+    const sql = await this.db();
+    const previous = (
+      await sql.get<{ processing_state: string }>(
+        'SELECT processing_state FROM files WHERE id = ?',
+        [input.fileId],
+      )
+    )?.processing_state;
+    await sql.run(
+      `UPDATE files SET processing_state = 'queued', updated_at = ? WHERE id = ?`,
+      [nowIso(), input.fileId],
+    );
+    try {
+      await this.dispatchJob(input);
+    } catch (error) {
+      if (previous !== undefined) {
+        await sql
+          .run(
+            `UPDATE files SET processing_state = ? WHERE id = ? AND processing_state = 'queued'`,
+            [previous, input.fileId],
+          )
+          .catch(() => undefined);
+      }
+      throw error;
     }
   }
 

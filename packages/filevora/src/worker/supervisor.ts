@@ -195,10 +195,15 @@ export function ensureEmbeddedWorker(config: ResolvedConfig): {
       FILEVORA_CONFIG_PATH: configPath,
       FILEVORA_WORKER_CHILD: '1',
     },
-    stdio: 'ignore',
+    // The IPC channel carries no messages. It closes when this process dies,
+    // which tells the child to stop instead of outliving its parent.
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     shell: false,
     windowsHide: true,
   });
+  // Do not keep the host alive just for the channel; the child handle
+  // behaves as before.
+  child.channel?.unref();
   const now = nowIso();
   const expires = new Date(
     Date.now() + config.queue.leaseSeconds * 1000,

@@ -302,15 +302,26 @@ test('handler requires policy, the worker accepts an explicit Redis URL, and the
   delete process.env.REDIS_URL;
   const root = mkdtempSync(path.join(tmpdir(), 'filevora-m0-worker-'));
   try {
-    await runWorker({
-      once: true,
-      options: {
-        env: 'development',
-        database: { url: `sqlite://${path.join(root, 'meta.sqlite')}` },
-        storage: { s3: { bucket: 'filevora-test' } },
-        queue: { redisUrl: TEST_REDIS_URL },
-      },
-    });
+    const options = {
+      // `test` scopes the queue to this database. `development` used the
+      // shared `filevora-processing` queue, so this run could take another
+      // run's job.
+      env: 'test' as const,
+      database: { url: `sqlite://${path.join(root, 'meta.sqlite')}` },
+      storage: { s3: { bucket: 'filevora-test' } },
+      queue: { redisUrl: TEST_REDIS_URL },
+    };
+    await runWorker({ once: true, options });
+    // The retention scheduler now holds its next run in `delayed`. A bounded
+    // run must not wait for it (it used to, until the cleanup interval).
+    const started = Date.now();
+    await runWorker({ once: true, options });
+    assert.ok(Date.now() - started < 10_000);
+    // A stop that fires before the worker has finished starting (here:
+    // before it starts at all) is not lost: an unbounded run still returns.
+    const stopped = Date.now();
+    await runWorker({ options, signal: AbortSignal.abort() });
+    assert.ok(Date.now() - stopped < 10_000);
   } finally {
     rmSync(root, { recursive: true, force: true });
     if (savedRedis) process.env.REDIS_URL = savedRedis;

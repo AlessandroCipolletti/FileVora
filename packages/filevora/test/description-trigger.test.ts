@@ -130,8 +130,6 @@ async function withEnv(
     mode === 'inline'
       ? runWorker({ options: filesOptions, signal: stop.signal })
       : Promise.resolve();
-  // runWorker attaches its abort listener after it opens the database.
-  if (mode === 'inline') await sleep(400);
   try {
     await run({
       dir,
@@ -486,6 +484,9 @@ for (const mode of ['sync', 'inline'] as const) {
         });
         await settled(env, saved.id);
         assert.equal(env.control.attempts, 1);
+        // Retrigger right after `done`: the finished job may still be
+        // completing in BullMQ (and the preset may still be publishing
+        // later versions). Neither may swallow the second run.
         await env.files.describeFile(saved.id, ctx);
         await waitFor(
           'second run',

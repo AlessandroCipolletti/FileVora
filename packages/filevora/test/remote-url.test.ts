@@ -134,6 +134,14 @@ test('remote URL policy rejects schemes, credentials, ports, and unsafe addresse
 });
 
 test('a remote URL becomes an asset and unsafe downloads fail', async () => {
+  // createFromUrl returns before the download finishes. Hold the rest of the
+  // first /dot.png body until the test has seen the `uploading` record, so a
+  // fast download cannot finish first. Once released, later requests
+  // (the stored stack below) are not held.
+  let releaseDot: () => void = () => undefined;
+  const dotHeld = new Promise<void>((resolve) => {
+    releaseDot = resolve;
+  });
   const server = http.createServer((req, res) => {
     const pathname = req.url ?? '/';
     if (pathname.startsWith('/redirect')) {
@@ -160,7 +168,9 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
       'content-length': String(PNG.length),
     });
     res.write(PNG.subarray(0, 8));
-    setTimeout(() => res.end(PNG.subarray(8)), 120);
+    const finish = () => setTimeout(() => res.end(PNG.subarray(8)), 120);
+    if (pathname.startsWith('/dot')) void dotHeld.then(finish);
+    else finish();
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -192,6 +202,7 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
     );
     assert.equal(created.info?.fileId, created.id);
     assert.equal(created.uploadState, 'uploading');
+    releaseDot();
     const done = await waitFor(files, created.id);
     assert.equal(done.uploadState, 'verified');
     assert.equal(done.detectedMime, 'image/png');
@@ -297,6 +308,7 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
     assert.equal(storedDone.uploadState, 'verified');
     assert.equal(storedDone.metadata.filevoraSource, 'remote-url');
   } finally {
+    releaseDot();
     await stack.files.close();
     await stack.closeEmulator();
     await storedStack.files.close();

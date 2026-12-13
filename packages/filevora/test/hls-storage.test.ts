@@ -628,6 +628,13 @@ test(
       let second;
       try {
         second = await publish(h, file, { storage: slow.storage });
+        // Let the poller finish one whole read that starts after the switch,
+        // so it has seen the new master (it may be mid-read of the old row
+        // when publish returns).
+        const after = polls + 2;
+        while (polls < after) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
       } finally {
         polling = false;
         await poller;

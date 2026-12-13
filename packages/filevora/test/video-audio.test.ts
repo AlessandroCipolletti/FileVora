@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -113,12 +119,26 @@ test(
   },
   async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m5-'));
+    // The 1 s clip encodes in a few milliseconds, so the FFmpeg runner could
+    // exit before `ps` looks up its parent. The wrapper keeps the same pid
+    // (exec) and waits first, so the runner is alive when the test checks it.
+    const realFfmpeg = spawnSync('sh', ['-c', 'command -v ffmpeg'], {
+      encoding: 'utf8',
+    }).stdout.trim();
+    assert.ok(realFfmpeg, 'ffmpeg is on PATH');
+    const slowFfmpeg = path.join(dir, 'ffmpeg-slow-start');
+    writeFileSync(
+      slowFfmpeg,
+      `#!/bin/sh\nsleep 1\nexec "${realFfmpeg}" "$@"\n`,
+    );
+    chmodSync(slowFfmpeg, 0o755);
     const stack = await startLocalStack(dir, {
       upload: { chunkBytes: 64 * 1024 },
       queue: { leaseSeconds: 30, timeoutSeconds: 60 },
       processing: {
         mode: 'worker',
         spawn: 'on-demand',
+        ffmpegPath: slowFfmpeg,
         videoMaxDurationSeconds: 30,
         videoMaxOutputHeight: 1080,
       },
@@ -222,16 +242,13 @@ test(
       assert.ok((output.height ?? 999) <= 240);
 
       const sound = await upload(files, 'tone.wav', 'audio/wav', audio);
-      await files.process(sound.id, {}, { principal });
+      // The upload already queued the preset job; the warm worker may finish
+      // it before this call. process() then queues a new run (or joins the
+      // upload's job while it is live) and must not leave the file `queued`.
+      const audioJob = await files.process(sound.id, {}, { principal });
+      assert.equal(audioJob.fileId, sound.id);
+      assert.equal(audioJob.type, 'preset');
       const audioWait = Date.now();
-      const audioJob = await files
-        .getJob(
-          (await files.list({ limit: 1 }, { principal })).items[0]?.id ??
-            sound.id,
-          { principal },
-        )
-        .catch(() => undefined);
-      void audioJob;
       let audioReady = await files.get(sound.id, { principal });
       while (
         audioReady.processingState !== 'ready' &&
@@ -243,6 +260,10 @@ test(
       }
       assert.equal(audioReady.processingState, 'ready');
       assert.equal(audioReady.variants[0]?.mimeType, 'audio/mp4');
+      assert.equal(
+        (await files.getJob(audioJob.id, { principal })).state,
+        'succeeded',
+      );
 
       const trimmed = await files.process(
         record.id,
@@ -264,6 +285,12 @@ test(
         trimJob = await files.getJob(trimmed.id, { principal });
       }
       assert.equal(trimJob.state, 'succeeded', JSON.stringify(trimJob));
+      // The file was marked queued before the job existed, so a finished job
+      // is never followed by a stale `queued`.
+      assert.equal(
+        (await files.get(record.id, { principal })).processingState,
+        'ready',
+      );
       db.close();
     } finally {
       await stack.files.close();

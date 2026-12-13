@@ -48,6 +48,8 @@ import { openStorage, readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import { heartbeatSupervisor } from './supervisor.js';
 
+const RETENTION_SCHEDULER = 'filevora-retention';
+
 export type RetentionCleanupFn = (
   config: ResolvedConfig,
   opts: { dryRun?: boolean },
@@ -94,7 +96,7 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
       processingQueueName(config.env, scope),
     );
     await queue.upsertJobScheduler(
-      'filevora-retention',
+      RETENTION_SCHEDULER,
       {
         every: Math.max(1, config.retention.cleanupIntervalMinutes) * 60_000,
       },
@@ -121,10 +123,14 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
       'delayed',
       'prioritized',
     );
+    // The retention scheduler above always keeps its next run in `delayed`
+    // (up to cleanupIntervalMinutes away). It is not work for a bounded run:
+    // counting it made `--once` on an empty queue wait for that next run.
+    const scheduledRetention = await delayedRetentionRuns(queue);
     const pending =
       (counts.waiting ?? 0) +
       (counts.active ?? 0) +
-      (counts.delayed ?? 0) +
+      Math.max(0, (counts.delayed ?? 0) - scheduledRetention) +
       (counts.prioritized ?? 0);
     if (pending === 0) {
       await sql.close();
@@ -187,6 +193,12 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
       worker.on('completed', finishOne);
       worker.on('failed', finishOne);
       worker.on('error', (error) => reject(error));
+      // A stop that arrived during startup (Redis, scheduler, database) has
+      // already fired; a listener added now would never run.
+      if (run.signal?.aborted) {
+        resolve();
+        return;
+      }
       run.signal?.addEventListener('abort', () => resolve(), { once: true });
       armIdle();
       void worker.run();
@@ -194,6 +206,21 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
   } finally {
     await stop();
   }
+}
+
+/** 1 when the retention scheduler's next run is waiting in `delayed`, else 0. */
+async function delayedRetentionRuns(
+  queue: Awaited<ReturnType<typeof processingQueue>>,
+): Promise<number> {
+  const scheduler = await queue
+    .getJobScheduler(RETENTION_SCHEDULER)
+    .catch(() => undefined);
+  if (!scheduler?.next) return 0;
+  const next = await queue
+    .getJob(`repeat:${RETENTION_SCHEDULER}:${scheduler.next}`)
+    .catch(() => undefined);
+  if (!next) return 0;
+  return (await next.getState()) === 'delayed' ? 1 : 0;
 }
 
 export interface RunnableJob {

@@ -125,12 +125,13 @@ async function sweepFile(
     if (slash <= 0) continue;
     const packageId = rest.slice(0, slash);
     if (current.has(packageId)) continue;
-    const modified = item.modifiedAt ? Date.parse(item.modifiedAt) : 0;
+    // 0 = unknown age (the store gave no usable modification time).
+    const modified = item.modifiedAt ? Date.parse(item.modifiedAt) : Number.NaN;
     groups.set(
       packageId,
       Math.max(
         groups.get(packageId) ?? 0,
-        Number.isNaN(modified) ? 0 : modified,
+        Number.isFinite(modified) ? modified : 0,
       ),
     );
   }
@@ -152,6 +153,11 @@ async function sweepFile(
     groups.delete(packageId);
   }
   for (const [packageId, newest] of groups) {
+    // Unlike the upload-part orphan sweep, an unknown age is not a reason to
+    // keep a package here: only a job of the file writes packages, none is
+    // queued or running (checked above), and the row was re-read after that
+    // check, so this package is provably unreferenced and not being written.
+    // The grace period is an extra margin for stores that report dates.
     if (newest > 0 && nowMs - newest < graceMs) continue;
     if (input.dryRun) {
       report.deletedPackages += 1;

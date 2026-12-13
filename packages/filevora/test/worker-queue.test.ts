@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { runCli } from '../dist/cli/main.js';
 import type { Files } from '../dist/server/index.js';
 import { runWorker } from '../dist/worker/index.js';
@@ -160,3 +162,115 @@ test('an image preset publishes variants, and doctor reports json', async () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('process() joins the live upload preset job and re-runs a finished one', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m3-process-'));
+  const stack = await filesFor(dir, 'never');
+  const files = stack.files;
+  const options = workerConfigOptions(files.config);
+  try {
+    const record = await uploaded(files);
+    // The upload queued `preset_<id>`; nothing has run it yet, so join it.
+    const joined = await files.process(record.id, {}, { principal });
+    assert.equal(joined.id, `preset_${record.id}`);
+    await runWorker({ once: true, options });
+    assert.equal(
+      (await files.getJob(joined.id, { principal })).state,
+      'succeeded',
+    );
+    assert.equal(
+      (await files.get(record.id, { principal })).processingState,
+      'ready',
+    );
+
+    // BullMQ still holds the finished job id. An explicit call must queue a
+    // new run instead of reporting `queued` for a job that never comes.
+    const rerun = await files.process(record.id, {}, { principal });
+    assert.notEqual(rerun.id, joined.id);
+    assert.equal(rerun.type, 'preset');
+    assert.equal(rerun.state, 'queued');
+    assert.equal(
+      (await files.get(record.id, { principal })).processingState,
+      'queued',
+    );
+    await runWorker({ once: true, options });
+    assert.equal(
+      (await files.getJob(rerun.id, { principal })).state,
+      'succeeded',
+    );
+    const ready = await files.get(record.id, { principal });
+    assert.equal(ready.processingState, 'ready');
+    assert.equal(ready.variants.length, 3);
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test(
+  'the embedded worker child stops when its parent dies without close()',
+  { timeout: 30_000 },
+  async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'filevora-m3-orphan-'));
+    const configPath = path.join(dir, 'worker-config.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        env: 'test',
+        database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
+        storage: { s3: { bucket: 'filevora-test' } },
+        queue: { redisUrl: TEST_REDIS_URL },
+      }),
+    );
+    const childPath = fileURLToPath(
+      new URL('../dist/worker/child.js', import.meta.url),
+    );
+    // The parent spawns the child the way ensureEmbeddedWorker does (IPC
+    // channel, no detach), prints its pid, and then waits to be killed.
+    const parentScript = `
+      const { spawn } = require('node:child_process');
+      const child = spawn(process.execPath, [${JSON.stringify(childPath)}], {
+        env: { ...process.env, FILEVORA_CONFIG_PATH: ${JSON.stringify(configPath)} },
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      });
+      child.channel?.unref();
+      process.stdout.write(String(child.pid) + '\\n');
+      setInterval(() => undefined, 1000);
+    `;
+    const parent = spawn(process.execPath, ['-e', parentScript], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let childPid = 0;
+    try {
+      childPid = await new Promise<number>((resolve, reject) => {
+        let out = '';
+        parent.stdout.on('data', (chunk: Buffer) => {
+          out += chunk.toString('utf8');
+          const line = out.split('\n')[0];
+          if (out.includes('\n') && line) resolve(Number(line));
+        });
+        parent.once('exit', () => reject(new Error('parent exited early')));
+      });
+      assert.ok(childPid > 0);
+      // Let the child connect to Redis and the database first.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      assert.equal(alive(childPid), true);
+      parent.kill('SIGKILL');
+      await waitFor(async () => !alive(childPid), 20_000);
+    } finally {
+      if (parent.exitCode === null) parent.kill('SIGKILL');
+      if (childPid > 0 && alive(childPid)) process.kill(childPid, 'SIGKILL');
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

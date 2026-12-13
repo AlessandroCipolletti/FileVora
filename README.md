@@ -376,7 +376,7 @@ for await (const event of files.watchProgress(file.id, ctx, { baseUrl: 'https://
 }
 ```
 
-**`getJob(jobId, ctx): Promise<ProcessingJob>`** and **`cancelJob(jobId, ctx): Promise<ProcessingJob>`** read or cancel a queued job by the `jobId` that `transform`, `mergePdfs`, and `splitPdf` return. Error: `NOT_FOUND`. **`process(fileId, {}, ctx)`** queues the asset's preset again.
+**`getJob(jobId, ctx): Promise<ProcessingJob>`** and **`cancelJob(jobId, ctx): Promise<ProcessingJob>`** read or cancel a queued job by the `jobId` that `transform`, `mergePdfs`, and `splitPdf` return. Error: `NOT_FOUND`. **`process(fileId, {}, ctx)`** queues the asset's preset again under a new job id. While the upload's own preset job is still queued or running, it returns that job instead of queuing a second run.
 
 ```ts
 const job = await files.getJob(launch.jobId, ctx);

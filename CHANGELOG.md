@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`process(fileId, {}, ctx)` runs the preset again, as documented, and no longer leaves a file `queued` forever.** It reused the upload's per-file preset job id. Once that job had finished, BullMQ (which keeps finished ids for a day) dropped the new job, yet the file was marked `queued`. A finished upload job now gets a new run under its own job id; a still queued or running upload job is joined and returned. `process()` and `reprocessFile()` mark the file `queued` before the job is enqueued (and put the old state back if enqueueing fails), so a fast worker's final state is never overwritten by a late `queued`.
+- **`describeFile()` on media that is still finishing its later versions is no longer lost.** The retrigger was left to the worker, whose last description check could already have passed. It now queues at once when the optimized version exists. A retrigger right after a description finished is no longer dropped because the finished job was still completing in BullMQ (it waits up to 5 seconds for that job to leave BullMQ).
+- **`runWorker({ once })` / `filevora worker --once` returns on an empty queue.** The retention scheduler's next run (always delayed) counted as pending work, so a bounded run waited up to `retention.cleanupIntervalMinutes`.
+- **The orphan sweep keeps objects of unknown age.** A listing without a modification time counted as 1970, so the cleanup that runs when a worker starts could delete the parts of an upload in progress. (The HLS package sweep still removes an unreferenced package of unknown age, because it also requires that no job of the file is queued or running.)
+- **The embedded worker child stops when its parent dies** (IPC disconnect or a changed parent pid) instead of living on as an orphan that takes queue jobs, and a stop signal received during worker startup is no longer lost.
+
+### Tests
+
+- `process()` joining a live upload preset job and re-running a finished one, a bounded worker run returning on a queue that holds only the retention schedule, a pre-aborted worker run returning, the orphan sweep keeping objects of unknown age, and the embedded worker child exiting after its parent is killed.
+- Timing-dependent tests (remote URL import, FFmpeg runner lookup, HLS publish polling, description retrigger) no longer depend on how fast the machine is.
+
 ## 1.3.3 - 2026-12-13
 
 ### Added

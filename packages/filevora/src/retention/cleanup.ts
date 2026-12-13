@@ -326,8 +326,12 @@ async function orphanFiles(
       for (const item of items) {
         const name = path.basename(item.key);
         if (name.startsWith('.')) continue;
-        const modified = item.modifiedAt ? Date.parse(item.modifiedAt) : 0;
-        if (now - modified < minAge) continue;
+        // An object of unknown age may be an upload in flight: keep it. (A
+        // missing date used to count as 1970, so it was deleted at once.)
+        const modified = item.modifiedAt
+          ? Date.parse(item.modifiedAt)
+          : Number.NaN;
+        if (!Number.isFinite(modified) || now - modified < minAge) continue;
         found.push({
           path: item.key,
           reason: name.endsWith('.partial')

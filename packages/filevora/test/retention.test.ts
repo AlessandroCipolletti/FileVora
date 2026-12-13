@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { runCleanup } from '../dist/retention/cleanup.js';
 import { planRetention } from '../dist/retention/plan.js';
 import { reopenLocalFiles, startLocalStack } from './local-stack.ts';
 
@@ -206,4 +207,42 @@ test('planRetention skips pinned for retention and includes expired trash when d
   assert.equal(expiredTrash.length, 1);
   assert.equal(expiredTrash[0]?.reason, 'trash-expired');
   assert.equal(expiredTrash[0]?.pinned, true);
+});
+
+test('the orphan sweep keeps objects whose age the store does not report', async () => {
+  const now = Date.parse('2026-12-13T12:00:00.000Z');
+  const listing = [
+    // An upload in flight on a store without LastModified (the S3 emulator).
+    { key: 'tenanthash/file_a_part_1.bin', bytes: 4, modifiedAt: null },
+    { key: 'tenanthash/file_a_part_2.bin', bytes: 4, modifiedAt: 'garbage' },
+    {
+      key: 'tenanthash/file_b_v1.webp',
+      bytes: 4,
+      modifiedAt: '2026-12-13T11:59:00.000Z',
+    },
+    {
+      key: 'tenanthash/file_c_v1.webp',
+      bytes: 4,
+      modifiedAt: '2026-12-01T00:00:00.000Z',
+    },
+  ];
+  const report = await runCleanup({
+    sql: { all: async () => [] } as never,
+    storage: { list: async () => listing } as never,
+    retention: {
+      enabled: false,
+      maxAgeDays: null,
+      unusedAfterDays: null,
+      gracePeriodDays: 0,
+      cleanupIntervalMinutes: 60,
+    },
+    uploadTtlSeconds: 3600,
+    dryRun: true,
+    nowMs: now,
+  });
+  // Only the object provably older than the cleanup interval is an orphan.
+  assert.deepEqual(
+    report.orphans.map((orphan) => orphan.path),
+    ['tenanthash/file_c_v1.webp'],
+  );
 });
