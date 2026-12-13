@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
+import { assertHlsOptions, type VideoHlsOptions } from '../hls/options.js';
 import { claimVariantWrite } from './variant-slot.js';
 import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
@@ -84,11 +85,17 @@ function streamRotation(stream: ProbeStream | undefined): number {
 }
 
 export interface MediaTransform {
-  kind: 'video.trim' | 'video.transcode' | 'audio.transcode';
+  /**
+   * `video.hls` (@experimental) is validated here but not run by the recipe
+   * executor: use the `video-hls` preset or the `video.hls` transform.
+   */
+  kind: 'video.trim' | 'video.transcode' | 'audio.transcode' | 'video.hls';
   startSeconds?: number;
   endSeconds?: number;
   maxHeight?: number;
   codec?: 'aac' | 'mp3' | 'opus';
+  /** @experimental Options of a `video.hls` entry. */
+  hls?: VideoHlsOptions;
 }
 
 interface MediaFile {
@@ -150,6 +157,8 @@ export function assertRecipe(transforms: MediaTransform[]): void {
           message: 'Audio codec must be aac, mp3, or opus.',
         });
       }
+    } else if (transform.kind === 'video.hls') {
+      assertHlsOptions(transform.hls);
     } else {
       throw fail('INVALID_RECIPE', {
         message: 'The processing recipe is not allowed.',
@@ -352,6 +361,11 @@ export async function publishRecipe(
   onlyFailed = true,
 ): Promise<string[]> {
   assertRecipe(transforms);
+  if (transforms.some((transform) => transform.kind === 'video.hls')) {
+    throw fail('INVALID_RECIPE', {
+      message: 'Use the video-hls preset or the video.hls transform.',
+    });
+  }
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const local = await materialize(storage, file.original_object_key);
   const input = local.path;

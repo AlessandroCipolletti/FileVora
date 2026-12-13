@@ -85,10 +85,12 @@ import {
   stopRunner,
 } from '../queue/processing-queue.js';
 import { assertTransformFits } from '../transform/schema.js';
+import { readHlsMetadata } from '../hls/metadata.js';
 import { measureOriginal } from '../transform/apply.js';
 import {
   assertKnownPreset,
   expandTransform,
+  HLS_TRANSFORM_PRESET,
   presetQueueAction,
 } from '../presets/expand.js';
 import { downloadRemote } from '../remote/download.js';
@@ -142,7 +144,11 @@ import type {
 } from '../types/index.js';
 import type { FileTransformInput } from '../transform/schema.js';
 import type { DoctorReport } from '../diagnostics/doctor.js';
-import { listPresets, type PresetSummary } from '../presets/catalog.js';
+import {
+  listPresets,
+  publishesHls,
+  type PresetSummary,
+} from '../presets/catalog.js';
 import { descriptionProgress } from '../progress/description.js';
 import { executeProcessingJob } from '../worker/run.js';
 import {
@@ -1110,9 +1116,13 @@ export class FileService {
           preset: expanded.preset.name,
           ...(expanded.preset.name === 'frames' ||
           expanded.preset.name === 'pdf-stills' ||
-          expanded.preset.name === 'audio-tools'
+          expanded.preset.name === 'audio-tools' ||
+          expanded.preset.name === HLS_TRANSFORM_PRESET
             ? { outputs: expanded.preset.outputs }
             : {}),
+          // An HLS transform always encodes a new package (other options
+          // than the stored one are the usual reason to send it).
+          ...(publishesHls(expanded.preset) ? { onlyFailed: false } : {}),
         },
         maxAttempts: this.config.queue.maxAttempts,
         requestedBy: ctx.principal.id,
@@ -4840,26 +4850,47 @@ async function loadVariants(sql: Sql, fileId: string): Promise<FileVariant[]> {
     checksum: string;
     status: string;
     created_at: string;
+    metadata_json: string | null;
   }>(
-    `SELECT id, file_id, name, recipe_id, recipe_version, mime, bytes, width, height, duration_ms, checksum, status, created_at
+    `SELECT id, file_id, name, recipe_id, recipe_version, mime, bytes, width, height, duration_ms, checksum, status, created_at, metadata_json
      FROM variants WHERE file_id = ? AND status = 'ready' ORDER BY name ASC`,
     [fileId],
   );
-  return rows.map((row) => ({
-    id: row.id,
-    fileId: row.file_id,
-    name: row.name,
-    recipeId: row.recipe_id,
-    recipeVersion: row.recipe_version,
-    mimeType: row.mime,
-    bytes: row.bytes,
-    ...(row.width ? { width: row.width } : {}),
-    ...(row.height ? { height: row.height } : {}),
-    ...(row.duration_ms ? { durationMs: row.duration_ms } : {}),
-    checksum: row.checksum,
-    status: 'ready' as const,
-    createdAt: row.created_at,
-  }));
+  return rows.map((row) => {
+    const hls =
+      row.name === 'hls' ? hlsVersionDetails(row.metadata_json) : null;
+    return {
+      id: row.id,
+      fileId: row.file_id,
+      name: row.name,
+      recipeId: row.recipe_id,
+      recipeVersion: row.recipe_version,
+      mimeType: row.mime,
+      bytes: row.bytes,
+      ...(row.width ? { width: row.width } : {}),
+      ...(row.height ? { height: row.height } : {}),
+      ...(row.duration_ms ? { durationMs: row.duration_ms } : {}),
+      checksum: row.checksum,
+      status: 'ready' as const,
+      createdAt: row.created_at,
+      ...(hls ? { hls } : {}),
+    };
+  });
+}
+
+/** Public HLS details of an `hls` row; internal fields (segment count, encoder) stay out. */
+function hlsVersionDetails(
+  raw: string | null,
+): import('../types/index.js').HlsVersionDetails | null {
+  const meta = readHlsMetadata(raw);
+  if (!meta) return null;
+  return {
+    packageId: meta.packageId,
+    segmentSeconds: meta.segmentSeconds,
+    segmentFormat: meta.segmentFormat,
+    audio: meta.audio,
+    renditions: meta.renditions.map((rendition) => ({ ...rendition })),
+  };
 }
 
 async function attachTags(sql: Sql, record: FileRecord): Promise<void> {

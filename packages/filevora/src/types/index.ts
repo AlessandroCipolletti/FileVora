@@ -105,6 +105,28 @@ export interface FileVariant {
   checksum: string;
   status: 'ready' | 'failed';
   createdAt: string;
+  /** @experimental HLS package details, only on the `hls` version. */
+  hls?: HlsVersionDetails;
+}
+
+/**
+ * @experimental HLS output (ADR 0030). Package details on the `hls` version.
+ * Renditions are ascending by height; `bitrate` is the master playlist
+ * BANDWIDTH in bits per second.
+ */
+export interface HlsVersionDetails {
+  packageId: string;
+  segmentSeconds: number;
+  segmentFormat: 'fmp4' | 'ts';
+  /** `none` when the source has no audio stream. */
+  audio: 'shared' | 'muxed' | 'none';
+  renditions: Array<{
+    name: string;
+    width: number;
+    height: number;
+    bitrate: number;
+    codecs?: string;
+  }>;
 }
 
 export type FileKind =
@@ -128,6 +150,8 @@ export interface FileVersionInfo {
   /** Short-lived signed URL when the version is ready. */
   url?: string;
   errorCode?: string;
+  /** @experimental HLS package details on the `hls` version (detailed views). */
+  hls?: HlsVersionDetails;
 }
 
 /**

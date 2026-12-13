@@ -1,5 +1,6 @@
 import {
   isFrameOperation,
+  isHlsOperation,
   type FileTransformOperation,
 } from '../transform/schema.js';
 import {
@@ -23,6 +24,8 @@ export interface NamedPreset {
   /** `legacy` keeps the original web-optimized processors. */
   delivery: PresetDelivery;
   outputs: PresetOutput[];
+  /** Set on presets outside the semver promise (ADR 0030), e.g. `video-hls`. */
+  experimental?: true;
 }
 
 export interface PresetSummary {
@@ -31,6 +34,8 @@ export interface PresetSummary {
   source: 'builtin' | 'custom';
   delivery: PresetDelivery;
   versions: string[];
+  /** Set on presets outside the semver promise (ADR 0030), e.g. `video-hls`. */
+  experimental?: true;
 }
 
 const imageResize = (
@@ -307,6 +312,15 @@ export const BUILTIN_PRESETS: NamedPreset[] = [
       },
     ],
   },
+  {
+    // @experimental HLS output (ADR 0030): adaptive-bitrate VOD package as version `hls`.
+    name: 'video-hls',
+    families: ['video'],
+    source: 'builtin',
+    delivery: 'versions',
+    outputs: [{ version: 'hls', operations: [{ op: 'video.hls' }] }],
+    experimental: true,
+  },
 ];
 
 const BUILTIN_NAMES = new Set(BUILTIN_PRESETS.map((preset) => preset.name));
@@ -344,6 +358,13 @@ export function presetNamesFor(
     .map((preset) => preset.name);
 }
 
+/** True when any output of the preset is a `video.hls` package. @experimental */
+export function publishesHls(preset: NamedPreset): boolean {
+  return preset.outputs.some((output) =>
+    output.operations.some((operation) => isHlsOperation(operation.op)),
+  );
+}
+
 function withThumbnailWidth(
   preset: NamedPreset,
   thumbnailWidth: number,
@@ -367,7 +388,55 @@ function withThumbnailWidth(
   };
 }
 
+/**
+ * One output per frame still, named like the built-in presets (`poster`,
+ * `thumb`, `sprite`); repeats get `-2`, `-3`, ... Used by the `frames`
+ * transform and by custom presets that combine stills with `video.hls`.
+ */
+export function frameOutputs(
+  operations: FileTransformOperation[],
+): PresetOutput[] {
+  const used = new Set<string>();
+  return operations.map((operation) => {
+    const base =
+      operation.op === 'video.poster'
+        ? 'poster'
+        : operation.op === 'video.sprite'
+          ? 'sprite'
+          : 'thumb';
+    let version = base;
+    let suffix = 2;
+    while (used.has(version)) {
+      version = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    used.add(version);
+    return { version, operations: [operation] };
+  });
+}
+
 function customToNamed(name: string, preset: CustomPreset): NamedPreset {
+  const hlsOperations = preset.operations.filter((operation) =>
+    isHlsOperation(operation.op),
+  );
+  if (hlsOperations.length > 0) {
+    // @experimental: the stills (validated by parseCustomPresets) run first so
+    // the poster is ready before the long encode; the package is always `hls`.
+    const stills = preset.operations.filter(
+      (operation) => !isHlsOperation(operation.op),
+    );
+    return {
+      name,
+      families: [preset.family],
+      source: 'custom',
+      delivery: 'versions',
+      outputs: [
+        ...frameOutputs(stills),
+        { version: 'hls', operations: hlsOperations },
+      ],
+      experimental: true,
+    };
+  }
   const poster = preset.operations.some(
     (operation) =>
       isFrameOperation(operation.op) ||
@@ -395,5 +464,6 @@ function summarize(preset: NamedPreset): PresetSummary {
     source: preset.source,
     delivery: preset.delivery,
     versions: preset.outputs.map((output) => output.version),
+    ...(preset.experimental ? { experimental: true as const } : {}),
   };
 }

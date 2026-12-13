@@ -5,16 +5,19 @@ import {
   assertFrameOptions,
   isFrameOperation,
   isAudioToolOperation,
+  isHlsOperation,
   isOfficeMimeFamily,
   isPdfStillOperation,
   mediaFamily,
   parseAssetTransform,
   validOperations,
+  videoHlsSchema,
   type FileTransformOperation,
 } from '../transform/schema.js';
 import type { CustomPresetMap } from './schema.js';
 import {
   findPreset,
+  frameOutputs,
   presetNamesFor,
   type NamedPreset,
   type PresetFamily,
@@ -124,6 +127,7 @@ export function expandTransform(
   if (typeof record.preset !== 'string') {
     const parsed = parseAssetTransform(input);
     const frames =
+      hlsPreset(parsed.operations, mime) ??
       framePreset(parsed.operations) ??
       pdfStillPreset(parsed.operations) ??
       audioToolPreset(parsed.operations);
@@ -304,6 +308,91 @@ export function audioToolPresetFromPayload(
   };
 }
 
+/** Name of the synthesized preset of a lone `video.hls` transform. @experimental */
+export const HLS_TRANSFORM_PRESET = 'hls';
+
+/**
+ * @experimental A `video.hls` transform carried on the job payload. Re-checks
+ * the operation (the payload comes from the database) and accepts exactly one
+ * output named `hls` with one `video.hls` operation.
+ */
+export function hlsPresetFromPayload(
+  name: string,
+  outputs: unknown,
+): NamedPreset | undefined {
+  if (name !== HLS_TRANSFORM_PRESET || !Array.isArray(outputs)) {
+    return undefined;
+  }
+  const parsed = z
+    .array(
+      z
+        .object({
+          version: z.literal('hls'),
+          operations: z.array(videoHlsSchema).length(1),
+        })
+        .strict(),
+    )
+    .length(1)
+    .safeParse(outputs);
+  if (!parsed.success) return undefined;
+  return {
+    name: HLS_TRANSFORM_PRESET,
+    families: ['video'],
+    source: 'custom',
+    delivery: 'versions',
+    outputs: parsed.data,
+    experimental: true,
+  };
+}
+
+/**
+ * @experimental The synthesized `hls` preset with config defaults. A lone
+ * `video.hls` transform stores `hls` as the file's preset, but its options live
+ * only on that transform's job, so a later reprocess without a preset (and
+ * without a custom preset named `hls`) re-encodes with the `hls` config
+ * defaults. With `onlyFailed` (the default) a ready package is kept.
+ */
+export function hlsTransformPresetDefaults(
+  name: string,
+): NamedPreset | undefined {
+  if (name !== HLS_TRANSFORM_PRESET) return undefined;
+  return hlsTransformPreset({ op: 'video.hls' });
+}
+
+function hlsTransformPreset(operation: FileTransformOperation): NamedPreset {
+  return {
+    name: HLS_TRANSFORM_PRESET,
+    families: ['video'],
+    source: 'custom',
+    delivery: 'versions',
+    outputs: [{ version: 'hls', operations: [operation] }],
+    experimental: true,
+  };
+}
+
+function hlsPreset(
+  operations: FileTransformOperation[],
+  mime: string,
+): NamedPreset | undefined {
+  const operation = operations[0];
+  if (operations.length !== 1 || !operation || !isHlsOperation(operation.op)) {
+    return undefined;
+  }
+  if (mediaFamily(mime) !== 'video') {
+    const allowed = validOperations(mime);
+    throw fail('TRANSFORM_REJECTED', {
+      message: `operations[0].op is invalid: video.hls is not valid for ${mime}.`,
+      context: {
+        field: 'operations[0].op',
+        reason: `video.hls is not valid for ${mime}.`,
+        detectedType: mime,
+        validOperations: allowed,
+      },
+    });
+  }
+  return hlsTransformPreset(operation);
+}
+
 function audioToolPreset(
   operations: FileTransformOperation[],
 ): NamedPreset | undefined {
@@ -360,29 +449,12 @@ function framePreset(
   ) {
     return undefined;
   }
-  const used = new Set<string>();
-  const outputs = operations.map((operation) => {
-    const base =
-      operation.op === 'video.poster'
-        ? 'poster'
-        : operation.op === 'video.sprite'
-          ? 'sprite'
-          : 'thumb';
-    let version = base;
-    let suffix = 2;
-    while (used.has(version)) {
-      version = `${base}-${suffix}`;
-      suffix += 1;
-    }
-    used.add(version);
-    return { version, operations: [operation] };
-  });
   return {
     name: 'frames',
     families: ['video'],
     source: 'custom',
     delivery: 'versions',
-    outputs,
+    outputs: frameOutputs(operations),
   };
 }
 

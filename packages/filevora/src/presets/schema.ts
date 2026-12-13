@@ -4,6 +4,7 @@ import {
   assertFrameOptions,
   fileTransformOperationSchema,
   isFrameOperation,
+  isHlsOperation,
   type FileTransformOperation,
 } from '../transform/schema.js';
 
@@ -18,6 +19,12 @@ const versionName = z
     'Use a version name of letters, numbers, "_" or "-".',
   );
 
+/**
+ * A custom preset: one family, an optional version name (default: the preset
+ * name) and up to 8 transform operations. `video.hls` (@experimental) may
+ * appear once, alone or with frame stills; it always publishes the `hls`
+ * version and the stills publish `poster`, `thumb`, `sprite` (`-2`... on repeats).
+ */
 export const customPresetSchema = z
   .object({
     family: z.enum(['image', 'video', 'pdf', 'audio']),
@@ -56,11 +63,40 @@ export function parseCustomPresets(
         message: `Custom preset "${name}" uses a built-in name.`,
       });
     }
+    // @experimental video.hls: one per preset, alone or with frame stills
+    // (video.poster, video.thumbnails, video.sprite), which then publish as
+    // `poster`, `thumb`, `sprite` like the built-in presets.
+    const hlsCount = preset.operations.filter((operation) =>
+      isHlsOperation(operation.op),
+    ).length;
+    const hls = hlsCount > 0;
+    if (hlsCount > 1) {
+      throw fail('INVALID_CONFIG', {
+        message: `Custom preset "${name}" has more than one video.hls operation. Use one.`,
+      });
+    }
+    if (
+      hls &&
+      preset.operations.some(
+        (operation) =>
+          !isHlsOperation(operation.op) && !isFrameOperation(operation.op),
+      )
+    ) {
+      throw fail('INVALID_CONFIG', {
+        message: `Custom preset "${name}" mixes video.hls with a video edit. Only video.poster, video.thumbnails, and video.sprite can join video.hls.`,
+      });
+    }
+    if (hls && preset.version !== undefined && preset.version !== 'hls') {
+      throw fail('INVALID_CONFIG', {
+        message: `Custom preset "${name}" stores video.hls as version "hls". Remove version or set it to "hls".`,
+      });
+    }
     const frame = preset.operations.some((operation) =>
       isFrameOperation(operation.op),
     );
     const other = preset.operations.some(
-      (operation) => !isFrameOperation(operation.op),
+      (operation) =>
+        !isFrameOperation(operation.op) && !isHlsOperation(operation.op),
     );
     if (frame && other) {
       throw fail('INVALID_CONFIG', {
@@ -89,7 +125,8 @@ export function parseCustomPresets(
         });
       }
     }
-    const version = preset.version ?? name;
+    // HLS delivery keys on the version name, so an HLS preset always writes `hls`.
+    const version = hls ? 'hls' : (preset.version ?? name);
     if (version === 'original') {
       throw fail('INVALID_CONFIG', {
         message: 'A preset version cannot be named original.',

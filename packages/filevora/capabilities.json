@@ -324,6 +324,7 @@
           "FilevoraEvent",
           "GetFileOptions",
           "GetUsageOptions",
+          "HlsVersionDetails",
           "InactivityEvidence",
           "JobRecordState",
           "JobState",

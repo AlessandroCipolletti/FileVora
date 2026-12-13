@@ -59,6 +59,7 @@ export function toAssetInfo(
       ...(opts.detailed && variant.durationMs
         ? { durationMs: variant.durationMs }
         : {}),
+      ...(opts.detailed && variant.hls ? { hls: variant.hls } : {}),
     };
   }
   return {

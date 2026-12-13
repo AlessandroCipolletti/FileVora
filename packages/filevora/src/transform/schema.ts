@@ -1,5 +1,15 @@
 import { z } from 'zod';
 import { fail } from '../errors/error.js';
+import {
+  HLS_BITRATE_KEY_RE,
+  HLS_BITRATE_MAX,
+  HLS_BITRATE_MIN,
+  HLS_MAX_RENDITIONS,
+  HLS_RENDITION_MAX,
+  HLS_RENDITION_MIN,
+  HLS_SEGMENT_SECONDS_MAX,
+  HLS_SEGMENT_SECONDS_MIN,
+} from '../hls/options.js';
 
 const imageResize = z
   .object({
@@ -73,6 +83,44 @@ const videoTrim = z
     op: z.literal('video.trim'),
     startMs: z.number().int().min(0),
     endMs: z.number().int().min(1),
+  })
+  .strict();
+
+/**
+ * @experimental HLS output (ADR 0030). Stored as the `hls` version. In
+ * `files.transform` it must be the only operation; a custom preset may add
+ * frame stills (poster, thumbnails, sprite) next to it. Bounds match
+ * `hls/options.ts` `assertHlsOptions`; no free-form FFmpeg arguments.
+ */
+const videoHls = z
+  .object({
+    op: z.literal('video.hls'),
+    renditions: z
+      .array(
+        z
+          .number()
+          .int()
+          .min(HLS_RENDITION_MIN)
+          .max(HLS_RENDITION_MAX)
+          .refine((value) => value % 2 === 0, 'Renditions must be even.'),
+      )
+      .min(1)
+      .max(HLS_MAX_RENDITIONS)
+      .optional(),
+    segmentSeconds: z
+      .number()
+      .int()
+      .min(HLS_SEGMENT_SECONDS_MIN)
+      .max(HLS_SEGMENT_SECONDS_MAX)
+      .optional(),
+    audio: z.enum(['shared', 'muxed']).optional(),
+    segmentFormat: z.enum(['fmp4', 'ts']).optional(),
+    bitrates: z
+      .record(
+        z.string().regex(HLS_BITRATE_KEY_RE, 'Use a height such as "720".'),
+        z.number().int().min(HLS_BITRATE_MIN).max(HLS_BITRATE_MAX),
+      )
+      .optional(),
   })
   .strict();
 
@@ -154,7 +202,11 @@ export const fileTransformOperationSchema = z.discriminatedUnion('op', [
   audioLoudnorm,
   audioWaveform,
   audioDescribe,
+  videoHls,
 ]);
+
+/** The `video.hls` operation schema (also used to re-check job payloads). @experimental */
+export const videoHlsSchema = videoHls;
 
 export const FRAME_OPERATIONS = [
   'video.poster',
@@ -164,6 +216,11 @@ export const FRAME_OPERATIONS = [
 
 export function isFrameOperation(op: string): boolean {
   return (FRAME_OPERATIONS as readonly string[]).includes(op);
+}
+
+/** @experimental HLS output (ADR 0030). */
+export function isHlsOperation(op: string): boolean {
+  return op === 'video.hls';
 }
 
 export function isPdfPageOperation(op: string): boolean {
@@ -230,6 +287,7 @@ export function validOperations(mime: string | null | undefined): string[] {
       'video.poster',
       'video.thumbnails',
       'video.sprite',
+      'video.hls',
     ];
   if (mime?.startsWith('audio/'))
     return [
@@ -275,11 +333,23 @@ export function parseAssetTransform(input: unknown): FileTransform {
           'audio.loudnorm',
           'audio.waveform',
           'audio.describe',
+          'video.hls',
         ],
       },
     });
   }
   const operations = parsed.data.operations;
+  if (
+    operations.length > 1 &&
+    operations.some((operation) => isHlsOperation(operation.op))
+  ) {
+    reject(
+      'operations',
+      'video.hls must be the only operation. Send stills in a separate transform, or use a custom preset that combines them.',
+      'video',
+      validOperations('video/mp4'),
+    );
+  }
   const pageOps = operations.filter(
     (operation) => operation.op === 'pdf.pages',
   );
@@ -398,6 +468,14 @@ export function assertTransformFits(
       reject(
         `${field}.op`,
         `${operation.op} is stored as a version. Send it without video.resize, video.crop, or video.trim, or use a poster, thumbnails, or sprites preset.`,
+        mime,
+        allowed,
+      );
+    }
+    if (isHlsOperation(operation.op)) {
+      reject(
+        `${field}.op`,
+        `${operation.op} is stored as a version. Send it as the only operation, or use the video-hls preset.`,
         mime,
         allowed,
       );

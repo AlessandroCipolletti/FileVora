@@ -20,8 +20,18 @@ import {
   renderWaveformPcm,
   transcodeAudio,
 } from '../processors/audio-tools.js';
+import { publishHlsPackage } from '../hls/publish.js';
+import {
+  assertHlsOptions,
+  type HlsConfigDefaults,
+  resolveHlsOptions,
+} from '../hls/options.js';
 import { claimVariantWrite } from '../processors/variant-slot.js';
-import { recordProcessingProgress } from '../queue/processing-queue.js';
+import {
+  recordProcessingProgress,
+  recordRunnerPid,
+} from '../queue/processing-queue.js';
+import { isHlsOperation } from '../transform/schema.js';
 import type { ExifMode } from '../safety/exif.js';
 import { materialize } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
@@ -30,6 +40,7 @@ import type { NamedPreset, PresetOutput } from './catalog.js';
 interface PresetFile {
   id: string;
   tenant_id: string;
+  detected_mime?: string | null;
   original_object_key: string | null;
 }
 
@@ -49,21 +60,53 @@ export async function publishNamedPreset(input: {
   signal?: AbortSignal;
   /** When true (default), keep ready versions and rewrite failed or missing ones. */
   onlyFailed?: boolean;
+  /** @experimental `config.hls`, for `video.hls` outputs. Built-in defaults when absent. */
+  hls?: HlsConfigDefaults;
+  /** `config.processing.tempDir`, for `video.hls` outputs. */
+  tempDir?: string;
+  /** `config.processing.videoMaxDurationSeconds`, for `video.hls` outputs. No limit when absent. */
+  maxDurationSeconds?: number;
 }): Promise<string[]> {
   if (!input.file.original_object_key) throw fail('NOT_FOUND');
-  const local = await materialize(
-    input.storage,
-    input.file.original_object_key,
-  );
-  const staged = { ...input, source: local.path };
+  // The HLS publisher downloads the original into its own job directory.
+  const hlsOnly = input.preset.outputs.every(hasHls);
+  const local = hlsOnly
+    ? undefined
+    : await materialize(input.storage, input.file.original_object_key);
+  const staged = { ...input, source: local?.path ?? '' };
   const names: string[] = [];
   const started = Date.now();
   const total = Math.max(1, input.preset.outputs.length);
+  // In-encode progress (HLS): record at most every 2% or 2 s.
+  let lastRatio = -1;
+  let lastAt = 0;
+  const reportProgress = (ratio: number) => {
+    const now = Date.now();
+    if (ratio - lastRatio < 0.02 && now - lastAt < 2000) return;
+    lastRatio = ratio;
+    lastAt = now;
+    void recordProcessingProgress(staged.file.id, ratio, started).catch(
+      () => undefined,
+    );
+  };
   try {
     for (let index = 0; index < input.preset.outputs.length; index += 1) {
       const output = staged.preset.outputs[index];
       if (!output) continue;
       const family = staged.preset.families[0];
+      if (hasHls(output)) {
+        names.push(
+          ...(await publishHls(staged, output, (ratio) =>
+            reportProgress((index + ratio) / total),
+          )),
+        );
+        await recordProcessingProgress(
+          staged.file.id,
+          (index + 1) / total,
+          started,
+        );
+        continue;
+      }
       const written =
         family === 'audio'
           ? await publishAudioTool(staged, output)
@@ -95,8 +138,67 @@ export async function publishNamedPreset(input: {
     );
     return names;
   } finally {
-    await local.cleanup();
+    await local?.cleanup();
   }
+}
+
+/** @experimental Encode and publish the `hls` package (see `hls/publish.ts`). */
+async function publishHls(
+  input: {
+    sql: Sql;
+    storage: StorageDriver;
+    file: PresetFile;
+    preset: NamedPreset;
+    ffmpeg: string;
+    ffprobe: string;
+    timeoutMs: number;
+    jobId: string;
+    maxHeight: number;
+    signal?: AbortSignal;
+    onlyFailed?: boolean;
+    hls?: HlsConfigDefaults;
+    tempDir?: string;
+    maxDurationSeconds?: number;
+  },
+  output: PresetOutput,
+  onProgress: (ratio: number) => void,
+): Promise<string[]> {
+  const operation = output.operations.find((item) => isHlsOperation(item.op));
+  if (!operation || operation.op !== 'video.hls') return [];
+  // Payloads come from the database: validate again before building arguments.
+  const options = resolveHlsOptions(assertHlsOptions(operation), input.hls);
+  try {
+    await publishHlsPackage({
+      sql: input.sql,
+      storage: input.storage,
+      file: {
+        id: input.file.id,
+        tenant_id: input.file.tenant_id,
+        detected_mime: input.file.detected_mime ?? null,
+        original_object_key: input.file.original_object_key,
+      },
+      options,
+      recipeId: input.preset.name,
+      ffmpeg: input.ffmpeg,
+      ffprobe: input.ffprobe,
+      timeoutMs: input.timeoutMs,
+      maxDurationSeconds: input.maxDurationSeconds ?? Number.POSITIVE_INFINITY,
+      maxOutputHeight: input.maxHeight,
+      jobId: input.jobId,
+      onlyFailed: input.onlyFailed !== false,
+      onProgress,
+      onPid: (pid) => void recordRunnerPid(input.jobId, pid),
+      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.tempDir ? { tempDir: input.tempDir } : {}),
+    });
+  } finally {
+    await recordRunnerPid(input.jobId, null).catch(() => undefined);
+  }
+  return [output.version];
+}
+
+function hasHls(output: PresetOutput): boolean {
+  return output.operations.some((operation) => isHlsOperation(operation.op));
 }
 
 async function publishImage(

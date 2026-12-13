@@ -22,6 +22,8 @@ import { publishNamedPreset } from '../presets/publish.js';
 import { findPreset } from '../presets/catalog.js';
 import {
   framePresetFromPayload,
+  hlsPresetFromPayload,
+  hlsTransformPresetDefaults,
   pdfStillPresetFromPayload,
   audioToolPresetFromPayload,
 } from '../presets/expand.js';
@@ -643,10 +645,19 @@ async function executeJobInner(
             ? data.payload.preset
             : file.preset || 'web-optimized';
         const named =
+          hlsPresetFromPayload(requested, data.payload.outputs) ??
           framePresetFromPayload(requested, data.payload.outputs) ??
           pdfStillPresetFromPayload(requested, data.payload.outputs) ??
           audioToolPresetFromPayload(requested, data.payload.outputs) ??
-          findPreset(requested, config.presets, config.defaults.thumbnailWidth);
+          findPreset(
+            requested,
+            config.presets,
+            config.defaults.thumbnailWidth,
+          ) ??
+          // Reprocess after a lone video.hls transform (no outputs on the job).
+          (data.payload.outputs === undefined
+            ? hlsTransformPresetDefaults(requested)
+            : undefined);
         if (!named) {
           throw fail('TRANSFORM_REJECTED', {
             message: `Unknown preset "${requested}".`,
@@ -696,6 +707,9 @@ async function executeJobInner(
             maxHeight: limits.maxHeight,
             onlyFailed,
             ...(signal ? { signal } : {}),
+            hls: config.hls,
+            maxDurationSeconds: limits.maxDurationSeconds,
+            tempDir: config.processing.tempDir,
           });
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
