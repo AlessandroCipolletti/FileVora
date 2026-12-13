@@ -7,8 +7,10 @@ import test from 'node:test';
 import { FileSdkError } from '../dist/errors/error.js';
 import { openMysql } from '../dist/metadata/mysql-sql.js';
 import { openPostgres } from '../dist/metadata/postgres-sql.js';
+import { openSqlite } from '../dist/metadata/sqlite.js';
 import type { Files } from '../dist/server/index.js';
-import { startLocalStack } from './local-stack.ts';
+import { samplePdf } from '../dist/testing/index.js';
+import { startLocalStack, type LocalStack } from './local-stack.ts';
 import {
   assertQuotaContext,
   expectRejectsCode,
@@ -156,6 +158,25 @@ test('6 quota enforced on every creation path with details', async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     assert.equal(importError, 'QUOTA_EXCEEDED');
+    const failedImport = await stack.files.get(imported.id, { principal });
+    assert.equal(failedImport.bytes, 0);
+    assert.equal(failedImport.uploadState, 'expired');
+    assert.equal(
+      Number(failedImport.metadata.filevoraQuotaLimitBytes),
+      PNG.byteLength,
+    );
+    assert.equal(typeof failedImport.metadata.filevoraQuotaUsedBytes, 'string');
+    assert.equal(
+      typeof failedImport.metadata.filevoraQuotaRequestedBytes,
+      'string',
+    );
+    assert.equal(failedImport.metadata.filevoraQuotaScope, 'tenant');
+    const afterImport = await stack.files.getUsage(
+      { principal },
+      { fresh: true },
+    );
+    assert.equal(afterImport.quota.usedBytes, PNG.byteLength);
+    assert.equal(afterImport.storage.pendingBytes, 0);
 
     // Transform replace:false creates a new counted original.
     const transformDir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-xf-'));
@@ -194,45 +215,10 @@ test('6 quota enforced on every creation path with details', async () => {
 
 /**
  * Two uploads that fit only one: exactly one succeeds.
- * SQLite serializes on one connection; still assert second fails after first reserves.
- * Postgres/MySQL run a true parallel race.
+ * SQLite serializes on one connection; the test below is sequential and
+ * documents the remaining multi-process file-lock window.
+ * Postgres and MySQL race two FileService connections.
  */
-async function raceTwoUploads(files: Files): Promise<void> {
-  // Open the shared SQL connection before racing. A parallel db() init can
-  // otherwise hand each call its own Postgres/MySQL client and skip the
-  // single-connection queue that serializes transactions.
-  await files.getUsage({ principal }, { fresh: true });
-  const results = await Promise.allSettled([
-    files.createUpload(
-      {
-        filename: `race-a-${Date.now()}.png`,
-        mimeType: 'image/png',
-        bytes: PNG.byteLength,
-      },
-      { principal },
-    ),
-    files.createUpload(
-      {
-        filename: `race-b-${Date.now()}.png`,
-        mimeType: 'image/png',
-        bytes: PNG.byteLength,
-      },
-      { principal },
-    ),
-  ]);
-  const ok = results.filter((r) => r.status === 'fulfilled');
-  const failed = results.filter((r) => r.status === 'rejected');
-  assert.equal(ok.length, 1, 'exactly one upload should succeed');
-  assert.equal(failed.length, 1, 'exactly one upload should fail');
-  const reason = (failed[0] as PromiseRejectedResult).reason;
-  assert.ok(
-    reason instanceof FileSdkError,
-    `expected FileSdkError, got ${String(reason)}`,
-  );
-  assert.equal(reason.code, 'QUOTA_EXCEEDED');
-  assertQuotaContext(reason);
-}
-
 async function sequentialTwoUploads(files: Files): Promise<void> {
   const first = await files.createUpload(
     {
@@ -256,6 +242,43 @@ async function sequentialTwoUploads(files: Files): Promise<void> {
   );
 }
 
+async function assertOneUploadWins(left: Files, right: Files): Promise<void> {
+  const results = await Promise.allSettled([
+    left.createUpload(
+      {
+        filename: `race-a-${Date.now()}.png`,
+        mimeType: 'image/png',
+        bytes: PNG.byteLength,
+      },
+      { principal },
+    ),
+    right.createUpload(
+      {
+        filename: `race-b-${Date.now()}.png`,
+        mimeType: 'image/png',
+        bytes: PNG.byteLength,
+      },
+      { principal },
+    ),
+  ]);
+  const ok = results.filter((result) => result.status === 'fulfilled');
+  const failed = results.filter((result) => result.status === 'rejected');
+  assert.equal(ok.length, 1, 'exactly one upload should succeed');
+  assert.equal(failed.length, 1, 'exactly one upload should fail');
+  const reason = (failed[0] as PromiseRejectedResult).reason;
+  assert.ok(
+    reason instanceof FileSdkError,
+    `expected FileSdkError, got ${String(reason)}`,
+  );
+  assert.equal(reason.code, 'QUOTA_EXCEEDED');
+  assertQuotaContext(reason);
+}
+
+async function closeStack(stack: LocalStack): Promise<void> {
+  await stack.files.close();
+  await stack.closeEmulator();
+}
+
 test('7 concurrency: only one of two uploads that fit one succeeds (sqlite)', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-race-sqlite-'));
   const stack = await startLocalStack(dir, {
@@ -271,41 +294,47 @@ test('7 concurrency: only one of two uploads that fit one succeeds (sqlite)', as
   }
 });
 
-test('7 concurrency: only one of two parallel uploads succeeds (postgres)', async (t) => {
+test('7 concurrency: two connections cannot both pass (postgres)', async (t) => {
   const url = process.env.FILEVORA_POSTGRES_URL;
   if (!url) {
     t.skip('FILEVORA_POSTGRES_URL is not set');
     return;
   }
   const schema = `filevora_quota_race_${Date.now()}_${process.pid}`;
-  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-race-pg-'));
-  const stack = await startLocalStack(dir, {
+  const options = {
     database: { url, schema },
     defaults: { tenantQuotaBytes: PNG.byteLength },
-    processing: { mode: 'sync', spawn: 'never' },
-  });
+    processing: { mode: 'sync' as const, spawn: 'never' as const },
+  };
+  const dirA = mkdtempSync(path.join(tmpdir(), 'filevora-quota-race-pg-a-'));
+  const dirB = mkdtempSync(path.join(tmpdir(), 'filevora-quota-race-pg-b-'));
+  const left = await startLocalStack(dirA, options);
+  const right = await startLocalStack(dirB, options);
   try {
-    await raceTwoUploads(stack.files);
+    await left.files.getUsage({ principal }, { fresh: true });
+    await right.files.getUsage({ principal }, { fresh: true });
+    await assertOneUploadWins(left.files, right.files);
   } finally {
-    await stack.files.close();
-    await stack.closeEmulator();
+    await closeStack(left);
+    await closeStack(right);
     const cleanup = await openPostgres(url, 'public');
     try {
       await cleanup.exec(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     } finally {
       await cleanup.close();
     }
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dirA, { recursive: true, force: true });
+    rmSync(dirB, { recursive: true, force: true });
   }
 });
 
-test('7 concurrency: only one of two parallel uploads succeeds (mysql)', async (t) => {
+test('7 concurrency: two connections cannot both pass (mysql)', async (t) => {
   const baseUrl = process.env.FILEVORA_MYSQL_URL;
   if (!baseUrl) {
     t.skip('FILEVORA_MYSQL_URL is not set');
     return;
   }
-  const dbName = `filevora_quota_race_${Date.now()}_${process.pid}`;
+  const dbName = `fv_quota_race_${Date.now()}_${process.pid}`.slice(0, 64);
   const parsed = new URL(baseUrl);
   parsed.pathname = `/${dbName}`;
   const isolatedUrl = parsed.toString();
@@ -316,28 +345,35 @@ test('7 concurrency: only one of two parallel uploads succeeds (mysql)', async (
     await admin.close();
   }
 
-  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-race-mysql-'));
-  const stack = await startLocalStack(dir, {
+  const options = {
     database: { url: isolatedUrl },
     defaults: { tenantQuotaBytes: PNG.byteLength },
-    processing: { mode: 'sync', spawn: 'never' },
-  });
+    processing: { mode: 'sync' as const, spawn: 'never' as const },
+  };
+  const dirA = mkdtempSync(path.join(tmpdir(), 'filevora-quota-race-mysql-a-'));
+  const dirB = mkdtempSync(path.join(tmpdir(), 'filevora-quota-race-mysql-b-'));
+  const left = await startLocalStack(dirA, options);
+  const right = await startLocalStack(dirB, options);
   try {
-    await raceTwoUploads(stack.files);
+    await left.files.getUsage({ principal }, { fresh: true });
+    await right.files.getUsage({ principal }, { fresh: true });
+    await assertOneUploadWins(left.files, right.files);
   } finally {
-    await stack.files.close();
-    await stack.closeEmulator();
+    await closeStack(left);
+    await closeStack(right);
     const cleanup = await openMysql(baseUrl);
     try {
       await cleanup.exec(`DROP DATABASE IF EXISTS \`${dbName}\``);
     } finally {
       await cleanup.close();
     }
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dirA, { recursive: true, force: true });
+    rmSync(dirB, { recursive: true, force: true });
   }
 });
 
 test('9 enforcement ignores the usage cache', async () => {
+  const cachePrincipal = { id: 'user-cache', tenantId: 'tenant-quota-cache' };
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-nocache-'));
   const stack = await startLocalStack(dir, {
     defaults: { tenantQuotaBytes: PNG.byteLength },
@@ -345,10 +381,10 @@ test('9 enforcement ignores the usage cache', async () => {
     processing: { mode: 'sync', spawn: 'never' },
   });
   try {
-    await uploadPng(stack.files, principal);
-    const cached = await stack.files.getUsage({ principal });
+    await uploadPng(stack.files, cachePrincipal);
+    const cached = await stack.files.getUsage({ principal: cachePrincipal });
     assert.equal(cached.cached, false);
-    const hit = await stack.files.getUsage({ principal });
+    const hit = await stack.files.getUsage({ principal: cachePrincipal });
     assert.equal(hit.cached, true);
     // Stale-looking cache must not let a second upload through.
     await expectRejectsCode(
@@ -358,13 +394,214 @@ test('9 enforcement ignores the usage cache', async () => {
           mimeType: 'image/png',
           bytes: PNG.byteLength,
         },
-        { principal },
+        { principal: cachePrincipal },
       ),
       'QUOTA_EXCEEDED',
     );
   } finally {
     await stack.files.close();
     await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('failed URL import drops bytes that were reserved before the download failed', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-import-bytes-'));
+  let release:
+    ((response: import('node:http').ServerResponse) => void) | undefined;
+  const pending = new Promise<import('node:http').ServerResponse>((resolve) => {
+    release = resolve;
+  });
+  const server = createServer((_req, response) => {
+    release?.(response);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const stack = await startLocalStack(dir, {
+    usage: { cacheTtlSeconds: 0 },
+    processing: { mode: 'sync', spawn: 'never' },
+    remote: {
+      allowPrivate: true,
+      allowedPorts: [port],
+      connectTimeoutMs: 1000,
+      timeoutMs: 8000,
+      maxRedirects: 0,
+      maxBytes: 1024 * 1024,
+    },
+  });
+  try {
+    const imported = await stack.files.createFromUrl(
+      { url: `http://127.0.0.1:${port}/held.bin` },
+      { principal },
+    );
+    const response = await pending;
+    const raw = openSqlite(path.join(dir, 'meta.sqlite'));
+    try {
+      await raw.run(`UPDATE filevora_assets SET bytes = ? WHERE id = ?`, [
+        50_000,
+        imported.id,
+      ]);
+    } finally {
+      await raw.close();
+    }
+    response.writeHead(500);
+    response.end();
+    const started = Date.now();
+    let failed = false;
+    while (Date.now() - started < 4000) {
+      const row = await stack.files.get(imported.id, { principal });
+      if (row.uploadState === 'expired') {
+        assert.equal(row.bytes, 0);
+        assert.equal(row.metadata.filevoraImportError, 'REMOTE_URL_BLOCKED');
+        failed = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(failed, true);
+    const usage = await stack.files.getUsage({ principal }, { fresh: true });
+    assert.equal(usage.quota.usedBytes, 0);
+    assert.equal(usage.storage.pendingBytes, 0);
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('owner quota is enforced while the tenant quota still has room', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-owner-'));
+  const stack = await startLocalStack(dir, {
+    defaults: { tenantQuotaBytes: PNG.byteLength * 10 },
+    processing: { mode: 'sync', spawn: 'never' },
+  });
+  const policy = {
+    tenantQuotaBytes: PNG.byteLength * 10,
+    ownerQuotaBytes: PNG.byteLength,
+  };
+  try {
+    await uploadPng(stack.files, principal, { policy });
+    const error = await expectRejectsCode(
+      stack.files.createUpload(
+        {
+          filename: 'second.png',
+          mimeType: 'image/png',
+          bytes: PNG.byteLength,
+        },
+        { principal, policy },
+      ),
+      'QUOTA_EXCEEDED',
+    );
+    assert.equal(error.context?.scope, 'owner');
+    assertQuotaContext(error);
+  } finally {
+    await closeStack(stack);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('merge and split that create originals throw QUOTA_EXCEEDED with details', async () => {
+  const pdf = await samplePdf();
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-pdf-'));
+  const stack = await startLocalStack(dir, {
+    defaults: { tenantQuotaBytes: pdf.byteLength * 2 },
+    processing: { mode: 'sync', spawn: 'never' },
+  });
+  try {
+    const upload = async (name: string) => {
+      const session = await stack.files.createUpload(
+        {
+          filename: name,
+          mimeType: 'application/pdf',
+          bytes: pdf.byteLength,
+        },
+        { principal },
+      );
+      await stack.files.writePart(session.id, 1, pdf, { principal });
+      return stack.files.completeUpload(session.id, {}, { principal });
+    };
+    const left = await upload('left.pdf');
+    const right = await upload('right.pdf');
+    const merge = await expectRejectsCode(
+      stack.files.mergePdfs([left.id, right.id], { principal }),
+      'QUOTA_EXCEEDED',
+    );
+    assertQuotaContext(merge);
+
+    const splitDir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-split-'));
+    const splitStack = await startLocalStack(splitDir, {
+      defaults: { tenantQuotaBytes: pdf.byteLength },
+      processing: { mode: 'sync', spawn: 'never' },
+    });
+    try {
+      const session = await splitStack.files.createUpload(
+        {
+          filename: 'doc.pdf',
+          mimeType: 'application/pdf',
+          bytes: pdf.byteLength,
+        },
+        { principal },
+      );
+      await splitStack.files.writePart(session.id, 1, pdf, { principal });
+      const source = await splitStack.files.completeUpload(
+        session.id,
+        {},
+        { principal },
+      );
+      const split = await expectRejectsCode(
+        splitStack.files.splitPdf(source.id, [[1], [2]], { principal }),
+        'QUOTA_EXCEEDED',
+      );
+      assertQuotaContext(split);
+    } finally {
+      await closeStack(splitStack);
+      rmSync(splitDir, { recursive: true, force: true });
+    }
+  } finally {
+    await closeStack(stack);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('version presets are not blocked when the tenant quota is full', async () => {
+  const pdf = await samplePdf();
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-quota-versions-'));
+  const stack = await startLocalStack(dir, {
+    defaults: { tenantQuotaBytes: pdf.byteLength },
+    processing: { mode: 'sync', spawn: 'never' },
+  });
+  try {
+    const session = await stack.files.createUpload(
+      {
+        filename: 'doc.pdf',
+        mimeType: 'application/pdf',
+        bytes: pdf.byteLength,
+        preset: 'pdf-text',
+      },
+      { principal },
+    );
+    await stack.files.writePart(session.id, 1, pdf, { principal });
+    const record = await stack.files.completeUpload(
+      session.id,
+      {},
+      { principal },
+    );
+    const launched = await stack.files.transform(
+      record.id,
+      { preset: 'pdf-text' },
+      { principal },
+    );
+    assert.equal(launched.launched, true);
+    assert.equal(launched.fileId, record.id);
+    const usage = await stack.files.getUsage({ principal }, { fresh: true });
+    assert.equal(usage.quota.usedBytes, pdf.byteLength);
+  } finally {
+    await closeStack(stack);
     rmSync(dir, { recursive: true, force: true });
   }
 });

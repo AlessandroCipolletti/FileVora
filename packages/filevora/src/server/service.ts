@@ -2540,13 +2540,6 @@ export class FileService {
         );
         const queued = await this.enqueuePreset(fileId, remote.mime, ctx);
         if (!queued) await this.queueWebhook(fileId, ctx, 'upload.completed');
-      } else {
-        await (
-          await this.db()
-        ).run(
-          `UPDATE files SET upload_state = 'verified', updated_at = ? WHERE id = ?`,
-          [nowIso(), fileId],
-        );
       }
       await this.finishDescribe(fileId);
       await this.bumpUsageCache(ctx.principal.tenantId);
@@ -2561,15 +2554,18 @@ export class FileService {
         [fileId],
       );
       const meta = safeMeta(current?.metadata_json);
+      // Drop reserved bytes. The object is gone; the row stays so progress
+      // and get() can still report filevoraImportError.
       await (
         await this.db()
       ).run(
-        `UPDATE files SET upload_state = 'expired', processing_state = 'failed', metadata_json = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE files SET upload_state = 'expired', processing_state = 'failed', bytes = 0, metadata_json = ?, updated_at = ? WHERE id = ?`,
         [
           JSON.stringify({
             ...meta,
             filevoraSource: 'remote-url',
             filevoraImportError: code,
+            ...quotaFailureMetadata(error),
           }),
           now,
           fileId,
@@ -4333,9 +4329,9 @@ export class FileService {
 
   /**
    * Enforce quota. Call inside the same transaction that reserves or raises
-   * counted bytes so check + write stay atomic on this SQL connection.
-   * Across separate processes a small overshoot window remains (especially
-   * under SQLite file locking delays); pending `bytes` still shrink that window.
+   * counted bytes. Postgres and MySQL also take a tenant lock for that
+   * transaction so a second connection cannot pass the same check.
+   * SQLite still has a small multi-process overshoot window under file-lock delays.
    */
   private async assertQuota(
     ctx: RequestContext,
@@ -4916,6 +4912,30 @@ function normaliseManualTags(
     });
   }
   return output;
+}
+
+function quotaFailureMetadata(error: unknown): Record<string, string> {
+  if (
+    !isFileSdkError(error) ||
+    error.code !== 'QUOTA_EXCEEDED' ||
+    !error.context
+  )
+    return {};
+  const context = error.context;
+  const fields: Record<string, string> = {};
+  if (typeof context.limitBytes === 'number') {
+    fields.filevoraQuotaLimitBytes = String(context.limitBytes);
+  }
+  if (typeof context.usedBytes === 'number') {
+    fields.filevoraQuotaUsedBytes = String(context.usedBytes);
+  }
+  if (typeof context.requestedBytes === 'number') {
+    fields.filevoraQuotaRequestedBytes = String(context.requestedBytes);
+  }
+  if (context.scope === 'tenant' || context.scope === 'owner') {
+    fields.filevoraQuotaScope = context.scope;
+  }
+  return fields;
 }
 
 function safeMeta(raw: string | null | undefined): Record<string, string> {

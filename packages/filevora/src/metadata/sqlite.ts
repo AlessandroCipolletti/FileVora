@@ -6,8 +6,11 @@ import { silenceSqliteWarning } from './sqlite-warning.js';
 
 const require = createRequire(import.meta.url);
 
+export type SqlDialect = 'sqlite' | 'postgres' | 'mysql';
+
 /** Async metadata session. SQLite, Postgres, and MySQL share this shape. */
 export interface Sql {
+  dialect: SqlDialect;
   exec(sql: string): Promise<void>;
   get<T>(sql: string, params?: unknown[]): Promise<T | undefined>;
   all<T>(sql: string, params?: unknown[]): Promise<T[]>;
@@ -61,6 +64,7 @@ export function openSqlite(filename: string): Sql {
     return run;
   };
   return {
+    dialect: 'sqlite',
     async exec(sql) {
       await enqueue(async () => {
         db.exec(sql);

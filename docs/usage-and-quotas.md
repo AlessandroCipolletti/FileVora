@@ -65,7 +65,7 @@ Quota is enforced on every path that adds counted original/pending bytes:
 
 `QUOTA_EXCEEDED` is HTTP 429, not retryable. The error `context` includes `limitBytes`, `usedBytes`, `requestedBytes`, and `scope` (`tenant` or `owner`). See [docs/errors/QUOTA_EXCEEDED.md](errors/QUOTA_EXCEEDED.md).
 
-**Concurrency:** check + reservation run in the same database transaction (or conditional insert). Two parallel uploads that fit only one must not both succeed. Pending reserved bytes shrink the overshoot window. Across separate processes on SQLite there can still be a small race under file-lock delays; PostgreSQL and MySQL hold the guarantee under concurrent connections. Enforcement **never** reads the Redis usage cache.
+**Concurrency:** check and reservation run in the same database transaction, under a tenant lock. PostgreSQL uses `pg_advisory_xact_lock` (held until commit or rollback). MySQL uses `GET_LOCK` on the same key and releases it after commit or rollback. Two connections therefore cannot both pass a check that only one reservation fits. SQLite uses its file lock; two processes can still both pass during a short busy-timeout window, so a small overshoot remains there. Pending reserved bytes shrink that window. Enforcement **never** reads the Redis usage cache.
 
 ## Reading usage
 
@@ -113,7 +113,7 @@ Reports may be cached under `filevora:usage:` in Redis. Mutations (create, compl
 
 ## Doctor
 
-`filevora doctor` reports whether a default tenant quota is configured and whether the usage cache is enabled.
+`filevora doctor` reports whether a default tenant quota is configured and whether the usage cache is enabled. An unset `FILEVORA_TENANT_QUOTA_BYTES` is a warning (`DOCTOR_QUOTA_UNSET`): the host may still set `policy().tenantQuotaBytes`, which doctor cannot see.
 
 ## Configuration summary
 

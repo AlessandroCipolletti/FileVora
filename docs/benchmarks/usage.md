@@ -24,7 +24,25 @@ The script creates an isolated Postgres schema, inserts N verified file rows for
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-12 | local Docker (`docker-compose.test.yml` Postgres 16) | 16 | 100_000 | 3839 ms | 261.59 ms | 0.4 ms (`cached: true`) |
 
-Re-run the script to refresh these numbers (`seedMs`, `coldGetUsageMs`, `warmGetUsageMs`).
+Re-run the script to refresh these numbers (`seedMs`, `coldGetUsageMs`, `warmGetUsageMs`, `explainCountedBytes`).
+
+## Query plan
+
+`scripts/benchmark-usage.ts` prints `explainCountedBytes`: `EXPLAIN (ANALYZE, BUFFERS)` for the quota aggregate (`SUM(bytes)` on `filevora_assets` filtered by `tenant_id`, `deleted_at`, and `upload_state`).
+
+Recorded 2026-12-13 on local Docker Postgres 16, 20_000 verified rows, one tenant (same indexes as the 100_000-row timing above):
+
+```text
+Aggregate  (actual time=4.166..4.167 rows=1 loops=1)
+  ->  Index Scan using filevora_assets_usage_mime on filevora_assets
+        Index Cond: ((tenant_id = 'bench-tenant') AND (deleted_at IS NULL))
+        Filter: ((upload_state <> 'expired') AND (upload_state <> 'aborted'))
+Execution Time: 4.221 ms
+```
+
+The planner uses `filevora_assets_usage_mime` `(tenant_id, deleted_at, detected_mime)` for the tenant and tombstone predicates, and applies `upload_state` as a filter. That is an index scan, not a sequential scan. `filevora_assets_usage_tenant` `(tenant_id, deleted_at, upload_state, trashed_at)` is the index aimed at this aggregate; Postgres may pick it instead when `upload_state` is selective. Re-run the script after a large seed and confirm the plan still starts from one of those usage indexes.
+
+MySQL defines the same keys (`filevora_assets_usage_tenant` on `(tenant_id, deleted_at(64), upload_state(32), trashed_at(64))` and `filevora_assets_usage_mime`). `EXPLAIN` for that `SUM(bytes)` should show one of those keys, not `type: ALL`.
 
 ## How to read the results
 

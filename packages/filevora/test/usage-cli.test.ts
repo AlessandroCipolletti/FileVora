@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { runCli } from '../dist/cli/main.js';
+import { openSqlite } from '../dist/metadata/sqlite.js';
 import { startLocalStack } from './local-stack.ts';
 import { assertUsageReportShape, PNG, uploadPng } from './usage-helpers.ts';
 
@@ -21,6 +22,37 @@ test('12 CLI usage --json validates; --all pages without loading all', async () 
     await uploadPng(stack.files, principalB, { filename: 'b.png' });
     // Release the SQLite lock so the CLI process can open the same file.
     await stack.files.close();
+
+    const raw = openSqlite(dbPath);
+    try {
+      const now = new Date().toISOString();
+      for (let index = 0; index < 51; index += 1) {
+        await raw.run(
+          `INSERT INTO filevora_assets (
+            id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+            original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
+            pinned, created_at, updated_at, deleted_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, NULL, ?, 0, ?, ?, NULL)`,
+          [
+            `file_page_${index}`,
+            `tenant-page-${String(index).padStart(2, '0')}`,
+            'user',
+            'n.txt',
+            'text/plain',
+            'text/plain',
+            1,
+            'private',
+            'verified',
+            'ready',
+            '{}',
+            now,
+            now,
+          ],
+        );
+      }
+    } finally {
+      await raw.close();
+    }
 
     const env = {
       FILEVORA_ENV: 'test',
@@ -65,7 +97,7 @@ test('12 CLI usage --json validates; --all pages without loading all', async () 
       .map((line) => line.trim())
       .filter(Boolean)
       .map((line) => JSON.parse(line) as { tenantId: string });
-    assert.ok(reports.length >= 2);
+    assert.ok(reports.length > 50);
     for (const item of reports) assertUsageReportShape(item);
     const tenants = new Set(reports.map((r) => r.tenantId));
     assert.ok(tenants.has(principalA.tenantId));

@@ -530,16 +530,16 @@ function usageChecks(
     }),
   ];
   const defaultQuota = config.defaults.tenantQuotaBytes;
+  const quotaSet = typeof defaultQuota === 'number';
   checks.push(
     described({
       id: 'usage-quota',
-      status: 'pass',
+      status: quotaSet ? 'pass' : 'warn',
       required: false,
-      message:
-        typeof defaultQuota === 'number'
-          ? `Default tenant quota is ${defaultQuota} bytes (FILEVORA_TENANT_QUOTA_BYTES). Hosts may override per request with policy().tenantQuotaBytes.`
-          : 'No default tenant quota is set. Per-tenant limits come from policy().tenantQuotaBytes when the host provides them.',
-      code: 'OK',
+      message: quotaSet
+        ? `Default tenant quota is ${defaultQuota} bytes (FILEVORA_TENANT_QUOTA_BYTES). Hosts may override per request with policy().tenantQuotaBytes.`
+        : 'No default tenant quota is set (FILEVORA_TENANT_QUOTA_BYTES). Per-tenant limits apply only when policy() returns tenantQuotaBytes. Doctor cannot see that callback.',
+      code: quotaSet ? 'OK' : 'DOCTOR_QUOTA_UNSET',
       explanation:
         'Quota limits resolve policy first, then defaults.tenantQuotaBytes. null in policy means unlimited.',
       fix: 'Set FILEVORA_TENANT_QUOTA_BYTES and/or return tenantQuotaBytes from the HTTP policy() callback.',

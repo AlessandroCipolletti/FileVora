@@ -24,6 +24,7 @@ async function computeCurrentSchemaSha256(): Promise<string> {
   for (const dialect of DIALECTS) {
     const statements: string[] = [];
     const stub: Sql = {
+      dialect,
       async exec(statement: string) {
         statements.push(statement);
       },

@@ -10,7 +10,8 @@
  *   REDIS_URL=… FILEVORA_POSTGRES_URL=… node --experimental-strip-types scripts/benchmark-usage.ts
  *   FILEVORA_USAGE_BENCH_FILES=100000  # optional size override
  *
- * Seeds via bulk SQL (not 100k real uploads). Prints cold and warm (cached) latencies.
+ * Seeds via bulk SQL (not 100k real uploads). Prints cold and warm (cached) latencies
+ * and `EXPLAIN (ANALYZE, BUFFERS)` for the counted-bytes aggregate.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -104,6 +105,18 @@ try {
   await sql.close();
   const seedMs = performance.now() - seedStarted;
 
+  const explainSql = await openPostgres(postgresUrl, schema);
+  let explainCountedBytes: string[] = [];
+  try {
+    const rows = await explainSql.all<{ 'QUERY PLAN': string }>(
+      `EXPLAIN (ANALYZE, BUFFERS) SELECT COALESCE(SUM(bytes), 0) AS total FROM filevora_assets WHERE tenant_id = ? AND deleted_at IS NULL AND upload_state <> 'expired' AND upload_state <> 'aborted'`,
+      [principal.tenantId],
+    );
+    explainCountedBytes = rows.map((row) => row['QUERY PLAN'] ?? '');
+  } finally {
+    await explainSql.close();
+  }
+
   const coldStarted = performance.now();
   const cold = await files.getUsage({ principal }, { fresh: true });
   const coldMs = performance.now() - coldStarted;
@@ -123,6 +136,7 @@ try {
         warmCached: warm.cached,
         quotaUsedBytes: cold.quota.usedBytes,
         filesCount: cold.files.count,
+        explainCountedBytes,
         measuredAt: new Date().toISOString(),
       },
       null,

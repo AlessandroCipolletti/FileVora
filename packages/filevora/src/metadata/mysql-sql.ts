@@ -1,3 +1,4 @@
+import { mysqlQuotaLockStore } from './quota-lock.js';
 import { sqlTransactionStore, type Sql } from './sqlite.js';
 
 type Row = Record<string, unknown>;
@@ -24,6 +25,7 @@ export async function openMysql(url: string): Promise<Sql> {
     return rows.map((entry) => normalize(entry as Row));
   };
   return {
+    dialect: 'mysql',
     async exec(statement) {
       const parts = splitStatements(statement);
       await enqueue(async () => {
@@ -45,19 +47,28 @@ export async function openMysql(url: string): Promise<Sql> {
       if (sqlTransactionStore.getStore()) return fn();
       const begin = () =>
         sqlTransactionStore.run(true, async () => {
-          try {
-            await connection.query('BEGIN');
-            const result = await fn();
-            await connection.query('COMMIT');
-            return result;
-          } catch (error) {
+          const locks: string[] = [];
+          return mysqlQuotaLockStore.run(locks, async () => {
             try {
-              await connection.query('ROLLBACK');
-            } catch {
-              // The original error is the one the caller needs.
+              await connection.query('BEGIN');
+              const result = await fn();
+              await connection.query('COMMIT');
+              return result;
+            } catch (error) {
+              try {
+                await connection.query('ROLLBACK');
+              } catch {
+                // The original error is the one the caller needs.
+              }
+              throw error;
+            } finally {
+              // Named locks survive COMMIT. Release only after the reservation
+              // is visible (or rolled back) so the next waiter re-reads it.
+              for (const name of locks) {
+                await connection.query('SELECT RELEASE_LOCK(?)', [name]);
+              }
             }
-            throw error;
-          }
+          });
         });
       const run = chain.then(begin, begin);
       chain = run.then(

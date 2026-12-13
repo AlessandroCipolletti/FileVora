@@ -26,6 +26,7 @@ WHERE session_id IS NOT NULL`;
  */
 export function hostSql(inner: Sql): Sql {
   return {
+    dialect: inner.dialect,
     exec(statement) {
       return inner.exec(rewrite(statement));
     },

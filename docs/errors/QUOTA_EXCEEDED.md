@@ -16,7 +16,7 @@ Counted bytes are originals plus pending uploads (`quota.counts: 'originals'`). 
 
 Chunked `createUpload`, direct upload (grant and completion), URL import once size is known, `createTextFile` (UTF-8 length), and transform / split / merge when they create new counted original rows. Processing variants are never blocked.
 
-Check and reservation run in the same database transaction. Enforcement never uses the Redis usage cache.
+Check and reservation run in the same database transaction. PostgreSQL holds `pg_advisory_xact_lock` for that transaction. MySQL holds `GET_LOCK` until after commit or rollback. SQLite can still overshoot across processes during a file-lock delay. Enforcement never uses the Redis usage cache. A failed URL import stores the same figures on the asset as `filevoraQuotaLimitBytes`, `filevoraQuotaUsedBytes`, `filevoraQuotaRequestedBytes`, and `filevoraQuotaScope` (the thrown error is asynchronous).
 
 ## Error context
 

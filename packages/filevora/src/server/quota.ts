@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { fail } from '../errors/error.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { UploadPolicy } from '../types/index.js';
 import { NOT_TOMBSTONE_PREDICATE } from './live-file.js';
+import { trackMysqlQuotaLock } from '../metadata/quota-lock.js';
 
 /** Where the effective tenant (or owner) limit came from. */
 export type QuotaSource = 'policy' | 'config' | 'none';
@@ -117,7 +119,14 @@ export async function sumCountedBytes(
     excludeFileId?: string;
   },
 ): Promise<number> {
-  const clauses = [`tenant_id = ?`, NOT_TOMBSTONE_PREDICATE];
+  // Expired and aborted rows are terminal and do not reserve storage.
+  // Abort also sets deleted_at; expired (failed import, quarantine) may not.
+  const clauses = [
+    `tenant_id = ?`,
+    NOT_TOMBSTONE_PREDICATE,
+    `upload_state <> 'expired'`,
+    `upload_state <> 'aborted'`,
+  ];
   const params: unknown[] = [input.tenantId];
   if (input.ownerId) {
     clauses.push('owner_id = ?');
@@ -135,6 +144,42 @@ export async function sumCountedBytes(
 }
 
 /**
+ * Serialize quota check + reservation across connections.
+ * Postgres: transaction-scoped advisory lock (released on COMMIT/ROLLBACK).
+ * MySQL: GET_LOCK, released by the driver after COMMIT/ROLLBACK.
+ * SQLite: the file lock around the transaction; a second process can still
+ * overshoot during a short busy-timeout window.
+ * Call inside the transaction that inserts or bumps reserved bytes.
+ */
+export async function lockQuota(sql: Sql, tenantId: string): Promise<void> {
+  const key = quotaLockKey(tenantId);
+  if (sql.dialect === 'postgres') {
+    await sql.get(`SELECT pg_advisory_xact_lock(hashtext(?)::bigint)`, [key]);
+    return;
+  }
+  if (sql.dialect === 'mysql') {
+    const row = await sql.get<{ quota_lock: number | null }>(
+      `SELECT GET_LOCK(?, 30) AS quota_lock`,
+      [key],
+    );
+    if (Number(row?.quota_lock) !== 1) {
+      throw fail('STORAGE_UNAVAILABLE', {
+        message: 'Timed out waiting for the tenant quota lock.',
+      });
+    }
+    trackMysqlQuotaLock(key);
+  }
+}
+
+function quotaLockKey(tenantId: string): string {
+  const digest = createHash('sha256')
+    .update(tenantId)
+    .digest('hex')
+    .slice(0, 32);
+  return `fvq:${digest}`;
+}
+
+/**
  * Enforce tenant and optional owner quotas against counted originals + pending.
  * Call inside the same DB transaction that inserts or bumps reserved bytes.
  */
@@ -148,8 +193,14 @@ export async function assertQuotaLimits(
     excludeFileId?: string;
   },
 ): Promise<void> {
+  const enforceTenant =
+    resolved.tenantLimitBytes !== null && resolved.tenantSource !== 'none';
+  const enforceOwner =
+    resolved.ownerLimitBytes !== null && resolved.ownerSource !== 'none';
+  if (!enforceTenant && !enforceOwner) return;
+  await lockQuota(sql, input.tenantId);
   const incoming = Math.max(0, Math.floor(input.incomingBytes));
-  if (resolved.tenantLimitBytes !== null && resolved.tenantSource !== 'none') {
+  if (enforceTenant && resolved.tenantLimitBytes !== null) {
     const used = await sumCountedBytes(sql, {
       tenantId: input.tenantId,
       ...(input.excludeFileId ? { excludeFileId: input.excludeFileId } : {}),
@@ -165,7 +216,7 @@ export async function assertQuotaLimits(
       });
     }
   }
-  if (resolved.ownerLimitBytes !== null && resolved.ownerSource !== 'none') {
+  if (enforceOwner && resolved.ownerLimitBytes !== null) {
     const used = await sumCountedBytes(sql, {
       tenantId: input.tenantId,
       ownerId: input.ownerId,

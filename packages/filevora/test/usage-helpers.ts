@@ -72,43 +72,97 @@ export async function uploadPng(
   return files.completeUpload(session.id, {}, { principal });
 }
 
-/** Lightweight required-field walk against usage-report.schema.json. */
+type JsonSchema = {
+  type?: string | string[];
+  const?: unknown;
+  enum?: unknown[];
+  required?: string[];
+  properties?: Record<string, JsonSchema>;
+  additionalProperties?: boolean;
+  oneOf?: JsonSchema[];
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  format?: string;
+};
+
+function matchesType(value: unknown, type: string): boolean {
+  if (type === 'null') return value === null;
+  if (type === 'integer')
+    return typeof value === 'number' && Number.isInteger(value);
+  if (type === 'number')
+    return typeof value === 'number' && Number.isFinite(value);
+  if (type === 'string') return typeof value === 'string';
+  if (type === 'boolean') return typeof value === 'boolean';
+  if (type === 'object')
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (type === 'array') return Array.isArray(value);
+  return false;
+}
+
+function assertJsonSchema(
+  value: unknown,
+  schema: JsonSchema,
+  at: string,
+): void {
+  if (schema.oneOf) {
+    const failures: string[] = [];
+    for (const branch of schema.oneOf) {
+      try {
+        assertJsonSchema(value, branch, at);
+        return;
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+    assert.fail(`${at} matched no schema branch: ${failures.join(' | ')}`);
+  }
+  if ('const' in schema) assert.equal(value, schema.const, at);
+  if (schema.enum) assert.ok(schema.enum.includes(value), `${at} enum`);
+  const types = schema.type
+    ? Array.isArray(schema.type)
+      ? schema.type
+      : [schema.type]
+    : [];
+  if (types.length > 0) {
+    assert.ok(
+      types.some((type) => matchesType(value, type)),
+      `${at} expected ${types.join('|')}`,
+    );
+  }
+  if (typeof value === 'number') {
+    if (typeof schema.minimum === 'number')
+      assert.ok(value >= schema.minimum, at);
+    if (typeof schema.maximum === 'number')
+      assert.ok(value <= schema.maximum, at);
+  }
+  if (typeof value === 'string') {
+    if (typeof schema.minLength === 'number')
+      assert.ok(value.length >= schema.minLength, at);
+    if (schema.format === 'date-time')
+      assert.ok(!Number.isNaN(Date.parse(value)), at);
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const record = value as Record<string, unknown>;
+  for (const key of schema.required ?? []) {
+    assert.ok(Object.hasOwn(record, key), `${at}.${key} required`);
+  }
+  if (schema.additionalProperties === false && schema.properties) {
+    for (const key of Object.keys(record)) {
+      assert.ok(schema.properties[key], `${at}.${key} is not in the schema`);
+    }
+  }
+  for (const [key, property] of Object.entries(schema.properties ?? {})) {
+    if (Object.hasOwn(record, key))
+      assertJsonSchema(record[key], property, `${at}.${key}`);
+  }
+}
+
+/** Validate a UsageReport against schemas/usage-report.schema.json. */
 export function assertUsageReportShape(
   report: unknown,
 ): asserts report is UsageReport {
-  assert.ok(report && typeof report === 'object');
-  const value = report as Record<string, unknown>;
-  for (const key of usageSchema.required) {
-    assert.ok(key in value, `missing ${key}`);
-  }
-  assert.equal(value.schemaVersion, 1);
-  assert.equal(typeof value.tenantId, 'string');
-  assert.equal(typeof value.cached, 'boolean');
-  assert.equal(typeof value.generatedAt, 'string');
-  const quota = value.quota as Record<string, unknown>;
-  assert.equal(quota.counts, 'originals');
-  assert.ok(['policy', 'config', 'none'].includes(String(quota.source)));
-  assert.equal(typeof quota.usedBytes, 'number');
-  const storage = value.storage as Record<string, unknown>;
-  for (const key of [
-    'originalBytes',
-    'versionBytes',
-    'pendingBytes',
-    'totalBytes',
-  ]) {
-    assert.equal(typeof storage[key], 'number');
-  }
-  const byType = value.byType as Record<
-    string,
-    { files: number; bytes: number }
-  >;
-  for (const type of ['image', 'video', 'audio', 'document', 'text']) {
-    assert.equal(typeof byType[type]?.files, 'number');
-    assert.equal(typeof byType[type]?.bytes, 'number');
-  }
-  const trash = value.trash as { files: number; bytes: number };
-  assert.equal(typeof trash.files, 'number');
-  assert.equal(typeof trash.bytes, 'number');
+  assertJsonSchema(report, usageSchema as JsonSchema, 'UsageReport');
 }
 
 export function assertQuotaContext(error: FileSdkError): void {

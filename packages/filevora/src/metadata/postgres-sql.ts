@@ -35,6 +35,7 @@ export async function openPostgres(
     return result.rows.map((entry) => normalize(entry as Row));
   };
   return {
+    dialect: 'postgres',
     async exec(statement) {
       const parts = splitStatements(statement);
       await enqueue(async () => {

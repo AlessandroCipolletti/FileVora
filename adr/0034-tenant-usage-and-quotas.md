@@ -56,7 +56,13 @@ Classify in the CHANGELOG under **Fixed**. Hosts with no quota see no change.
 
 ### Concurrency
 
-Two parallel uploads that together exceed the limit must not both pass. Count pending (reserved) bytes in the check. Perform check + reservation atomically (transaction or conditional insert). Document the guarantee and its limits (for example a small overshoot window across separate processes on SQLite). Cover with tests on SQLite, PostgreSQL, and MySQL.
+Two parallel uploads that together exceed the limit must not both pass. Count pending (reserved) bytes in the check. Perform check + reservation in one transaction.
+
+**Amendment (post-1.2.0):** a transaction on one connection is not enough. Postgres and MySQL drivers use a single connection with an in-process queue, so two `FileService` instances could both pass. Enforcement now takes a tenant lock inside that transaction:
+
+- PostgreSQL: `pg_advisory_xact_lock`, released on commit or rollback.
+- MySQL: `GET_LOCK`, released after commit or rollback (named locks are not transactional).
+- SQLite: file lock only. Two processes can still both pass during a short busy-timeout window.
 
 ### Interaction with trash
 

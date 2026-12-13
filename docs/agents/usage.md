@@ -38,7 +38,7 @@ With `ownerId`, aggregates (`files`, `byType`, `storage`, `trash`, and `quota.us
 
 ## Enforcement (bug fix in 1.2)
 
-Quota runs on chunked upload, direct upload (grant + complete), URL import, text files, and new originals from transform/split/merge. Variants are never blocked. Check + reservation are transactional; enforcement never reads the usage cache. Error: [`QUOTA_EXCEEDED`](../errors/QUOTA_EXCEEDED.md) with `context.limitBytes`, `usedBytes`, `requestedBytes`, `scope`.
+Quota runs on chunked upload, direct upload (grant + complete), URL import, text files, and new originals from transform/split/merge. Variants are never blocked. Check + reservation are transactional. PostgreSQL and MySQL also lock the tenant for that transaction; SQLite can still overshoot across processes. Enforcement never reads the usage cache. Error: [`QUOTA_EXCEEDED`](../errors/QUOTA_EXCEEDED.md) with `context.limitBytes`, `usedBytes`, `requestedBytes`, `scope`.
 
 ## Config
 

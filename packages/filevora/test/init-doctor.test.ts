@@ -119,6 +119,39 @@ test('doctor names the mode, the storage round trip, and a missing Redis URL', a
     assert.equal(byId.redis?.status, 'fail');
     assert.equal(typeof byId.ffprobe?.code, 'string');
     assert.equal(byId.scanner?.code, 'OK');
+    assert.equal(byId['usage-quota']?.status, 'warn');
+    assert.equal(byId['usage-quota']?.code, 'DOCTOR_QUOTA_UNSET');
+    assert.equal(byId['usage-quota']?.required, false);
+    assert.match(
+      byId['usage-quota']?.message ?? '',
+      /FILEVORA_TENANT_QUOTA_BYTES/,
+    );
+    assert.match(byId['usage-quota']?.message ?? '', /policy\(\)/);
+    const withQuota = await runDoctor(
+      {
+        env: 'test',
+        defaults: { tenantQuotaBytes: 1024 },
+        database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
+        queue: { redisUrl: 'redis://127.0.0.1:1' },
+        storage: {
+          s3: {
+            bucket: 'filevora-test',
+            endpoint: emulator.url,
+            region: 'us-east-1',
+            accessKeyId: 'test',
+            secretAccessKey: 'test-secret-value',
+            forcePathStyle: true,
+          },
+        },
+        runtime: 'long-running',
+      },
+      { FILEVORA_ENV: 'test', NODE_ENV: 'test' },
+    );
+    const setQuota = withQuota.checks.find(
+      (check) => check.id === 'usage-quota',
+    );
+    assert.equal(setQuota?.status, 'pass');
+    assert.equal(setQuota?.code, 'OK');
   } finally {
     await emulator.close();
   }

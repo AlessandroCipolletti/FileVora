@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Failed URL imports no longer keep quota.** A remote import that fails after bytes were recorded now clears those bytes and is excluded from `quota.usedBytes` (`upload_state = 'expired'`). The row stays readable so `get()` can still return `filevoraImportError`, plus `filevoraQuotaLimitBytes`, `filevoraQuotaUsedBytes`, `filevoraQuotaRequestedBytes`, and `filevoraQuotaScope` when the failure is `QUOTA_EXCEEDED`.
+- **Quota checks serialize across database connections.** PostgreSQL takes `pg_advisory_xact_lock` for the tenant inside the reservation transaction. MySQL takes `GET_LOCK` and releases it after commit or rollback. SQLite still relies on its file lock, so two processes can overshoot during a short busy-timeout window.
+- **`filevora doctor` warns when no default tenant quota is set** (`DOCTOR_QUOTA_UNSET`). Host `policy().tenantQuotaBytes` still applies; doctor cannot see that callback.
+
+### Tests
+
+- Quota enforcement covers merge/split, owner-scope `QUOTA_EXCEEDED`, failed URL-import quota release, version presets under a full tenant quota, and two-connection races on PostgreSQL and MySQL.
+- Usage report tests assert `byType` files/bytes (including `other`), exact `versionBytes`, CLI `--all` paging past the 50-tenant page size, React `useUsage` against a live handler, and JSON Schema validation of `UsageReport`.
+- `scripts/benchmark-usage.ts` records `EXPLAIN (ANALYZE, BUFFERS)` for the quota aggregate; [docs/benchmarks/usage.md](docs/benchmarks/usage.md) includes a measured plan that uses a usage index.
+
 ## 1.3.1 - 2026-12-13
 
 ### Fixed
