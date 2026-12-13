@@ -794,6 +794,40 @@ function progressEventProperties(): Record<string, unknown> {
           url: { type: 'string', minLength: 1 },
           mime: { type: 'string', minLength: 1 },
           bytes: { type: 'integer', minimum: 0 },
+          hls: {
+            description:
+              'Experimental (ADR 0030): HLS package details, on versions.hls only. Never a URL.',
+            type: 'object',
+            required: [
+              'packageId',
+              'segmentSeconds',
+              'segmentFormat',
+              'audio',
+              'renditions',
+            ],
+            additionalProperties: true,
+            properties: {
+              packageId: { type: 'string', minLength: 1 },
+              segmentSeconds: { type: 'integer', minimum: 1 },
+              segmentFormat: { type: 'string', enum: ['fmp4', 'ts'] },
+              audio: { type: 'string', enum: ['shared', 'muxed', 'none'] },
+              renditions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['name', 'width', 'height', 'bitrate'],
+                  additionalProperties: true,
+                  properties: {
+                    name: { type: 'string', minLength: 1 },
+                    width: { type: 'integer', minimum: 1 },
+                    height: { type: 'integer', minimum: 1 },
+                    bitrate: { type: 'integer', minimum: 0 },
+                    codecs: { type: 'string', minLength: 1 },
+                  },
+                },
+              },
+            },
+          },
         },
       },
     },

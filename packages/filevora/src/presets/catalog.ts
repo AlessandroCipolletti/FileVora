@@ -365,6 +365,22 @@ export function publishesHls(preset: NamedPreset): boolean {
   );
 }
 
+/**
+ * True when the preset's only work is one `video.hls` package (`video-hls`, a
+ * custom preset with a lone `video.hls`, or the synthesized `hls` transform
+ * preset). Such work runs as job type `hls`. @experimental
+ */
+export function isHlsOnlyPreset(preset: NamedPreset): boolean {
+  const [output] = preset.outputs;
+  return (
+    preset.outputs.length === 1 &&
+    output !== undefined &&
+    output.operations.length === 1 &&
+    output.operations[0] !== undefined &&
+    isHlsOperation(output.operations[0].op)
+  );
+}
+
 function withThumbnailWidth(
   preset: NamedPreset,
   thumbnailWidth: number,

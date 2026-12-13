@@ -325,11 +325,17 @@ async function publishVideo(
       '+faststart',
       target,
     );
-    await runFfmpeg(input.ffmpeg, args, {
-      timeoutMs: input.timeoutMs,
-      signal: input.signal,
-      durationMs: probe.durationMs,
-    });
+    // The pid lets `cancelJob` stop the encode (as for the legacy video path).
+    try {
+      await runFfmpeg(input.ffmpeg, args, {
+        timeoutMs: input.timeoutMs,
+        signal: input.signal,
+        durationMs: probe.durationMs,
+        onPid: (pid) => void recordRunnerPid(input.jobId, pid).catch(() => {}),
+      });
+    } finally {
+      await recordRunnerPid(input.jobId, null).catch(() => undefined);
+    }
     const body = readFileSync(target);
     const probed = await probeMedia(input.ffprobe, target, input.timeoutMs);
     await insertVariant(input, {

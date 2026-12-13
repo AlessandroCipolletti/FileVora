@@ -23,6 +23,8 @@ export const FILE_STATE_JOB_TYPES = new Set([
   'pdf.merge',
   'pdf.split',
   'test.hold',
+  // @experimental HLS output (ADR 0030).
+  'hls',
 ]);
 
 const ERROR_MESSAGE_MAX = 500;

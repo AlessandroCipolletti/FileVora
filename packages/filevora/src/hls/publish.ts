@@ -63,6 +63,12 @@ export interface PublishHlsInput {
   /** 0..1 over encode (to 0.9), upload and publish. */
   onProgress?: (ratio: number) => void;
   onPid?: (pid: number) => void;
+  /**
+   * Runs inside the switch transaction, after the file row is locked. Throw
+   * (e.g. `CANCELLED` when the job was cancelled meanwhile) to keep the
+   * previous package: nothing is switched and the new prefix is removed.
+   */
+  beforeSwitch?: () => Promise<void>;
   /** `processing.tempDir`; default `os.tmpdir()`. */
   tempDir?: string;
   /** @internal Called with the job's temp directory (tests measure local disk use). */
@@ -313,6 +319,7 @@ export async function publishHlsPackage(
           message: 'The file was deleted or moved to trash during HLS output.',
         });
       }
+      await input.beforeSwitch?.();
       const rows = await sql.all<{ metadata_json: string | null }>(
         `SELECT metadata_json FROM variants WHERE file_id = ? AND name = ?`,
         [file.id, HLS_VERSION_NAME],

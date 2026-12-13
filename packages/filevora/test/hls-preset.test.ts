@@ -546,7 +546,7 @@ test(
 
       // The file's preset is now the synthesized `hls`: a reprocess without
       // a preset keeps the ready package, a forced one re-encodes with the
-      // config defaults (the transform's options live only on its job).
+      // last transform's options (read back from its `hls` job).
       assert.equal(two.preset, 'hls');
       const kept = await h.files.reprocessFile(uploaded.id, {}, ctx);
       assert.equal(kept.state, 'succeeded', JSON.stringify(kept));

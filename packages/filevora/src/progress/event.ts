@@ -1,3 +1,4 @@
+import type { HlsVersionDetails } from '../types/index.js';
 import type { ProgressDescription } from './description.js';
 
 /** One progress shape for upload, remote download, encoding, and transforms. */
@@ -12,7 +13,8 @@ export const PROGRESS_EVENT_FIELDS = {
   quiet: 'boolean',
   terminal: 'boolean',
   errorCode: 'string?',
-  versions: 'Record<version, { version, status, url?, mime?, bytes? }>?',
+  versions:
+    'Record<version, { version, status, url?, mime?, bytes?, hls? }>? (hls: experimental package details on versions.hls)',
   description:
     '{ status: pending | done | failed, terminal: boolean, errorCode?: DESCRIPTION_FAILED }? (only when a description was requested)',
 } as const;
@@ -30,6 +32,11 @@ export interface ProgressVersion {
   url?: string;
   mime?: string;
   bytes?: number;
+  /**
+   * @experimental HLS output (ADR 0030). Package details, on `versions.hls`
+   * only. Carries no URL, so stored events keep it.
+   */
+  hls?: HlsVersionDetails;
 }
 
 export interface ProgressEvent {

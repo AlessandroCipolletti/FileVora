@@ -27,7 +27,7 @@ The following surfaces are **not** covered by semver and may change in any minor
 ## Semantic versioning rules
 
 - **Patch (`1.0.x`)**: bug fixes, security fixes, documentation updates, internal refactors, and dependency updates that preserve public behavior and types.
-- **Minor (`1.x.0`)**: backwards-compatible additions, including new package exports or optional config options, new HTTP routes or optional request/response fields, new optional properties on `ProgressEvent` or `WebhookBody` (consumers must ignore unknown properties and unknown webhook event types), new CLI commands or flags, additive database migrations, and new deprecations.
+- **Minor (`1.x.0`)**: backwards-compatible additions, including new package exports or optional config options, new HTTP routes or optional request/response fields, new optional properties on `ProgressEvent` or `WebhookBody` (consumers must ignore unknown properties and unknown webhook event types), new job types (`JobSummary.type` and `job.failed` `jobType` are open strings; consumers need a default branch, see [docs/jobs.md](jobs.md#unknown-job-types)), new CLI commands or flags, additive database migrations, and new deprecations.
 - **Major (`2.0.0+`)**: breaking changes, including removing or renaming public exports, types, routes, fields, env vars, or CLI flags; changing existing error codes or HTTP status codes; changing `schemaVersion` or the webhook signature scheme; removing deprecated items; non-additive database schema changes; or raising the minimum Node.js version.
 
 ## 1.x deprecation policy

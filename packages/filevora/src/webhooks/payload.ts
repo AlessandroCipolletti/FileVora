@@ -204,11 +204,10 @@ export async function webhookProgress(
   for (const variant of variants) {
     // HLS master URL (package-scoped token), never `/content/{token}`. A
     // pre-1.4 custom version named `hls` has no package and keeps its URL.
-    const packageId =
-      variant.name === 'hls'
-        ? readHlsMetadata(variant.metadata_json)?.packageId
-        : undefined;
-    if (packageId) {
+    const hls =
+      variant.name === 'hls' ? readHlsMetadata(variant.metadata_json) : null;
+    const packageId = hls?.packageId;
+    if (hls && packageId) {
       versions[variant.name] = {
         version: variant.name,
         status: 'ready',
@@ -223,6 +222,14 @@ export async function webhookProgress(
         }),
         mime: variant.mime,
         bytes: variant.bytes,
+        // @experimental Package details (no URLs: stored events keep them).
+        hls: {
+          packageId,
+          segmentSeconds: hls.segmentSeconds,
+          segmentFormat: hls.segmentFormat,
+          audio: hls.audio,
+          renditions: hls.renditions.map((rendition) => ({ ...rendition })),
+        },
       };
       continue;
     }

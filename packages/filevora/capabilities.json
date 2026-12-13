@@ -3000,7 +3000,7 @@
       "quiet": "boolean",
       "terminal": "boolean",
       "errorCode": "string?",
-      "versions": "Record<version, { version, status, url?, mime?, bytes? }>?",
+      "versions": "Record<version, { version, status, url?, mime?, bytes?, hls? }>? (hls: experimental package details on versions.hls)",
       "description": "{ status: pending | done | failed, terminal: boolean, errorCode?: DESCRIPTION_FAILED }? (only when a description was requested)"
     }
   }

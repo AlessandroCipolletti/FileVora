@@ -95,6 +95,15 @@ import {
   type HlsTarget,
 } from '../hls/delivery.js';
 import { HLS_MIME } from '../hls/keys.js';
+import {
+  findHlsOnlyPreset,
+  HLS_JOB_TYPE,
+  hlsJobOptions,
+  hlsJobPayload,
+  hlsPresetOptions,
+  lastTransformHlsOptions,
+  stateAfterHlsStop,
+} from '../hls/job.js';
 import { hlsMasterUrl, verifyHlsToken } from '../security/hls-token.js';
 import { measureOriginal } from '../transform/apply.js';
 import {
@@ -157,6 +166,7 @@ import type {
 import type { FileTransformInput } from '../transform/schema.js';
 import type { DoctorReport } from '../diagnostics/doctor.js';
 import {
+  isHlsOnlyPreset,
   listPresets,
   publishesHls,
   type PresetSummary,
@@ -465,6 +475,7 @@ export class FileService {
         url: variant.url,
         mime: variant.mimeType,
         bytes: variant.bytes,
+        ...(variant.hls ? { hls: variant.hls } : {}),
       };
     }
     return versions;
@@ -526,23 +537,33 @@ export class FileService {
     input: { delayMs?: number; transforms?: MediaTransform[] } = {},
     ctx: RequestContext,
   ): Promise<ProcessingJob> {
-    await this.get(fileId, ctx);
+    const record = await this.get(fileId, ctx);
     if (input.delayMs !== undefined && this.config.env !== 'test') {
       throw fail('INVALID_RECIPE', {
         message: 'delayMs is only available when env is test.',
       });
     }
     if (input.transforms) assertRecipe(input.transforms);
+    // A file whose preset is only an HLS package re-runs it as an `hls` job.
+    const hlsPreset =
+      input.delayMs === undefined && !input.transforms
+        ? findHlsOnlyPreset(
+            record.preset || this.config.defaults.preset,
+            this.config.presets,
+          )
+        : undefined;
     const type =
       input.delayMs !== undefined
         ? 'test.hold'
         : input.transforms
           ? 'recipe'
-          : 'preset';
+          : hlsPreset
+            ? HLS_JOB_TYPE
+            : 'preset';
     const now = nowIso();
     const sync = this.config.processing.mode === 'sync';
     const jobId = sync ? `inline_${fileId}` : createId('job');
-    if (!sync && type === 'preset') {
+    if (!sync && (type === 'preset' || type === HLS_JOB_TYPE)) {
       // The upload's automatic preset job uses the per-file id
       // `preset_${fileId}`. While it is still queued or running, join it: its
       // worker writes the final state. Once it has finished, BullMQ keeps the
@@ -572,11 +593,18 @@ export class FileService {
       fileId,
       tenantId: ctx.principal.tenantId,
       type,
-      payload: {
-        schemaVersion: 1,
-        ...(input.delayMs === undefined ? {} : { delayMs: input.delayMs }),
-        ...(input.transforms ? { transforms: input.transforms } : {}),
-      },
+      payload: hlsPreset
+        ? hlsJobPayload({
+            preset: hlsPreset.name,
+            hls: await this.hlsOptionsFor(hlsPreset, fileId, ctx),
+            // Like a `preset` job: a ready package is kept.
+            onlyFailed: true,
+          })
+        : {
+            schemaVersion: 1,
+            ...(input.delayMs === undefined ? {} : { delayMs: input.delayMs }),
+            ...(input.transforms ? { transforms: input.transforms } : {}),
+          },
       maxAttempts: this.config.queue.maxAttempts,
       requestedBy: ctx.principal.id,
     });
@@ -1118,8 +1146,14 @@ export class FileService {
     );
     if (expanded.mode === 'versions') {
       const now = nowIso();
+      // A lone `video.hls` (or an HLS-only preset) is its own job type; the
+      // transform's options travel on the job, so a retry encodes the same.
+      // It gets its own job id in sync mode too: a later reprocess reads the
+      // options back from that row (`inline_{fileId}` keeps its first type
+      // and descriptor).
+      const hlsOnly = isHlsOnlyPreset(expanded.preset);
       const jobId =
-        this.config.processing.mode === 'sync'
+        this.config.processing.mode === 'sync' && !hlsOnly
           ? `inline_${assetId}`
           : createId('job');
       await (
@@ -1140,20 +1174,27 @@ export class FileService {
         id: jobId,
         fileId: assetId,
         tenantId: ctx.principal.tenantId,
-        type: 'preset',
-        payload: {
-          schemaVersion: 1,
-          preset: expanded.preset.name,
-          ...(expanded.preset.name === 'frames' ||
-          expanded.preset.name === 'pdf-stills' ||
-          expanded.preset.name === 'audio-tools' ||
-          expanded.preset.name === HLS_TRANSFORM_PRESET
-            ? { outputs: expanded.preset.outputs }
-            : {}),
-          // An HLS transform always encodes a new package (other options
-          // than the stored one are the usual reason to send it).
-          ...(publishesHls(expanded.preset) ? { onlyFailed: false } : {}),
-        },
+        type: hlsOnly ? HLS_JOB_TYPE : 'preset',
+        payload: hlsOnly
+          ? hlsJobPayload({
+              preset: expanded.preset.name,
+              hls: hlsPresetOptions(expanded.preset),
+              // A transform always encodes a new package.
+              onlyFailed: false,
+            })
+          : {
+              schemaVersion: 1,
+              preset: expanded.preset.name,
+              ...(expanded.preset.name === 'frames' ||
+              expanded.preset.name === 'pdf-stills' ||
+              expanded.preset.name === 'audio-tools' ||
+              expanded.preset.name === HLS_TRANSFORM_PRESET
+                ? { outputs: expanded.preset.outputs }
+                : {}),
+              // An HLS transform always encodes a new package (other options
+              // than the stored one are the usual reason to send it).
+              ...(publishesHls(expanded.preset) ? { onlyFailed: false } : {}),
+            },
         maxAttempts: this.config.queue.maxAttempts,
         requestedBy: ctx.principal.id,
       });
@@ -1531,25 +1572,40 @@ export class FileService {
       job.state === 'lost'
     )
       return job;
-    await stopRunner(jobId);
-    await removeProcessingJob({
-      env: this.config.env,
-      redisUrl: this.config.queue.redisUrl,
-      id: jobId,
-      scope: queueScope(this.config),
-    });
+    // The cancelled row (and the file state) is written before FFmpeg is
+    // stopped, so the worker that sees FFmpeg exit finds the row cancelled
+    // and never records the stop as a failure.
     const sql = await this.db();
     const { touchJobRow, FILE_STATE_JOB_TYPES } =
       await import('../jobs/store.js');
     await sql.transaction(async () => {
       // Describe and webhook jobs do not own the file's processing state.
       if (FILE_STATE_JOB_TYPES.has(job.type)) {
+        // A cancelled `hls` job leaves the file's other versions (and any
+        // previous package) in place: `partially_ready` when one is ready.
+        const state =
+          job.type === HLS_JOB_TYPE
+            ? await stateAfterHlsStop(sql, job.fileId)
+            : 'failed';
         await sql.run(
-          `UPDATE files SET processing_state = 'failed', updated_at = ? WHERE id = ?`,
-          [nowIso(), job.fileId],
+          `UPDATE files SET processing_state = ?, updated_at = ? WHERE id = ?`,
+          [state, nowIso(), job.fileId],
         );
       }
       await touchJobRow(sql, jobId, { state: 'cancelled' });
+    });
+    await stopRunner(jobId).catch(() => undefined);
+    // A running job is locked by its worker and cannot be removed (BullMQ
+    // throws); it was stopped through its runner and sees the cancelled row.
+    await removeProcessingJob({
+      env: this.config.env,
+      redisUrl: this.config.queue.redisUrl,
+      id: jobId,
+      scope: queueScope(this.config),
+    }).catch((error: unknown) => {
+      if (!(error instanceof Error && /\blocked\b/i.test(error.message))) {
+        throw error;
+      }
     });
     return this.getJob(jobId, ctx);
   }
@@ -1719,28 +1775,43 @@ export class FileService {
       sql,
       ctx.principal.tenantId,
       fileId,
-      ['preset', 'recipe'],
+      ['preset', 'recipe', HLS_JOB_TYPE],
     );
     if (active) return active;
 
     const onlyFailed = options.onlyFailed !== false;
-    if (options.preset) {
+    // HLS-only presets (`video-hls`, a custom lone `video.hls`, or the `hls`
+    // preset a `video.hls` transform left) run as an `hls` job. HLS is added
+    // next to the file's versions, so an explicit HLS preset does not replace
+    // the file's preset: a later plain reprocess still runs the main preset.
+    const hlsPreset = findHlsOnlyPreset(
+      options.preset || record.preset || this.config.defaults.preset,
+      this.config.presets,
+    );
+    if (options.preset && !hlsPreset) {
       await sql.run(
         `UPDATE files SET preset = ?, updated_at = ? WHERE id = ?`,
         [options.preset, nowIso(), fileId],
       );
     }
     const jobId = createId('job');
+    const jobType = hlsPreset ? HLS_JOB_TYPE : 'preset';
     await this.dispatchMarkedQueued({
       id: jobId,
       fileId,
       tenantId: ctx.principal.tenantId,
-      type: 'preset',
-      payload: {
-        schemaVersion: 1,
-        onlyFailed,
-        ...(options.preset ? { preset: options.preset } : {}),
-      },
+      type: jobType,
+      payload: hlsPreset
+        ? hlsJobPayload({
+            preset: hlsPreset.name,
+            hls: await this.hlsOptionsFor(hlsPreset, fileId, ctx),
+            onlyFailed,
+          })
+        : {
+            schemaVersion: 1,
+            onlyFailed,
+            ...(options.preset ? { preset: options.preset } : {}),
+          },
       maxAttempts: this.config.queue.maxAttempts,
       requestedBy: ctx.principal.id,
     });
@@ -1757,7 +1828,7 @@ export class FileService {
       id: jobId,
       fileId,
       tenantId: ctx.principal.tenantId,
-      type: 'preset',
+      type: jobType,
       state: this.config.processing.mode === 'sync' ? 'succeeded' : 'queued',
       attempts: 0,
       maxAttempts: this.config.queue.maxAttempts,
@@ -1968,11 +2039,27 @@ export class FileService {
       Number(row.describe_requested) === 1 &&
       row.description_status === 'pending';
     const meta = safeMeta(row.metadata_json);
+    // `hls` jobs from a reprocess or a transform have their own ids: find
+    // them in the job table so trash stops their FFmpeg too.
+    const hlsJobIds = (
+      await (
+        await this.db()
+      )
+        .all<{ id: string }>(
+          `SELECT id FROM filevora_jobs
+           WHERE tenant_id = ? AND file_id = ? AND type = ? AND state IN ('queued', 'running')`,
+          [row.tenant_id, row.id, HLS_JOB_TYPE],
+        )
+        .catch(() => [])
+    ).map((job) => job.id);
     const encodeJobIds = [
       ...new Set(
-        [`preset_${row.id}`, `inline_${row.id}`, meta.filevoraJobId].filter(
-          (id): id is string => Boolean(id),
-        ),
+        [
+          `preset_${row.id}`,
+          `inline_${row.id}`,
+          meta.filevoraJobId,
+          ...hlsJobIds,
+        ].filter((id): id is string => Boolean(id)),
       ),
     ];
     const describeJobIds = [
@@ -2047,6 +2134,61 @@ export class FileService {
   }
 
   /**
+   * Restore after trash stopped an `hls` job (upload, reprocess, or
+   * transform): queue it again with the options it had, under a new id.
+   * False when the file's newest processing job was not `hls`.
+   */
+  private async resumeHlsAfterRestore(
+    row: FileRow,
+    ctx: RequestContext,
+  ): Promise<boolean> {
+    const sql = await this.db();
+    const { FILE_STATE_JOB_TYPES } = await import('../jobs/store.js');
+    const types = [...FILE_STATE_JOB_TYPES];
+    const last = await sql.get<{ type: string; descriptor_json: string }>(
+      `SELECT type, descriptor_json FROM filevora_jobs
+       WHERE tenant_id = ? AND file_id = ? AND type IN (${types.map(() => '?').join(', ')})
+       ORDER BY queued_at DESC, id DESC
+       LIMIT 1`,
+      [row.tenant_id, row.id, ...types],
+    );
+    if (!last || last.type !== HLS_JOB_TYPE) return false;
+    let payload: Record<string, unknown>;
+    try {
+      const descriptor = JSON.parse(last.descriptor_json) as Record<
+        string,
+        unknown
+      >;
+      const { recipeId, options } = hlsJobOptions(
+        descriptor,
+        row.preset,
+        this.config.presets,
+      );
+      payload = hlsJobPayload({
+        preset: recipeId,
+        hls: options,
+        // The interrupted job's own choice (a transform forces a new package).
+        onlyFailed: descriptor.onlyFailed !== false,
+      });
+    } catch {
+      return false;
+    }
+    await this.dispatchMarkedQueued({
+      id:
+        this.config.processing.mode === 'sync'
+          ? `inline_${row.id}`
+          : createId('job'),
+      fileId: row.id,
+      tenantId: ctx.principal.tenantId,
+      type: HLS_JOB_TYPE,
+      payload,
+      maxAttempts: this.config.queue.maxAttempts,
+      requestedBy: ctx.principal.id,
+    });
+    return true;
+  }
+
+  /**
    * After restore: clear the trash-interrupt flag and re-queue preset/describe
    * work when trash stopped an in-flight job. Transform interrupts stay queued
    * for the host to re-trigger (job payload was cancelled with the queue job).
@@ -2071,7 +2213,9 @@ export class FileService {
         row.processing_state === 'retrying' ||
         row.processing_state === 'partially_ready' ||
         row.processing_state === 'failed';
-      if (needsProcessing) {
+      if (needsProcessing && (await this.resumeHlsAfterRestore(row, ctx))) {
+        // The interrupted work was an `hls` job: it runs again as one.
+      } else if (needsProcessing) {
         const mime = row.detected_mime || row.declared_mime || '';
         const queued = await this.enqueuePreset(fileId, mime, ctx);
         if (!queued) {
@@ -4805,6 +4949,28 @@ export class FileService {
     }
   }
 
+  /**
+   * `video.hls` options for an `hls` job. The synthesized transform preset
+   * `hls` has none of its own: reuse the newest HLS transform's options.
+   */
+  private async hlsOptionsFor(
+    preset: import('../presets/catalog.js').NamedPreset,
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<import('../hls/options.js').VideoHlsOptions> {
+    if (
+      preset.name === HLS_TRANSFORM_PRESET &&
+      !Object.hasOwn(this.config.presets, HLS_TRANSFORM_PRESET)
+    ) {
+      return lastTransformHlsOptions(
+        await this.db(),
+        ctx.principal.tenantId,
+        fileId,
+      ).catch(() => ({}));
+    }
+    return hlsPresetOptions(preset);
+  }
+
   private async enqueuePreset(
     fileId: string,
     mime: string,
@@ -4815,20 +4981,27 @@ export class FileService {
     ).get<{ preset: string | null }>('SELECT preset FROM files WHERE id = ?', [
       fileId,
     ]);
-    const action = presetQueueAction(
-      row?.preset || this.config.defaults.preset,
-      mime,
-      this.config.presets,
-    );
+    const presetName = row?.preset || this.config.defaults.preset;
+    const action = presetQueueAction(presetName, mime, this.config.presets);
     if (action === 'skip') return false;
     await this.queueWebhook(fileId, ctx, 'upload.completed');
     const sync = this.config.processing.mode === 'sync';
+    // An HLS-only preset (`video-hls` or a custom lone `video.hls`) runs as
+    // job type `hls`. The id stays `preset_{fileId}` so joining, trash, and
+    // transform keep finding the upload's job.
+    const hlsPreset = findHlsOnlyPreset(presetName, this.config.presets);
     await this.dispatchJob({
       id: sync ? `inline_${fileId}` : `preset_${fileId}`,
       fileId,
       tenantId: ctx.principal.tenantId,
-      type: 'preset',
-      payload: { schemaVersion: 1 },
+      type: hlsPreset ? HLS_JOB_TYPE : 'preset',
+      payload: hlsPreset
+        ? hlsJobPayload({
+            preset: hlsPreset.name,
+            hls: await this.hlsOptionsFor(hlsPreset, fileId, ctx),
+            onlyFailed: false,
+          })
+        : { schemaVersion: 1 },
       maxAttempts: this.config.queue.maxAttempts,
       requestedBy: ctx.principal.id,
     });

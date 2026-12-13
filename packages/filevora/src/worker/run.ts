@@ -19,6 +19,9 @@ import { publishMediaLibrary } from '../processors/media-library.js';
 import { invalidateDeliveryCache } from '../security/delivery-cache.js';
 import { invalidateUsageCache } from '../security/usage-cache.js';
 import { publishNamedPreset } from '../presets/publish.js';
+import { HLS_JOB_TYPE, hlsJobOptions, stateAfterHlsStop } from '../hls/job.js';
+import { resolveHlsOptions } from '../hls/options.js';
+import { publishHlsPackage } from '../hls/publish.js';
 import { findPreset } from '../presets/catalog.js';
 import {
   framePresetFromPayload,
@@ -37,6 +40,8 @@ import {
   processingQueue,
   processingQueueName,
   queueScope,
+  recordProcessingProgress,
+  recordRunnerPid,
   startProcessingWorker,
 } from '../queue/processing-queue.js';
 import { JOB_SCHEMA_VERSION } from '../version.js';
@@ -280,6 +285,16 @@ async function executeJobInner(
   const data = job.data;
   const jobId = job.id;
   const { touchJobRow, SYSTEM_JOB_TYPES } = await import('../jobs/store.js');
+  // An `hls` job cancelled while queued (its queue entry could not be
+  // removed in time) must not start. Sync mode reuses `inline_{fileId}`.
+  if (
+    data.type === HLS_JOB_TYPE &&
+    jobId &&
+    config.processing.mode !== 'sync' &&
+    (await jobCancelled(sql, jobId))
+  ) {
+    return { cancelled: true };
+  }
   if (jobId && !SYSTEM_JOB_TYPES.has(data.type)) {
     await touchJobRow(sql, jobId, {
       state: 'running',
@@ -608,6 +623,9 @@ async function executeJobInner(
       if (await fileIsTrashed(sql, data.fileId)) {
         return { skipped: true, reason: 'trashed' };
       }
+      if (data.type === HLS_JOB_TYPE) {
+        return await runHlsJob(sql, storage, config, job, file);
+      }
       if (data.type === 'recipe') {
         const names = await publishRecipe(
           sql,
@@ -879,6 +897,13 @@ async function handleJobFailure(
     if (jobId) await touchJobRow(sql, jobId, { state: 'cancelled' });
     return { skipped: true, reason: 'trashed' };
   }
+  // `cancelJob` already wrote the cancelled job row and the file state, then
+  // stopped FFmpeg: the error is the cancel itself, not a failure to record
+  // (the row was `running` when this attempt started, so only a cancel can
+  // have made it `cancelled`).
+  if (jobId && (await jobCancelled(sql, jobId))) {
+    return { cancelled: true };
+  }
   const sdk = isFileSdkError(error)
     ? error
     : fail('FFMPEG_FAILED', { message: 'The job failed.' });
@@ -919,6 +944,18 @@ async function handleJobFailure(
               [new Date().toISOString(), assetId, data.tenantId],
             );
           }
+          return;
+        }
+        if (data.type === HLS_JOB_TYPE) {
+          // The previous package and the file's other versions stay.
+          await sql.run(
+            `UPDATE files SET processing_state = ?, updated_at = ? WHERE id = ?`,
+            [
+              await stateAfterHlsStop(sql, data.fileId),
+              new Date().toISOString(),
+              data.fileId,
+            ],
+          );
           return;
         }
         await sql.run(
@@ -1068,6 +1105,139 @@ async function ensureDescription(
   await enqueueAssetDescription(sql, storage, config, fileId, {
     allowOriginal: true,
   }).catch(() => undefined);
+}
+
+/**
+ * @experimental Job type `hls` (ADR 0030): encode and publish one HLS package
+ * next to the file's other versions. Progress goes to the same Redis hash as
+ * every processing job (SSE and polling), at most every 2% or 2 s. Cancel and
+ * trash stop FFmpeg through the recorded pid; the publish is also aborted and
+ * re-checks the job row inside its switch transaction, so a package finished
+ * after a cancel never replaces the previous one.
+ */
+async function runHlsJob(
+  sql: Sql,
+  storage: StorageDriver,
+  config: ResolvedConfig,
+  job: RunnableJob,
+  file: {
+    id: string;
+    tenant_id: string;
+    detected_mime: string | null;
+    original_object_key: string | null;
+    preset: string | null;
+  },
+): Promise<Record<string, unknown>> {
+  const data = job.data;
+  const jobId = job.id;
+  const runner = jobId ?? data.fileId;
+  if (!file.detected_mime?.startsWith('video/')) {
+    throw fail('HLS_UNSUPPORTED_SOURCE', {
+      message: 'HLS output needs a video file.',
+    });
+  }
+  // Payloads come from Redis and the database: validated again here.
+  const { recipeId, options } = hlsJobOptions(
+    data.payload,
+    file.preset,
+    config.presets,
+  );
+  const started = Date.now();
+  let lastRatio = -1;
+  let lastAt = 0;
+  // Writes run one after another, so readers never see a ratio go back.
+  let writes: Promise<void> = Promise.resolve();
+  const record = (ratio: number) => {
+    writes = writes
+      .then(() => recordProcessingProgress(data.fileId, ratio, started))
+      .catch(() => undefined);
+    return writes;
+  };
+  const onProgress = (ratio: number) => {
+    const now = Date.now();
+    if (ratio < 1 && ratio - lastRatio < 0.02 && now - lastAt < 2000) return;
+    lastRatio = ratio;
+    lastAt = now;
+    void record(ratio);
+  };
+  // A reprocess must not show the previous run's 100%.
+  await record(0);
+  const stopped = async (): Promise<boolean> =>
+    (jobId !== undefined && (await jobCancelled(sql, jobId))) ||
+    (await fileIsTrashed(sql, data.fileId));
+  const stop = new AbortController();
+  const watch = setInterval(() => {
+    void stopped()
+      .then((yes) => {
+        if (yes) stop.abort();
+      })
+      .catch(() => undefined);
+  }, 500);
+  let published: Awaited<ReturnType<typeof publishHlsPackage>>;
+  try {
+    published = await publishHlsPackage({
+      sql,
+      storage,
+      file: {
+        id: file.id,
+        tenant_id: file.tenant_id,
+        detected_mime: file.detected_mime,
+        original_object_key: file.original_object_key,
+      },
+      options: resolveHlsOptions(options, config.hls),
+      recipeId,
+      ffmpeg: config.processing.ffmpegPath,
+      ffprobe: config.processing.ffprobePath,
+      timeoutMs: config.queue.timeoutSeconds * 1000,
+      maxDurationSeconds: config.processing.videoMaxDurationSeconds,
+      maxOutputHeight: config.processing.videoMaxOutputHeight,
+      jobId: runner,
+      signal: stop.signal,
+      onlyFailed: data.payload.onlyFailed !== false,
+      onProgress,
+      onPid: (pid) => void recordRunnerPid(runner, pid).catch(() => undefined),
+      beforeSwitch: async () => {
+        if (jobId !== undefined && (await jobCancelled(sql, jobId))) {
+          throw fail('CANCELLED');
+        }
+      },
+      ...(config.processing.tempDir
+        ? { tempDir: config.processing.tempDir }
+        : {}),
+    });
+  } finally {
+    clearInterval(watch);
+    await writes;
+    await recordRunnerPid(runner, null).catch(() => undefined);
+  }
+  if (await fileIsTrashed(sql, data.fileId)) {
+    return { skipped: true, reason: 'trashed' };
+  }
+  await commitTerminal(sql, config, data, 'processing.completed', jobId, {
+    fileUpdate: async () => {
+      await sql.run(
+        `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
+        [nowIso(), data.fileId],
+      );
+    },
+  });
+  await record(1);
+  await ensureDescription(sql, storage, config, data.fileId);
+  return {
+    variants: ['hls'],
+    packageId: published.packageId,
+    skipped: published.skipped,
+    processingState: 'ready',
+  };
+}
+
+/** True when `cancelJob` already marked the job row cancelled. */
+async function jobCancelled(sql: Sql, jobId: string): Promise<boolean> {
+  const row = await sql.get<{ state: string }>(
+    'SELECT state FROM filevora_jobs WHERE id = ?',
+    [jobId],
+  );
+  return row?.state === 'cancelled';
 }
 
 /** True when the asset is soft-trashed; workers must not write variants/descriptions. */

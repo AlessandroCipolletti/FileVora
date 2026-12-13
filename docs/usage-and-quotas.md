@@ -12,7 +12,7 @@ Two measures are reported separately so hosts never confuse them:
 | --- | --- |
 | `quota.usedBytes` | What enforcement counts: **originals + pending uploads** (`quota.counts: 'originals'`). Trashed originals still count. |
 | `storage.originalBytes` | Verified original bytes (includes trash). |
-| `storage.versionBytes` | Derived versions / variants in `filevora_asset_versions`. **Not** in the quota under Option A. |
+| `storage.versionBytes` | Derived versions / variants in `filevora_asset_versions`. **Not** in the quota under Option A. HLS packages (experimental version `hls`, the whole package) count here; the quota still counts originals only. |
 | `storage.pendingBytes` | Bytes reserved by uploads still in progress. |
 | `storage.totalBytes` | `originalBytes + versionBytes + pendingBytes`. |
 | `trash.files` / `trash.bytes` | Soft-deleted rows still on the tenant. Empty or purge them to free quota. |
