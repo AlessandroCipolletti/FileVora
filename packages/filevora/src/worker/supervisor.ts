@@ -81,6 +81,14 @@ export function workerConfigOptions(config: ResolvedConfig): FilesOptions {
       minScore: config.search.minScore,
       maxResults: config.search.maxResults,
     },
+    hls: {
+      defaultRenditions: config.hls.defaultRenditions,
+      segmentSeconds: config.hls.segmentSeconds,
+      segmentDelivery: config.hls.segmentDelivery,
+      urlTtlSeconds: config.hls.urlTtlSeconds,
+      segmentUrlTtlSeconds: config.hls.segmentUrlTtlSeconds,
+      bitrates: config.hls.bitrates,
+    },
     webhooks: {
       allowLoopback: config.webhooks.allowLoopback,
       ...(config.webhooks.url ? { url: config.webhooks.url } : {}),

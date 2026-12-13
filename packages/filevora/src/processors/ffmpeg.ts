@@ -38,6 +38,10 @@ interface ProbeStream {
   channels?: number;
   bit_rate?: string;
   pix_fmt?: string;
+  avg_frame_rate?: string;
+  r_frame_rate?: string;
+  side_data_list?: Array<{ rotation?: number }>;
+  tags?: { rotate?: string };
 }
 
 export interface ProbeInfo {
@@ -50,6 +54,33 @@ export interface ProbeInfo {
   channels?: number;
   bitRate?: number;
   hasAlpha?: boolean;
+  /** Frames per second of the first video stream, when ffprobe reports one. */
+  frameRate?: number;
+  /** Display rotation of the first video stream: 90, 180, or 270. Absent when 0. */
+  rotation?: number;
+}
+
+/** `"30000/1001"` → 29.97. Undefined for `0/0`, empty, or non-positive rates. */
+function parseFrameRate(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const [num, den = '1'] = value.split('/');
+  const rate = Number(num) / Number(den);
+  return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+}
+
+/** Display-matrix rotation (side data) or the legacy `rotate` tag, normalised to 0/90/180/270. */
+function streamRotation(stream: ProbeStream | undefined): number {
+  if (!stream) return 0;
+  const side = stream.side_data_list?.find(
+    (entry) => typeof entry.rotation === 'number',
+  )?.rotation;
+  const raw = side ?? Number(stream.tags?.rotate);
+  if (!Number.isFinite(raw)) return 0;
+  const quarter = Math.round(Math.abs(raw) / 90) * 90;
+  const normalised = quarter % 360;
+  return normalised === 90 || normalised === 180 || normalised === 270
+    ? normalised
+    : 0;
 }
 
 export interface MediaTransform {
@@ -155,6 +186,10 @@ export async function probeMedia(
   const durationSec = Number(
     parsed.format?.duration ?? video?.duration ?? audio?.duration ?? 0,
   );
+  const frameRate =
+    parseFrameRate(video?.avg_frame_rate) ??
+    parseFrameRate(video?.r_frame_rate);
+  const rotation = streamRotation(video);
   return {
     durationMs: Number.isFinite(durationSec)
       ? Math.round(durationSec * 1000)
@@ -173,6 +208,8 @@ export async function probeMedia(
     ...(video?.pix_fmt?.includes('yuva') || video?.pix_fmt?.includes('rgba')
       ? { hasAlpha: true }
       : {}),
+    ...(frameRate !== undefined ? { frameRate } : {}),
+    ...(rotation !== 0 ? { rotation } : {}),
   };
 }
 

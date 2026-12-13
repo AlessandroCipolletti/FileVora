@@ -85,6 +85,12 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_EMBEDDING_DIMENSIONS` | `search.embeddingDimensions` | `768` | `experimental` |
 | `FILEVORA_SEMANTIC_SEARCH_MIN_SCORE` | `search.minScore` | `0.65` | `experimental` |
 | `FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS` | `search.maxResults` | `100` | `experimental` |
+| `FILEVORA_HLS_RENDITIONS` | `hls.defaultRenditions` | `360,480,720,1080` | `experimental` |
+| `FILEVORA_HLS_SEGMENT_SECONDS` | `hls.segmentSeconds` | `6` | `experimental` |
+| `FILEVORA_HLS_SEGMENT_DELIVERY` | `hls.segmentDelivery` | `redirect` | `experimental` |
+| `FILEVORA_HLS_URL_TTL_SECONDS` | `hls.urlTtlSeconds` | `14400` | `experimental` |
+| `FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS` | `hls.segmentUrlTtlSeconds` | `300` | `experimental` |
+| `FILEVORA_HLS_BITRATES` | `hls.bitrates` | `built-in` | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `diagnostics.aiEnabled` | `false` | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_PROVIDER` | `diagnostics.aiProvider` | — | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_MODEL` | `diagnostics.aiModel` | — | `experimental` |
@@ -145,4 +151,11 @@ These options are passed in TypeScript (`FilesOptions`) and do not have environm
 - **AI diagnostics (experimental)**: `FILEVORA_DIAGNOSTICS_AI_*` (`diagnostics.aiEnabled`, `diagnostics.aiProvider`, `diagnostics.aiModel`, `diagnostics.aiMaxCostUsd`, `diagnostics.aiRedact`) and `explainError(error, explainer?)` are **experimental** (in-process `Explainer` hook only; no built-in LLM provider client). See `adr/0030-experimental-features.md`.
 - **Delivery & cache**: Private downloads use `FILEVORA_SIGNING_SECRET` (comma-separated for key rotation). `FILEVORA_DEFAULT_VISIBILITY` defaults to `private`. `FILEVORA_DELIVERY_URL_CACHE_ENABLED` defaults to `true`, with TTL `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS` (`300`), stored in Redis under `filevora:delivery:`. See `docs/access-control.md`.
 - **Trash**: `FILEVORA_TRASH_ENABLED` (`trash.enabled`, default `false`) only changes what `DELETE /files/:fileId` / `files.delete()` does — permanent by default, soft-trash when enabled. Explicit trash/restore/purge APIs always work. `FILEVORA_TRASH_RETENTION_DAYS` (`trash.retentionDays`, default `30`, range 1–3650) sets `purge_after` for user trash; retention-trashed files still use `retention.gracePeriodDays`. See [ADR 0033](../adr/0033-trash-and-restore.md).
+- **HLS output (experimental)**: options under `hls` and their `FILEVORA_HLS_*` variables are **experimental** (excluded from the 1.x semver stability promise, [ADR 0030](../adr/0030-experimental-features.md)). Invalid values fail with `INVALID_CONFIG`; the error names the variable and never echoes its value.
+  - `hls.defaultRenditions` (`FILEVORA_HLS_RENDITIONS`, default `360,480,720,1080`): comma-separated short-side targets in pixels, even integers 144–2160, 1–6 unique values. A rendition label is the short side (`720p` on a portrait video is 720x1280). Renditions larger than the source or than `processing.videoMaxOutputHeight` are dropped; the source is never upscaled.
+  - `hls.segmentSeconds` (`FILEVORA_HLS_SEGMENT_SECONDS`, default `6`): segment length, integer 2–10. Keyframes are aligned across renditions on this interval.
+  - `hls.segmentDelivery` (`FILEVORA_HLS_SEGMENT_DELIVERY`, default `redirect`): `redirect` answers segment requests with a short-lived presigned S3 URL; `proxy` streams segment bytes through the SDK.
+  - `hls.urlTtlSeconds` (`FILEVORA_HLS_URL_TTL_SECONDS`, default `14400`): lifetime of the tokenized playlist URL, integer 60–86400.
+  - `hls.segmentUrlTtlSeconds` (`FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS`, default `300`): lifetime of each presigned segment URL in `redirect` mode, integer 30–3600, at most `hls.urlTtlSeconds`.
+  - `hls.bitrates` (`FILEVORA_HLS_BITRATES`, default built-in table): JSON object mapping a short side to a video bitrate in bits per second (100000–50000000), merged over the built-in table `{"360":800000,"480":1400000,"720":2800000,"1080":5000000,"1440":9000000,"2160":16000000}`. Other sizes scale 5 Mbps at 1080p by pixel count, clamped to 200 kbps–20 Mbps.
 - **Remote URL import**: `POST /files/from-url` imports an http or https file URL. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or `FILEVORA_MAX_FILE_BYTES`, whichever is smaller). Private addresses are blocked unless `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (redirects can never target private addresses).

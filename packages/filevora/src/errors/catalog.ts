@@ -313,6 +313,24 @@ export const ERROR_CATALOG = {
       doctor,
     ),
   },
+  /** @experimental Raised by HLS output (ADR 0030). */
+  HLS_UNSUPPORTED_SOURCE: {
+    httpStatus: 422,
+    category: 'processing',
+    retryable: false,
+    message: 'The source cannot be packaged as HLS.',
+    resolution: resolution(
+      'docs/errors/HLS_UNSUPPORTED_SOURCE.md',
+      'HLS output needs a video stream with a picture at least 16 px on its short side and a frame size H.264 can carry (extreme panoramas exceed every level). Audio-only files and images are not supported.',
+      [
+        action('use_audio_preset', 'Use an audio preset for audio-only files.'),
+        action(
+          'inspect_media',
+          'Check the upload is a real video (ffprobe shows a video stream).',
+        ),
+      ],
+    ),
+  },
   PROCESSING_TIMEOUT: {
     httpStatus: 504,
     category: 'processing',

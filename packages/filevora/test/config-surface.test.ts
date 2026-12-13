@@ -128,7 +128,39 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_EMBEDDING_DIMENSIONS: '1536',
   FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: '0.7',
   FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: '50',
+  FILEVORA_HLS_RENDITIONS: '360,720',
+  FILEVORA_HLS_SEGMENT_SECONDS: '4',
+  FILEVORA_HLS_SEGMENT_DELIVERY: 'proxy',
+  FILEVORA_HLS_URL_TTL_SECONDS: '7200',
+  FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS: '120',
+  FILEVORA_HLS_BITRATES: '{"720":3000000}',
 };
+
+test('hls config defaults when unset', () => {
+  const resolved = resolveConfig(
+    {
+      database: { url: 'sqlite://./hls-defaults.sqlite' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
+      storage: { s3: { bucket: 'hls-defaults', region: 'us-east-1' } },
+    },
+    {},
+  );
+  assert.deepEqual(resolved.hls, {
+    defaultRenditions: [360, 480, 720, 1080],
+    segmentSeconds: 6,
+    segmentDelivery: 'redirect',
+    urlTtlSeconds: 14_400,
+    segmentUrlTtlSeconds: 300,
+    bitrates: {
+      '360': 800_000,
+      '480': 1_400_000,
+      '720': 2_800_000,
+      '1080': 5_000_000,
+      '1440': 9_000_000,
+      '2160': 16_000_000,
+    },
+  });
+});
 
 test('trash config defaults when unset', () => {
   const resolved = resolveConfig(

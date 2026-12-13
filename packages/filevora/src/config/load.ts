@@ -8,6 +8,13 @@ import {
   DEFAULT_SEMANTIC_SEARCH_MAX_RESULTS,
   DEFAULT_SEMANTIC_SEARCH_MIN_SCORE,
 } from '../search/defaults.js';
+import {
+  DEFAULT_HLS_BITRATES,
+  DEFAULT_HLS_RENDITIONS,
+  DEFAULT_HLS_SEGMENT_SECONDS,
+  DEFAULT_HLS_SEGMENT_URL_TTL_SECONDS,
+  DEFAULT_HLS_URL_TTL_SECONDS,
+} from '../hls/defaults.js';
 import { fail } from '../errors/error.js';
 import { assertConfiguredPreset } from '../presets/expand.js';
 import { customPresetMap } from '../presets/catalog.js';
@@ -129,6 +136,17 @@ export interface ResolvedConfig {
     embeddingDimensions: number;
     minScore: number;
     maxResults: number;
+  };
+  /** @experimental HLS output (ADR 0030). */
+  hls: {
+    /** Short-side targets, ascending. */
+    defaultRenditions: number[];
+    segmentSeconds: number;
+    segmentDelivery: 'redirect' | 'proxy';
+    urlTtlSeconds: number;
+    segmentUrlTtlSeconds: number;
+    /** Built-in table merged with configured overrides, keyed by short side. */
+    bitrates: Record<string, number>;
   };
   diagnostics: {
     format: 'structured';
@@ -440,6 +458,7 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
           },
         }
       : {}),
+    ...hlsOptionsFromEnv(e),
     diagnostics: {
       ...(e.FILEVORA_DIAGNOSTICS_AI_ENABLED !== undefined
         ? { aiEnabled: e.FILEVORA_DIAGNOSTICS_AI_ENABLED }
@@ -563,6 +582,73 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         }
       : {}),
   };
+}
+
+type ParsedEnv = ReturnType<typeof envSchema.parse>;
+
+/** HLS env vars (experimental). Messages name the variable and never echo its value. */
+function hlsOptionsFromEnv(e: ParsedEnv): Pick<FilesOptions, 'hls'> {
+  if (
+    e.FILEVORA_HLS_RENDITIONS === undefined &&
+    e.FILEVORA_HLS_SEGMENT_SECONDS === undefined &&
+    e.FILEVORA_HLS_SEGMENT_DELIVERY === undefined &&
+    e.FILEVORA_HLS_URL_TTL_SECONDS === undefined &&
+    e.FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS === undefined &&
+    e.FILEVORA_HLS_BITRATES === undefined
+  ) {
+    return {};
+  }
+  return {
+    hls: {
+      ...(e.FILEVORA_HLS_RENDITIONS
+        ? { defaultRenditions: parseRenditionList(e.FILEVORA_HLS_RENDITIONS) }
+        : {}),
+      ...(e.FILEVORA_HLS_SEGMENT_SECONDS !== undefined
+        ? { segmentSeconds: e.FILEVORA_HLS_SEGMENT_SECONDS }
+        : {}),
+      ...(e.FILEVORA_HLS_SEGMENT_DELIVERY
+        ? { segmentDelivery: e.FILEVORA_HLS_SEGMENT_DELIVERY }
+        : {}),
+      ...(e.FILEVORA_HLS_URL_TTL_SECONDS !== undefined
+        ? { urlTtlSeconds: e.FILEVORA_HLS_URL_TTL_SECONDS }
+        : {}),
+      ...(e.FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS !== undefined
+        ? { segmentUrlTtlSeconds: e.FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS }
+        : {}),
+      ...(e.FILEVORA_HLS_BITRATES
+        ? { bitrates: parseBitrateTable(e.FILEVORA_HLS_BITRATES) }
+        : {}),
+    },
+  };
+}
+
+function parseRenditionList(value: string): number[] {
+  const items = splitList(value);
+  if (items.length === 0 || items.some((item) => !/^\d+$/.test(item))) {
+    throw fail('INVALID_CONFIG', {
+      message:
+        'FILEVORA_HLS_RENDITIONS must be a comma-separated list of integers such as 360,720,1080.',
+    });
+  }
+  return items.map((item) => Number(item));
+}
+
+function parseBitrateTable(value: string): Record<string, number> {
+  const message =
+    'FILEVORA_HLS_BITRATES must be a JSON object mapping a short side to bits per second, such as {"720":3000000}.';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw fail('INVALID_CONFIG', { message });
+  }
+  if (!isRecord(parsed)) throw fail('INVALID_CONFIG', { message });
+  const table: Record<string, number> = {};
+  for (const [key, bps] of Object.entries(parsed)) {
+    if (typeof bps !== 'number') throw fail('INVALID_CONFIG', { message });
+    table[key] = bps;
+  }
+  return table;
 }
 
 const THUMBNAIL_WIDTH_MESSAGE =
@@ -866,6 +952,17 @@ export function resolveConfig(
       maxResults:
         input.search?.maxResults ?? DEFAULT_SEMANTIC_SEARCH_MAX_RESULTS,
     },
+    hls: {
+      defaultRenditions: [
+        ...(input.hls?.defaultRenditions ?? DEFAULT_HLS_RENDITIONS),
+      ].sort((a, b) => a - b),
+      segmentSeconds: input.hls?.segmentSeconds ?? DEFAULT_HLS_SEGMENT_SECONDS,
+      segmentDelivery: input.hls?.segmentDelivery ?? 'redirect',
+      urlTtlSeconds: input.hls?.urlTtlSeconds ?? DEFAULT_HLS_URL_TTL_SECONDS,
+      segmentUrlTtlSeconds:
+        input.hls?.segmentUrlTtlSeconds ?? DEFAULT_HLS_SEGMENT_URL_TTL_SECONDS,
+      bitrates: { ...DEFAULT_HLS_BITRATES, ...(input.hls?.bitrates ?? {}) },
+    },
     diagnostics: {
       format: 'structured',
       aiEnabled: input.diagnostics?.aiEnabled ?? false,
@@ -937,6 +1034,12 @@ export function resolveConfig(
     throw fail('INVALID_CONFIG', {
       message:
         'REDIS_URL is required. Filevora runs processing jobs on BullMQ in a separate worker.',
+    });
+  }
+  if (resolved.hls.segmentUrlTtlSeconds > resolved.hls.urlTtlSeconds) {
+    throw fail('INVALID_CONFIG', {
+      message:
+        'hls.segmentUrlTtlSeconds (FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS) must not exceed hls.urlTtlSeconds (FILEVORA_HLS_URL_TTL_SECONDS).',
     });
   }
   if (resolved.descriptions.enabled && !resolved.descriptions.apiKey) {

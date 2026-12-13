@@ -273,6 +273,13 @@ function envTemplate(databaseUrl?: string): string {
     '# FILEVORA_JOB_FAILED_RETENTION_DAYS=7',
     '# FILEVORA_EVENTS_RETENTION_DAYS=7',
     '# FILEVORA_EVENTS_MAX_WAIT_SECONDS=30',
+    '# HLS output (experimental)',
+    '# FILEVORA_HLS_RENDITIONS=360,480,720,1080',
+    '# FILEVORA_HLS_SEGMENT_SECONDS=6',
+    '# FILEVORA_HLS_SEGMENT_DELIVERY=redirect',
+    '# FILEVORA_HLS_URL_TTL_SECONDS=14400',
+    '# FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS=300',
+    '# FILEVORA_HLS_BITRATES=',
   ];
   return `${lines.join('\n')}\n`;
 }

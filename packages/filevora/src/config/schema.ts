@@ -213,6 +213,39 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    /** @experimental HLS output (ADR 0030). Not covered by the 1.x semver promise. */
+    hls: z
+      .object({
+        defaultRenditions: z
+          .array(
+            z
+              .number()
+              .int()
+              .min(144)
+              .max(2160)
+              .refine((value) => value % 2 === 0, {
+                message: 'HLS renditions must be even numbers.',
+              }),
+          )
+          .min(1)
+          .max(6)
+          .refine((values) => new Set(values).size === values.length, {
+            message: 'HLS renditions must be unique.',
+          })
+          .optional(),
+        segmentSeconds: z.number().int().min(2).max(10).optional(),
+        segmentDelivery: z.enum(['redirect', 'proxy']).optional(),
+        urlTtlSeconds: z.number().int().min(60).max(86_400).optional(),
+        segmentUrlTtlSeconds: z.number().int().min(30).max(3600).optional(),
+        bitrates: z
+          .record(
+            z.string().regex(/^\d{3,4}$/),
+            z.number().int().min(100_000).max(50_000_000),
+          )
+          .optional(),
+      })
+      .strict()
+      .optional(),
     diagnostics: z
       .object({
         aiEnabled: z.boolean().optional(),
@@ -352,6 +385,12 @@ const envShape = {
   FILEVORA_EMBEDDING_DIMENSIONS: byteString.optional(),
   FILEVORA_SEMANTIC_SEARCH_MIN_SCORE: fractionString.optional(),
   FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: byteString.optional(),
+  FILEVORA_HLS_RENDITIONS: z.string().optional(),
+  FILEVORA_HLS_SEGMENT_SECONDS: byteString.optional(),
+  FILEVORA_HLS_SEGMENT_DELIVERY: z.enum(['redirect', 'proxy']).optional(),
+  FILEVORA_HLS_URL_TTL_SECONDS: byteString.optional(),
+  FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS: byteString.optional(),
+  FILEVORA_HLS_BITRATES: z.string().optional(),
   FILEVORA_DIAGNOSTICS_AI_ENABLED: boolString.optional(),
   FILEVORA_DIAGNOSTICS_AI_PROVIDER: z
     .enum(['openai', 'anthropic', 'gemini', 'custom'])
@@ -585,6 +624,36 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_SEMANTIC_SEARCH_MAX_RESULTS: {
     option: 'search.maxResults',
     default: 100,
+    experimental: true,
+  },
+  FILEVORA_HLS_RENDITIONS: {
+    option: 'hls.defaultRenditions',
+    default: '360,480,720,1080',
+    experimental: true,
+  },
+  FILEVORA_HLS_SEGMENT_SECONDS: {
+    option: 'hls.segmentSeconds',
+    default: 6,
+    experimental: true,
+  },
+  FILEVORA_HLS_SEGMENT_DELIVERY: {
+    option: 'hls.segmentDelivery',
+    default: 'redirect',
+    experimental: true,
+  },
+  FILEVORA_HLS_URL_TTL_SECONDS: {
+    option: 'hls.urlTtlSeconds',
+    default: 14_400,
+    experimental: true,
+  },
+  FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS: {
+    option: 'hls.segmentUrlTtlSeconds',
+    default: 300,
+    experimental: true,
+  },
+  FILEVORA_HLS_BITRATES: {
+    option: 'hls.bitrates',
+    default: 'built-in',
     experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_ENABLED: {

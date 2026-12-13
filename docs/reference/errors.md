@@ -25,6 +25,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`FILE_NOT_FOUND`](../errors/FILE_NOT_FOUND.md) | 404 | no |
 | [`FILE_TOO_LARGE`](../errors/FILE_TOO_LARGE.md) | 413 | no |
 | [`FORBIDDEN`](../errors/FORBIDDEN.md) | 403 | no |
+| [`HLS_UNSUPPORTED_SOURCE`](../errors/HLS_UNSUPPORTED_SOURCE.md) | 422 | no |
 | [`IDEMPOTENCY_CONFLICT`](../errors/IDEMPOTENCY_CONFLICT.md) | 409 | no |
 | [`INVALID_CONFIG`](../errors/INVALID_CONFIG.md) | 500 | no |
 | [`INVALID_RECIPE`](../errors/INVALID_RECIPE.md) | 400 | no |

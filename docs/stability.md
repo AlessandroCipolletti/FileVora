@@ -67,6 +67,8 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `jobs.failedRetentionDays` | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `7` | Removes failed jobs from BullMQ after this many days; the DB keeps history ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
 | `events.retentionDays` | `FILEVORA_EVENTS_RETENTION_DAYS` | `7` | Prunes `filevora_events` rows; cursors older than this return `EVENTS_CURSOR_EXPIRED` ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
 | `events.maxWaitSeconds` | `FILEVORA_EVENTS_MAX_WAIT_SECONDS` | `30` | Upper bound for long-polling `GET /events` ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
+| `hls.segmentDelivery` (experimental) | `FILEVORA_HLS_SEGMENT_DELIVERY` | `'redirect'` | HLS segment bytes are served by S3 through 300 s presigned URLs; the SDK never proxies video bytes unless the host opts into `'proxy'`. |
+| `hls.urlTtlSeconds` (experimental) | `FILEVORA_HLS_URL_TTL_SECONDS` | `14400` | Tokenized HLS playlist URLs expire after 4 hours, capped at 86400 s. |
 | `allowRetentionCleanup` (HTTP) | — | `false` | `POST /retention/cleanup` returns `403 FORBIDDEN` unless the host opts in on `createFilesHandler`. |
 | `safety.exif` | `FILEVORA_EXIF_STRIP` | `'gps'` | Strips GPS location metadata from image versions by default. |
 | `remote.allowPrivate` | `FILEVORA_REMOTE_ALLOW_PRIVATE` | `false` | Blocks private, loopback, and cloud metadata IPs on `POST /files/from-url` (SSRF protection). |
