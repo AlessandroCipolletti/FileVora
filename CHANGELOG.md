@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.1 - 2026-12-13
+
 ### Fixed
 
 - **Usage Redis cache keys are scoped by `queueScope`.** Matches BullMQ isolation so parallel workers/tests sharing Redis do not invalidate each other's `filevora:usage:` entries. Empty scope keeps the previous key shape in production.
