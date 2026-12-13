@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.3 - 2026-12-13
+
 ### Added
 
 - **`GET /events/stream` (SSE).** The tenant event log as Server-Sent Events, authorized with `events.read`. Every message carries `id: <cursor>`, so a reconnecting `EventSource` resumes from `Last-Event-ID` without gaps or duplicates. An expired cursor answers `410 EVENTS_CURSOR_EXPIRED` before the stream opens. `listEvents` and `watchEvents` accept an `AbortSignal`.
