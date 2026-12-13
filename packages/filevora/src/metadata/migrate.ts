@@ -53,6 +53,8 @@ export async function migrate(
     dialect === 'mysql'
       ? "ALTER TABLE filevora_asset_tags ADD COLUMN origin VARCHAR(32) NOT NULL DEFAULT 'manual'"
       : "ALTER TABLE filevora_asset_tags ADD COLUMN origin TEXT DEFAULT 'manual'",
+    // 1.4.0 (experimental HLS): per-version JSON details, e.g. `{ "hls": {...} }`.
+    'ALTER TABLE filevora_asset_versions ADD COLUMN metadata_json TEXT',
     ...postMigrateStatements(dialect),
     GRACE_TO_TRASH,
   ]) {

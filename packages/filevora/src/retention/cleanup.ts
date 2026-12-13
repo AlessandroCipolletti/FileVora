@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { sweepStaleHlsPackages } from '../hls/cleanup.js';
 import { tenantPath } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { deleteByPrefix, deleteKeys } from '../storage/batch-delete.js';
@@ -18,6 +19,11 @@ export interface CleanupReport {
   trashPurged: number;
   /** Additive: live files moved into trash (retention grace > 0). */
   filesTrashed: number;
+  /**
+   * Additive, experimental (HLS output): stale HLS packages removed by the
+   * package sweep. 0 in a dry run. Absent when cleanup ran without storage.
+   */
+  hlsPackagesDeleted?: number;
   items: Array<{ fileId: string; bytes: number; reason: string }>;
   orphans: Array<{ path: string; reason: string }>;
 }
@@ -96,6 +102,20 @@ export async function runCleanup(input: {
     }
   }
   const orphans = await orphanFiles(input, now);
+  let hlsPackagesDeleted: number | undefined;
+  if (input.storage) {
+    hlsPackagesDeleted = 0;
+    if (!dryRun) {
+      // A sweep failure must not fail retention; the next run retries.
+      const swept = await sweepStaleHlsPackages({
+        sql: input.sql,
+        storage: input.storage,
+        now: new Date(now),
+        ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+      }).catch(() => undefined);
+      hlsPackagesDeleted = swept?.deletedPackages ?? 0;
+    }
+  }
   if (!dryRun) {
     await removeKeys(
       input,
@@ -142,6 +162,7 @@ export async function runCleanup(input: {
     filesDeleted: dryRun ? 0 : filesDeleted,
     trashPurged: dryRun ? 0 : trashPurged,
     filesTrashed: dryRun ? 0 : filesTrashed,
+    ...(hlsPackagesDeleted !== undefined ? { hlsPackagesDeleted } : {}),
     items: plan.map((item) => ({
       fileId: item.fileId,
       bytes: item.bytes,

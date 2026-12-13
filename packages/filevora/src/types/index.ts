@@ -575,6 +575,11 @@ export interface RetentionReport {
   trashPurged: number;
   /** Live files moved into trash (retention grace > 0). */
   filesTrashed: number;
+  /**
+   * Stale HLS packages removed by the package sweep (0 in a dry run).
+   * @experimental HLS output.
+   */
+  hlsPackagesDeleted?: number;
   items: Array<{
     fileId: string;
     bytes: number;

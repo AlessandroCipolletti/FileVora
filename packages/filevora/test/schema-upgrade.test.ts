@@ -376,6 +376,31 @@ async function assertJobsEventsTables(
   ]);
 }
 
+/** 1.4.0 nullable `filevora_asset_versions.metadata_json` (experimental HLS details). */
+async function assertVersionMetadataColumn(sql: Sql): Promise<void> {
+  const versionId = 'ver_05x_photo_01_thumb';
+  const before = await sql.get<{ metadata_json: string | null }>(
+    'SELECT metadata_json FROM filevora_asset_versions WHERE id = ?',
+    [versionId],
+  );
+  assert.ok(before, 'seeded version row missing after migrate');
+  assert.equal(before.metadata_json, null);
+  const value = JSON.stringify({ hls: { packageId: 'hlp_upgrade_probe' } });
+  await sql.run(
+    'UPDATE filevora_asset_versions SET metadata_json = ? WHERE id = ?',
+    [value, versionId],
+  );
+  const written = await sql.get<{ metadata_json: string | null }>(
+    'SELECT metadata_json FROM filevora_asset_versions WHERE id = ?',
+    [versionId],
+  );
+  assert.equal(written?.metadata_json, value);
+  await sql.run(
+    'UPDATE filevora_asset_versions SET metadata_json = NULL WHERE id = ?',
+    [versionId],
+  );
+}
+
 async function assertGraceMigratedToTrash(sql: Sql): Promise<{
   grace: TrashMigrationRow;
   tombstone: TrashMigrationRow;
@@ -572,6 +597,7 @@ async function verifyUpgrade(options: {
   try {
     await assertUsageIndexes(trashSql, dialect);
     await assertJobsEventsTables(trashSql, dialect);
+    await assertVersionMetadataColumn(trashSql);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
     await trashSql.run(

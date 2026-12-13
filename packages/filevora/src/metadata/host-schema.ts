@@ -120,7 +120,8 @@ CREATE TABLE IF NOT EXISTS filevora_asset_versions (
   duration_ms ${int},
   checksum ${blob} NOT NULL,
   status ${blob} NOT NULL,
-  created_at ${blob} NOT NULL DEFAULT ''
+  created_at ${blob} NOT NULL DEFAULT '',
+  metadata_json ${blob} NULL
 )`.trim();
   const vector = dialect === 'postgres' ? 'BYTEA' : 'BLOB';
   const short = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';

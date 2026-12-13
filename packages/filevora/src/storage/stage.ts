@@ -36,17 +36,20 @@ export async function readAll(
 
 /**
  * Local path for Sharp, FFmpeg, or PDFium.
- * S3 objects are copied into a temp file.
+ * S3 objects are copied into a temp file under `options.dir` (default `os.tmpdir()`).
  */
 export async function materialize(
   storage: StorageDriver,
   key: string,
+  options: { dir?: string } = {},
 ): Promise<{ path: string; cleanup: () => Promise<void> }> {
   if (storage.localPath) {
     return { path: storage.localPath(key), cleanup: async () => undefined };
   }
   const bytes = await readAll(await storage.getObject(key));
-  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-object-'));
+  const dir = mkdtempSync(
+    path.join(options.dir ?? tmpdir(), 'filevora-object-'),
+  );
   const file = path.join(dir, 'object');
   writeFileSync(file, bytes);
   return {
