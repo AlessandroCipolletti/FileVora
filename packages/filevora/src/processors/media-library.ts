@@ -8,6 +8,7 @@ import type { StorageDriver } from '../types/index.js';
 import { materialize } from '../storage/stage.js';
 import { isAudioOnlyProbe, probeMedia, runFfmpeg } from './ffmpeg.js';
 import { loadSharp, pngFromHeic } from './image.js';
+import { claimVariantWrite } from './variant-slot.js';
 
 const IMAGE_HD = 5000;
 const IMAGE_STD = 2500;
@@ -33,17 +34,32 @@ export async function publishMediaLibrary(
   file: MediaFile,
   paths: { ffmpeg: string; ffprobe: string },
   limits: { timeoutMs: number; maxPixels: number },
+  onlyFailed = true,
 ): Promise<string[]> {
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const mime = file.detected_mime ?? '';
   if (mime.startsWith('image/')) {
-    return publishImages(sql, storage, file, limits.maxPixels);
+    return publishImages(sql, storage, file, limits.maxPixels, onlyFailed);
   }
   if (mime.startsWith('audio/')) {
-    return publishAudio(sql, storage, file, paths, limits.timeoutMs);
+    return publishAudio(
+      sql,
+      storage,
+      file,
+      paths,
+      limits.timeoutMs,
+      onlyFailed,
+    );
   }
   if (mime.startsWith('video/')) {
-    return publishVideo(sql, storage, file, paths, limits.timeoutMs);
+    return publishVideo(
+      sql,
+      storage,
+      file,
+      paths,
+      limits.timeoutMs,
+      onlyFailed,
+    );
   }
   throw fail('TRANSFORM_REJECTED', {
     message: `media-library does not apply to ${mime || 'this file'}.`,
@@ -62,8 +78,16 @@ async function storeVariant(
     width?: number;
     height?: number;
     durationMs?: number;
+    onlyFailed?: boolean;
   },
 ): Promise<void> {
+  const write = await claimVariantWrite(sql, {
+    fileId: file.id,
+    name: input.name,
+    recipeId: 'media-library',
+    onlyFailed: input.onlyFailed,
+  });
+  if (!write) return;
   const id = createId('variant');
   const key = assetObjectKey(
     file.tenant_id,
@@ -184,6 +208,7 @@ async function publishImages(
   storage: StorageDriver,
   file: MediaFile,
   maxPixels: number,
+  onlyFailed = true,
 ): Promise<string[]> {
   const sharp = await loadSharp();
   const local = await materialize(storage, file.original_object_key!);
@@ -223,6 +248,7 @@ async function publishImages(
           : await pipeline.webp({ quality: 90 }).toBuffer();
       const info = await sharp(body).metadata();
       await storeVariant(sql, storage, file, {
+        onlyFailed,
         name: target.name,
         body,
         mime: target.format === 'png' ? 'image/png' : 'image/webp',
@@ -249,6 +275,7 @@ async function publishAudio(
   file: MediaFile,
   paths: { ffmpeg: string; ffprobe: string },
   timeoutMs: number,
+  onlyFailed = true,
 ): Promise<string[]> {
   const local = await materialize(storage, file.original_object_key!);
   const work = mkdtempSync(path.join(tmpdir(), 'filevora-library-audio-'));
@@ -277,6 +304,7 @@ async function publishAudio(
       const body = readFileSync(output);
       const probed = await probeMedia(paths.ffprobe, output, timeoutMs);
       await storeVariant(sql, storage, file, {
+        onlyFailed,
         name: target.name,
         body,
         mime: 'audio/mpeg',
@@ -302,6 +330,7 @@ async function publishVideo(
   file: MediaFile,
   paths: { ffmpeg: string; ffprobe: string },
   timeoutMs: number,
+  onlyFailed = true,
 ): Promise<string[]> {
   const local = await materialize(storage, file.original_object_key!);
   const work = mkdtempSync(path.join(tmpdir(), 'filevora-library-video-'));
@@ -318,6 +347,7 @@ async function publishVideo(
         { ...file, detected_mime: 'audio/webm' },
         paths,
         timeoutMs,
+        onlyFailed,
       );
     }
     const width = probe.width ?? 0;
@@ -358,6 +388,7 @@ async function publishVideo(
       );
       const body = readFileSync(output);
       await storeVariant(sql, storage, file, {
+        onlyFailed,
         name: target.name,
         body,
         mime: 'video/mp4',
@@ -382,6 +413,7 @@ async function publishVideo(
         .toBuffer();
       const thumbMeta = await sharp(png).metadata();
       await storeVariant(sql, storage, file, {
+        onlyFailed,
         name: `${target.name}_thumb`,
         body: webp,
         mime: 'image/webp',
@@ -392,6 +424,7 @@ async function publishVideo(
       names.push(`${target.name}_thumb`);
       if (hasAlpha) {
         await storeVariant(sql, storage, file, {
+          onlyFailed,
           name: `${target.name}_thumb_png`,
           body: png,
           mime: 'image/png',
@@ -411,6 +444,7 @@ async function publishVideo(
       );
       const audioBody = readFileSync(audio);
       await storeVariant(sql, storage, file, {
+        onlyFailed,
         name: 'AUDIO',
         body: audioBody,
         mime: 'audio/mp4',
@@ -453,6 +487,7 @@ async function publishVideo(
         const body = readFileSync(output);
         const version = `${target.name}_T`;
         await storeVariant(sql, storage, file, {
+          onlyFailed,
           name: version,
           body,
           mime: 'video/webm',

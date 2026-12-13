@@ -77,7 +77,73 @@ export function buildOpenApi(
                   },
                 },
               }
-            : { description: 'Success' },
+            : route.name === 'list-jobs'
+              ? {
+                  description: 'JobSummary page',
+                  content: {
+                    'application/json': {
+                      schema: {
+                        type: 'object',
+                        required: ['items', 'nextCursor'],
+                        properties: {
+                          items: {
+                            type: 'array',
+                            items: {
+                              $ref: '#/components/schemas/JobSummary',
+                            },
+                          },
+                          nextCursor: { type: ['string', 'null'] },
+                        },
+                      },
+                    },
+                  },
+                }
+              : route.name === 'get-job' ||
+                  route.name === 'retry-job' ||
+                  route.name === 'cancel-job' ||
+                  route.name === 'reprocess'
+                ? {
+                    description: 'JobSummary',
+                    content: {
+                      'application/json': {
+                        schema: { $ref: '#/components/schemas/JobSummary' },
+                      },
+                    },
+                  }
+                : route.name === 'list-events'
+                  ? {
+                      description: 'Event log page',
+                      content: {
+                        'application/json': {
+                          schema: {
+                            type: 'object',
+                            required: ['events', 'nextCursor'],
+                            properties: {
+                              events: {
+                                type: 'array',
+                                items: {
+                                  $ref: '#/components/schemas/EventLogEntry',
+                                },
+                              },
+                              nextCursor: { type: ['string', 'null'] },
+                            },
+                          },
+                        },
+                      },
+                    }
+                  : route.name === 'stream-events'
+                    ? {
+                        description:
+                          'Server-Sent Events. Each message: `id: <cursor>` and `data: <EventLogEntry JSON>`. Reconnect with `Last-Event-ID`.',
+                        content: {
+                          'text/event-stream': {
+                            schema: {
+                              $ref: '#/components/schemas/EventLogEntry',
+                            },
+                          },
+                        },
+                      }
+                    : { description: 'Success' },
         '400': {
           description: 'Invalid request',
           content: {
@@ -110,6 +176,18 @@ export function buildOpenApi(
             },
           },
         },
+        ...(route.name === 'list-events' || route.name === 'stream-events'
+          ? {
+              '410': {
+                description: 'EVENTS_CURSOR_EXPIRED',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/FileSdkError' },
+                  },
+                },
+              },
+            }
+          : {}),
       },
     };
   }
@@ -162,6 +240,16 @@ export function buildOpenApi(
         },
         UsageReport: (() => {
           const schema = buildUsageReportSchema() as Record<string, unknown>;
+          const { $schema: _schema, $id: _id, ...rest } = schema;
+          return rest;
+        })(),
+        JobSummary: (() => {
+          const schema = buildJobSummarySchema() as Record<string, unknown>;
+          const { $schema: _schema, $id: _id, ...rest } = schema;
+          return rest;
+        })(),
+        EventLogEntry: (() => {
+          const schema = buildEventLogEntrySchema() as Record<string, unknown>;
           const { $schema: _schema, $id: _id, ...rest } = schema;
           return rest;
         })(),
@@ -590,6 +678,74 @@ export function buildCliOutputSchema(): Record<string, unknown> {
         $ref: './diagnostics.schema.json',
       },
       {
+        title: 'Jobs list page',
+        type: 'object',
+        required: ['items', 'nextCursor'],
+        additionalProperties: true,
+        properties: {
+          items: {
+            type: 'array',
+            items: { $ref: './job-summary.schema.json' },
+          },
+          nextCursor: { type: ['string', 'null'] },
+        },
+      },
+      {
+        title: 'Job summary',
+        $ref: './job-summary.schema.json',
+      },
+      {
+        title: 'Bulk retry report',
+        type: 'object',
+        required: [
+          'dryRun',
+          'matched',
+          'retried',
+          'skipped',
+          'limit',
+          'jobs',
+          'errors',
+        ],
+        additionalProperties: true,
+        properties: {
+          dryRun: { type: 'boolean' },
+          matched: { type: 'integer', minimum: 0 },
+          retried: { type: 'integer', minimum: 0 },
+          skipped: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1 },
+          jobs: {
+            type: 'array',
+            items: { $ref: './job-summary.schema.json' },
+          },
+          errors: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['jobId', 'code', 'message'],
+              additionalProperties: true,
+              properties: {
+                jobId: { type: 'string' },
+                code: { type: 'string' },
+                message: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      {
+        title: 'Events page',
+        type: 'object',
+        required: ['events', 'nextCursor'],
+        additionalProperties: true,
+        properties: {
+          events: {
+            type: 'array',
+            items: { $ref: './event-log-entry.schema.json' },
+          },
+          nextCursor: { type: ['string', 'null'] },
+        },
+      },
+      {
         title: 'Error output',
         type: 'object',
         required: ['ok', 'error'],
@@ -781,6 +937,97 @@ export function buildUsageReportSchema(): Record<string, unknown> {
           bytes: { type: 'integer', minimum: 0 },
         },
       },
+    },
+  };
+}
+
+export function buildJobSummarySchema(): Record<string, unknown> {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://github.com/AlessandroCipolletti/Filevora/schemas/job-summary.schema.json',
+    title: 'Filevora JobSummary (listJobs / getJob / retry / reprocess)',
+    type: 'object',
+    required: [
+      'id',
+      'fileId',
+      'tenantId',
+      'type',
+      'state',
+      'attempts',
+      'maxAttempts',
+      'errorCode',
+      'errorMessage',
+      'retryOf',
+      'requestedBy',
+      'queuedAt',
+      'startedAt',
+      'finishedAt',
+      'updatedAt',
+    ],
+    additionalProperties: true,
+    properties: {
+      id: { type: 'string', minLength: 1 },
+      fileId: { type: 'string', minLength: 1 },
+      tenantId: { type: 'string', minLength: 1 },
+      type: { type: 'string', minLength: 1 },
+      state: {
+        type: 'string',
+        enum: [
+          'queued',
+          'running',
+          'processing',
+          'succeeded',
+          'failed',
+          'cancelled',
+          'lost',
+          'retrying',
+          'dead',
+        ],
+      },
+      attempts: { type: 'integer', minimum: 0 },
+      maxAttempts: { type: 'integer', minimum: 1 },
+      errorCode: { type: ['string', 'null'] },
+      errorMessage: { type: ['string', 'null'] },
+      retryOf: { type: ['string', 'null'] },
+      requestedBy: { type: 'string', minLength: 1 },
+      queuedAt: { type: 'string', minLength: 1 },
+      startedAt: { type: ['string', 'null'] },
+      finishedAt: { type: ['string', 'null'] },
+      updatedAt: { type: 'string', minLength: 1 },
+      schemaVersion: { type: 'integer', minimum: 1 },
+      createdAt: { type: 'string' },
+      runAfter: { type: 'string' },
+      result: { type: 'null' },
+    },
+  };
+}
+
+export function buildEventLogEntrySchema(): Record<string, unknown> {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://github.com/AlessandroCipolletti/Filevora/schemas/event-log-entry.schema.json',
+    title: 'Filevora event-log entry (listEvents / watchEvents)',
+    type: 'object',
+    required: [
+      'id',
+      'tenantId',
+      'fileId',
+      'type',
+      'schemaVersion',
+      'payload',
+      'actor',
+      'createdAt',
+    ],
+    additionalProperties: false,
+    properties: {
+      id: { type: 'string', minLength: 1 },
+      tenantId: { type: 'string', minLength: 1 },
+      fileId: { type: ['string', 'null'] },
+      type: { type: 'string', minLength: 1 },
+      schemaVersion: { type: 'integer', minimum: 1 },
+      payload: { type: 'object', additionalProperties: true },
+      actor: { type: 'string', minLength: 1 },
+      createdAt: { type: 'string', minLength: 1 },
     },
   };
 }

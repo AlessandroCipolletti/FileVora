@@ -272,6 +272,28 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     response: { status: 200, body: 'EventPage' },
   },
   {
+    method: 'GET',
+    path: '/events/stream',
+    name: 'stream-events',
+    operation: 'events.read',
+    auth: 'principal',
+    request: {
+      query: {
+        after: 'string?',
+        types: 'string?',
+        fileId: 'string?',
+      },
+      headers: {
+        accept: 'text/event-stream',
+        'last-event-id': 'string?',
+      },
+    },
+    response: {
+      status: 200,
+      body: 'text/event-stream of FilevoraEvent (id = resume cursor)',
+    },
+  },
+  {
     method: 'POST',
     path: '/files/:fileId/reprocess',
     name: 'reprocess',

@@ -375,6 +375,174 @@
             }
           }
         }
+      },
+      "JobSummary": {
+        "title": "Filevora JobSummary (listJobs / getJob / retry / reprocess)",
+        "type": "object",
+        "required": [
+          "id",
+          "fileId",
+          "tenantId",
+          "type",
+          "state",
+          "attempts",
+          "maxAttempts",
+          "errorCode",
+          "errorMessage",
+          "retryOf",
+          "requestedBy",
+          "queuedAt",
+          "startedAt",
+          "finishedAt",
+          "updatedAt"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fileId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "processing",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "lost",
+              "retrying",
+              "dead"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxAttempts": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errorMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retryOf": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requestedBy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "queuedAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "runAfter": {
+            "type": "string"
+          },
+          "result": {
+            "type": "null"
+          }
+        }
+      },
+      "EventLogEntry": {
+        "title": "Filevora event-log entry (listEvents / watchEvents)",
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "fileId",
+          "type",
+          "schemaVersion",
+          "payload",
+          "actor",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tenantId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fileId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "actor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       }
     }
   },
@@ -1410,7 +1578,32 @@
         "x-filevora-auth": "principal",
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "JobSummary page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/JobSummary"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",
@@ -1537,7 +1730,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "JobSummary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",
@@ -1611,7 +1811,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "JobSummary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",
@@ -1685,7 +1892,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "JobSummary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",
@@ -1738,7 +1952,32 @@
         "x-filevora-auth": "principal",
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Event log page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "events",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EventLogEntry"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",
@@ -1779,6 +2018,86 @@
                 }
               }
             }
+          },
+          "410": {
+            "description": "EVENTS_CURSOR_EXPIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events/stream": {
+      "get": {
+        "operationId": "stream-events",
+        "summary": "GET /events/stream",
+        "x-filevora-operation": "events.read",
+        "x-filevora-auth": "principal",
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events. Each message: `id: <cursor>` and `data: <EventLogEntry JSON>`. Reconnect with `Last-Event-ID`.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventLogEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "EVENTS_CURSOR_EXPIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSdkError"
+                }
+              }
+            }
           }
         }
       }
@@ -1812,7 +2131,14 @@
         },
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "JobSummary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummary"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",

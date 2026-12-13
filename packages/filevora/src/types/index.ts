@@ -244,6 +244,12 @@ export interface ProcessingJob {
   createdAt: string;
   updatedAt: string;
   runAfter: string;
+  /** Additive 1.3 fields from the durable job row. Absent on the Redis-only fallback. */
+  retryOf?: string | null;
+  requestedBy?: string;
+  queuedAt?: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
 }
 
 /** Redacted job projection for list/get/retry APIs (1.3.0). Never includes payloads. */

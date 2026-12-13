@@ -15,7 +15,40 @@ Decision record: [ADR 0035](../adr/0035-jobs-and-event-log.md). Agent short form
 | `cancelled` | Host or trash cancelled the job. |
 | `lost` | Reconciliation: missing from BullMQ, or running past `FILEVORA_JOB_TIMEOUT_SECONDS` plus a margin. |
 
-Job types recorded as tenant history: `preset`, `recipe`, `transform`, `pdf.merge`, `pdf.split`, `describe`, `webhook`, `test.hold` (test only). System jobs such as `retention` are not listed.
+```mermaid
+flowchart LR
+  enqueue[Enqueue] --> queued[queued]
+  queued --> running[running]
+  running -->|retryable error, attempts left| queued
+  running --> succeeded[succeeded]
+  running --> failed[failed]
+  running --> cancelled[cancelled]
+  queued --> cancelled
+  queued -->|missing from BullMQ| lost[lost]
+  running -->|timeout or missing BullMQ| lost
+  failed --> retryNew[new job with retry_of]
+  cancelled --> retryNew
+  lost --> retryNew
+```
+
+### Job types
+
+System jobs such as `retention` are not listed. Every tenant type writes its row on enqueue and moves it through `running` (sets `startedAt`), terminal states, and cancel:
+
+| Type | What it does | Enqueued by | Retry-scheduled (`queued` again) | Final failure also writes |
+| --- | --- | --- | --- | --- |
+| `preset` | Publishes the file's preset versions (image, video, audio, PDF, media library) | upload completion, `process()`, `reprocessFile`, `retryJob` | Yes, for retryable errors (`PROCESSING_TIMEOUT`, `STORAGE_UNAVAILABLE`, …) while attempts remain | file `failed` (or `quarantined`), `processing.failed`, `job.failed` |
+| `recipe` | Runs a host `MediaTransform[]` recipe | `process(fileId, { transforms })` | Yes, as `preset` | as `preset` |
+| `transform` | Writes a transformed original (copy or replace) | `transform()` | Enqueued with `maxAttempts: 1`; the worker still honors a larger budget (`MALWARE_SCAN_FAILED` is retryable) | as `preset` |
+| `pdf.merge` | Merges PDFs into a new file | `mergePdfs()` | No (`maxAttempts: 1`) | merged file `failed`, `processing.failed`, `job.failed` |
+| `pdf.split` | Splits a PDF into new files | `splitPdf()` | No (`maxAttempts: 1`) | source back to `ready`, unfinished outputs `failed`, `processing.failed`, `job.failed` |
+| `describe` | Writes the description, tags, and embedding | description trigger, `describeFile()`, `reprocessFile({ describe: true })` | No: the provider call retries internally | `description.failed`; the file's processing state is untouched |
+| `webhook` | POSTs one logged event to the webhook target | outbox delivery, `events replay`, `retryJob` | Yes: 5xx, 429, and network errors (`WEBHOOK_DELIVERY_FAILED`); other 4xx fail at once | nothing else (the event already exists) |
+| `test.hold` | Test-only delay job (`env: test`) | `process(fileId, { delayMs })` | No | file `failed`, `processing.failed`, `job.failed` |
+
+Cancel (`cancelJob`) marks the row `cancelled`. For the processing types (`preset`, `recipe`, `transform`, `pdf.merge`, `pdf.split`, `test.hold`) it also sets the file's `processing_state` to `failed`; cancelling a `describe` or `webhook` job never changes the file. A job skipped because its file was trashed mid-flight ends `cancelled`.
+
+The worker writes each terminal state in one SQL transaction with its lifecycle event (and the file row where the worker owns it). See [docs/events.md](events.md#call-site-guarantees).
 
 ## APIs
 
@@ -28,22 +61,58 @@ Job types recorded as tenant history: `preset`, `recipe`, `transform`, `pdf.merg
 | Reprocess a file | `files.reprocessFile(fileId, { preset?, onlyFailed?, describe? }, ctx)` · `POST /files/:fileId/reprocess` |
 | Bulk retry | `files.retryJobs(filter, ctx, { dryRun?, limit? })` · `POST /jobs/retry` |
 
+`getJob` and `cancelJob` keep their 1.x return type, `ProcessingJob`, and add the `JobSummary` fields **additively** (`retryOf`, `requestedBy`, `queuedAt`, `startedAt`, `finishedAt`). Their `state` stays on the `ProcessingJob` vocabulary, so a running job still reads `processing` there; `listJobs`, `retryJob`, and `reprocessFile` return `JobSummary` with `running`. This keeps existing `getJob` callers working under [docs/stability.md](stability.md).
+
 Public projections are `JobSummary` only: type, state, file, attempts, error code, redacted message, timestamps, `retryOf`, `requestedBy`. **Never** payloads, webhook secrets, signed URLs, S3 keys, or connection strings.
 
 ## Retry vs reprocess vs bulk
 
 - **Retry** creates a **new** job with `retry_of` set. Allowed only for `failed`, `cancelled`, or `lost`. Refused when the file is trashed/purged, the job is still active, or a newer job of the same kind already succeeded (`JOB_NOT_RETRYABLE`).
-- **Reprocess** re-runs processing for `failed` / `partially_ready` / `ready`. Default `onlyFailed: true`. If an active job of the same kind exists, that job is returned. Optional `describe` re-queues description.
+- **Reprocess** re-runs processing for `failed` / `partially_ready` / `ready`. Default `onlyFailed: true` keeps **ready** variants and rewrites failed or missing ones; `onlyFailed: false` (CLI `--all-versions`) overwrites ready variants too. If an active job of the same kind exists, that job is returned. Optional `describe` re-queues description.
 - **Bulk retry** is the incident tool (for example after FFmpeg was broken). Tenant-scoped over HTTP/SDK. Cross-tenant bulk is CLI-only (`filevora jobs retry --failed --all-tenants`).
 
 Variant writes stay idempotent: overwrite or skip, never duplicate versions.
+
+### Example: FFmpeg was missing, now it is installed
+
+```ts
+// One file: retry its failed job (a new job, retryOf = the old id).
+const failed = await files.listJobs(ctx, { fileId, state: 'failed' });
+await files.retryJob(failed.items[0].id, ctx);
+
+// Or redo only the versions that failed or are missing.
+await files.reprocessFile(fileId, { onlyFailed: true }, ctx);
+
+// Incident: every video job that failed in the last hour, previewed first.
+const since = new Date(Date.now() - 3_600_000).toISOString();
+const preview = await files.retryJobs(
+  { type: 'preset', errorCode: 'FFMPEG_FAILED', since },
+  ctx,
+  { dryRun: true, limit: 500 },
+);
+if (preview.matched > 0) {
+  await files.retryJobs({ type: 'preset', errorCode: 'FFMPEG_FAILED', since }, ctx, { limit: 500 });
+}
+```
+
+Operators can run the same recovery across tenants: `filevora jobs retry --failed --type preset --error-code FFMPEG_FAILED --since <iso> --all-tenants --dry-run`.
+
+## Redaction
+
+`errorMessage` is redacted with the same helpers as config output and capped at 500 characters. Webhook job messages never echo the target URL. Retry descriptors are stored without webhook secrets, request bodies, or signed URLs, so `retryJob` on a `webhook` job re-reads the target from the file or config.
 
 ## Retention
 
 | Knob | Env | Default | Effect |
 | --- | --- | --- | --- |
 | `jobs.historyDays` | `FILEVORA_JOB_HISTORY_DAYS` | `30` | Prunes finished job rows from the DB |
-| `jobs.failedRetentionDays` | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `7` | Removes failed jobs from BullMQ (`removeOnFail` age). The DB keeps history |
+| `jobs.failedRetentionDays` | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `7` | Removes failed jobs from BullMQ. New jobs carry `removeOnFail: { age }`; the cleanup loop also sweeps older failed jobs (including ones enqueued before 1.3.0) with `queue.clean`. The DB keeps history |
+
+## Monitoring
+
+`filevora doctor` (and `GET /health`) reports failed jobs in the last 24 hours, stuck and lost jobs, the BullMQ failed-set size against `failedRetentionDays`, the event-log size and oldest row, and warns when webhooks are configured but deliveries keep failing.
+
+Filevora has no operator metrics hook today. Exporting the same numbers to a metrics system (Prometheus, OpenTelemetry) is **future work**; until then, poll `doctor()` or `GET /health`, or query `filevora_jobs` directly.
 
 ## Authorize
 

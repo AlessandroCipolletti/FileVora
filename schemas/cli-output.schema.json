@@ -126,6 +126,120 @@
       "$ref": "./diagnostics.schema.json"
     },
     {
+      "title": "Jobs list page",
+      "type": "object",
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "./job-summary.schema.json"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    {
+      "title": "Job summary",
+      "$ref": "./job-summary.schema.json"
+    },
+    {
+      "title": "Bulk retry report",
+      "type": "object",
+      "required": [
+        "dryRun",
+        "matched",
+        "retried",
+        "skipped",
+        "limit",
+        "jobs",
+        "errors"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "dryRun": {
+          "type": "boolean"
+        },
+        "matched": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retried": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "./job-summary.schema.json"
+          }
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "jobId",
+              "code",
+              "message"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "jobId": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "Events page",
+      "type": "object",
+      "required": [
+        "events",
+        "nextCursor"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "./event-log-entry.schema.json"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    {
       "title": "Error output",
       "type": "object",
       "required": [

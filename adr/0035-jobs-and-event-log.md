@@ -56,7 +56,7 @@ New error codes include `JOB_NOT_RETRYABLE` and `EVENTS_CURSOR_EXPIRED` (HTTP 41
 
 ### Event log outbox (`filevora_events`)
 
-Always record lifecycle events whether or not a webhook target exists. Prefer writing the event in the **same transaction** as the state change (outbox). Where that is impossible (worker completion across systems), write the event in the same transaction as the job-row update (at-least-once). Document each call site.
+Always record lifecycle events whether or not a webhook target exists. Prefer writing the event in the **same transaction** as the state change (outbox). Where that is impossible (worker completion across systems), write the event in the same transaction as the job-row update (at-least-once). Call-site inventory: [docs/events.md](../docs/events.md#call-site-guarantees). `GET /events/stream` (SSE) shipped after 1.3.0; see the addendum below.
 
 **Payload:** webhook envelope shape (`schemaVersion`, `eventId`, `event`, `timestamp`, `fileId`, state, versions metadata, …) **without signed URLs**. Version entries keep name, mime, bytes, dimensions; no `url`. Consumers call `getDeliveryUrls` for fresh URLs. Live webhook POSTs keep URLs unchanged.
 
@@ -87,3 +87,15 @@ The event log is the audit trail. `audit()` writes internal event types (for exa
 - New SDK methods, HTTP routes, CLI commands, and MCP read tools (see release docs).
 - Webhook `schemaVersion: 1` body shape unchanged (still includes URLs on the wire).
 - Package version is not bumped in this work; the maintainer releases 1.3.0.
+
+## Addendum (Unreleased, after 1.3.2)
+
+Recorded here rather than in a new ADR because it completes decisions this ADR already made; nothing above is reversed.
+
+- **SSE ships.** `GET /events/stream` (operation `events.read`) streams the event log as Server-Sent Events, consistent with progress SSE. Each message carries `id: <cursor>`; a reconnect resumes from `Last-Event-ID` (header wins over `?after=`), so a client sees no gap and no duplicate. The cursor is validated before the stream opens, so an expired cursor still answers `410 EVENTS_CURSOR_EXPIRED`.
+- **Terminal job writes are transactional.** The worker commits the job row, the lifecycle event, `job.failed` on final failure, and the file row where the worker owns it (final failure, `test.hold`, `pdf.split`, description state) in one SQL transaction. Webhook enqueue, the long-poll wake, and cache invalidation run after commit. For `preset` / `recipe` / `transform` / `pdf.merge` success, the processor writes variants and the file row before the terminal transaction (object storage cannot join it); if that transaction fails the job is reconciled to `lost` and a retry emits the event. `file.trashed` / `file.restored` / `file.purged` now commit inside the mutation's transaction. The full inventory lives in [docs/events.md](../docs/events.md#call-site-guarantees).
+- **Long-poll wakes are hints only.** Wakes are published after commit; `listEvents` re-checks the database until a visible event exists or the wait ends, which also covers the settle window.
+- **Failed BullMQ retention is swept explicitly.** `removeOnFail.age` is lazy in BullMQ and absent on pre-1.3 jobs, so the cleanup loop also runs `queue.clean(failedRetentionDays, …, 'failed')`.
+- **`getJob` stays additive.** It keeps the `ProcessingJob` type and state vocabulary (`processing`), with `JobSummary` fields added; flipping its `state` to `running` would break 1.x callers.
+- **Metrics hook: future work.** No operator metrics hook exists; doctor and `GET /health` expose the job and event-log numbers.
+- **New error code** `WEBHOOK_DELIVERY_FAILED` for failed webhook jobs (previously an uncatalogued code).

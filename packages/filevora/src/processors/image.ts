@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
 import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
+import { claimVariantWrite } from './variant-slot.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { ExifMode } from '../safety/exif.js';
 import { materialize } from '../storage/stage.js';
@@ -35,6 +36,7 @@ export async function publishImagePreset(
   exif: ExifMode = 'gps',
   thumbnailWidth = 480,
   afterVariant?: (name: string) => Promise<void>,
+  onlyFailed = true,
 ): Promise<string[]> {
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const sharp = await loadSharp();
@@ -52,6 +54,7 @@ export async function publishImagePreset(
       input,
       thumbnailWidth,
       afterVariant,
+      onlyFailed,
     );
   } finally {
     prepared.cleanup();
@@ -100,6 +103,7 @@ async function publishImageFromPath(
   input: string,
   thumbnailWidth: number,
   afterVariant?: (name: string) => Promise<void>,
+  onlyFailed = true,
 ): Promise<string[]> {
   let source: { width?: number; height?: number };
   try {
@@ -118,11 +122,13 @@ async function publishImageFromPath(
   }
   const names: string[] = [];
   for (const target of imageTargets(thumbnailWidth)) {
-    const existing = await sql.get<{ id: string }>(
-      `SELECT id FROM variants WHERE file_id = ? AND name = ? AND recipe_id = ? AND recipe_version = ?`,
-      [file.id, target.name, 'web-optimized', 1],
-    );
-    if (existing) {
+    const write = await claimVariantWrite(sql, {
+      fileId: file.id,
+      name: target.name,
+      recipeId: 'web-optimized',
+      onlyFailed,
+    });
+    if (!write) {
       names.push(target.name);
       continue;
     }

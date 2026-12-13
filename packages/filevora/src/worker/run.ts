@@ -39,7 +39,7 @@ import {
 } from '../queue/processing-queue.js';
 import { JOB_SCHEMA_VERSION } from '../version.js';
 import { postWebhook, type WebhookEventName } from '../webhooks/deliver.js';
-import { notifyAssetEvent } from '../webhooks/notify.js';
+import { redactString } from '../redact.js';
 import { runCleanup } from '../retention/cleanup.js';
 import { mergePdfBuffers, splitPdfBuffer } from '../processors/pdf-tools.js';
 import { openStorage, readAll } from '../storage/stage.js';
@@ -232,6 +232,22 @@ async function executeJob(
   config: ResolvedConfig,
   retention: { retentionCleanup?: RetentionCleanupFn } = {},
 ): Promise<Record<string, unknown>> {
+  const result = await executeJobInner(sql, job, config, retention);
+  // A job skipped because its file was trashed mid-flight is cancelled, not
+  // succeeded. Never overwrites a terminal state already committed.
+  if (job.id && result.skipped === true && result.reason === 'trashed') {
+    const { finishActiveJobRow } = await import('../jobs/store.js');
+    await finishActiveJobRow(sql, job.id, { state: 'cancelled' });
+  }
+  return result;
+}
+
+async function executeJobInner(
+  sql: Sql,
+  job: RunnableJob,
+  config: ResolvedConfig,
+  retention: { retentionCleanup?: RetentionCleanupFn } = {},
+): Promise<Record<string, unknown>> {
   const data = job.data;
   const jobId = job.id;
   const { touchJobRow, SYSTEM_JOB_TYPES } = await import('../jobs/store.js');
@@ -248,11 +264,25 @@ async function executeJob(
         if (jobId) await touchJobRow(sql, jobId, { state: 'cancelled' });
         return { skipped: true, reason: 'trashed' };
       }
-      await runAssetDescription(sql, storage, config, data.fileId, {
-        allowOriginal: data.payload.allowOriginal === true,
-      });
-      if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
-      return { described: true };
+      const described = await runAssetDescription(
+        sql,
+        storage,
+        config,
+        data.fileId,
+        {
+          allowOriginal: data.payload.allowOriginal === true,
+          ...(jobId ? { jobId } : {}),
+        },
+      );
+      // `done`/`failed` already finished the job row with the description's
+      // file update and event; `skipped` (nothing to describe) succeeds here.
+      if (jobId && described.outcome === 'skipped') {
+        await touchJobRow(sql, jobId, { state: 'succeeded' });
+      }
+      return {
+        described: described.outcome === 'done',
+        outcome: described.outcome,
+      };
     }
     if (data.type === 'retention') {
       const payload = data.payload as { dryRun?: boolean };
@@ -288,13 +318,35 @@ async function executeJob(
         if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
         return { delivered: false };
       }
-      await postWebhook({
-        url: payload.url,
-        secret: payload.secret,
-        event: payload.event ?? 'processing.completed',
-        body: payload.body,
-        config,
-      });
+      try {
+        await postWebhook({
+          url: payload.url,
+          secret: payload.secret,
+          event: payload.event ?? 'processing.completed',
+          body: payload.body,
+          config,
+        });
+      } catch (error) {
+        if (jobId) {
+          const made = attemptCount(job);
+          const unrecoverable =
+            error instanceof Error && error.name === 'UnrecoverableError';
+          const terminal = unrecoverable || made >= (job.opts.attempts ?? 1);
+          const raw =
+            error instanceof Error ? error.message : 'Webhook delivery failed.';
+          await touchJobRow(sql, jobId, {
+            state: terminal ? 'failed' : 'queued',
+            attempts: made,
+            errorCode: isFileSdkError(error)
+              ? error.code
+              : 'WEBHOOK_DELIVERY_FAILED',
+            // Never echo the target URL: it can carry credentials.
+            errorMessage: raw.split(payload.url).join('[webhook-url]'),
+            ...(terminal ? {} : { finishedAt: null }),
+          });
+        }
+        throw error;
+      }
       if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
       return { delivered: true };
     }
@@ -322,11 +374,14 @@ async function executeJob(
       if (await fileIsTrashed(sql, data.fileId)) {
         return { skipped: true, reason: 'trashed' };
       }
-      await sql.run(
-        `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
-        [new Date().toISOString(), data.fileId],
-      );
-      if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
+      await commitTerminal(sql, config, data, 'processing.completed', jobId, {
+        fileUpdate: async () => {
+          await sql.run(
+            `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
+            [new Date().toISOString(), data.fileId],
+          );
+        },
+      });
       return { held: true };
     }
     const file = await sql.get<{
@@ -489,11 +544,14 @@ async function executeJob(
       if (await fileIsTrashed(sql, data.fileId)) {
         return { skipped: true, reason: 'trashed' };
       }
-      await sql.run(
-        `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
-        [nowIso(), data.fileId],
-      );
-      await notifyTerminal(sql, config, data, 'processing.completed', jobId);
+      await commitTerminal(sql, config, data, 'processing.completed', jobId, {
+        fileUpdate: async () => {
+          await sql.run(
+            `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
+            [nowIso(), data.fileId],
+          );
+        },
+      });
       return { assetIds: outputs, processingState: 'ready' };
     }
     const paths = {
@@ -506,6 +564,7 @@ async function executeJob(
       maxHeight: config.processing.videoMaxOutputHeight,
       thumbnailWidth: config.defaults.thumbnailWidth,
     };
+    const onlyFailed = data.payload.onlyFailed !== false;
     const hooks = {
       jobId: job.id ?? data.fileId,
       signal,
@@ -516,7 +575,7 @@ async function executeJob(
         );
       },
     };
-    try {
+    {
       if (await fileIsTrashed(sql, data.fileId)) {
         return { skipped: true, reason: 'trashed' };
       }
@@ -529,6 +588,7 @@ async function executeJob(
           paths,
           limits,
           hooks,
+          onlyFailed,
         );
         if (await fileIsTrashed(sql, data.fileId)) {
           return { skipped: true, reason: 'trashed' };
@@ -597,10 +657,17 @@ async function executeJob(
           });
         }
         if (named.name === 'media-library') {
-          const names = await publishMediaLibrary(sql, storage, file, paths, {
-            timeoutMs: limits.timeoutMs,
-            maxPixels: config.processing.imageMaxPixels,
-          });
+          const names = await publishMediaLibrary(
+            sql,
+            storage,
+            file,
+            paths,
+            {
+              timeoutMs: limits.timeoutMs,
+              maxPixels: config.processing.imageMaxPixels,
+            },
+            onlyFailed,
+          );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
           }
@@ -627,6 +694,7 @@ async function executeJob(
             jobId: job.id ?? data.fileId,
             maxPixels: config.processing.imageMaxPixels,
             maxHeight: limits.maxHeight,
+            onlyFailed,
             ...(signal ? { signal } : {}),
           });
           if (await fileIsTrashed(sql, data.fileId)) {
@@ -659,6 +727,7 @@ async function executeJob(
                 data.fileId,
               ).catch(() => undefined);
             },
+            onlyFailed,
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
@@ -681,6 +750,7 @@ async function executeJob(
             paths,
             limits,
             hooks,
+            onlyFailed,
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
@@ -703,6 +773,7 @@ async function executeJob(
             paths,
             limits,
             hooks,
+            onlyFailed,
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
@@ -724,43 +795,91 @@ async function executeJob(
       throw fail('INVALID_RECIPE', {
         message: `Unknown job type ${data.type}.`,
       });
-    } catch (error) {
-      if (data.type === 'webhook') {
-        if (jobId) {
-          const message =
-            error instanceof Error ? error.message : 'Webhook delivery failed.';
-          await touchJobRow(sql, jobId, {
-            state: 'failed',
-            errorCode: 'REMOTE_FETCH_FAILED',
-            errorMessage: message,
-          });
-        }
-        throw error;
-      }
-      // Trash cancel/stop can surface as a failed job; do not overwrite the
-      // trash-interrupt queued state or emit processing.failed while trashed.
-      if (await fileIsTrashed(sql, data.fileId)) {
-        if (jobId) await touchJobRow(sql, jobId, { state: 'cancelled' });
-        return { skipped: true, reason: 'trashed' };
-      }
-      const sdk = isFileSdkError(error)
-        ? error
-        : fail('FFMPEG_FAILED', { message: 'The job failed.' });
-      const attempts = job.opts.attempts ?? 1;
-      const made = attemptCount(job);
-      const terminal = !sdk.retryable || made >= attempts;
+    }
+  } catch (error) {
+    if (data.type === 'retention' || data.type === 'webhook') throw error;
+    if (data.type === 'describe') {
+      // Description failures are recorded by runAssetDescription; anything
+      // that escapes it fails the job row but never the file's processing.
       if (jobId) {
         await touchJobRow(sql, jobId, {
-          state: terminal ? 'failed' : 'queued',
-          attempts: made,
-          errorCode: sdk.code,
-          errorMessage: sdk.message,
-          ...(terminal ? {} : { finishedAt: null }),
+          state: 'failed',
+          attempts: attemptCount(job),
+          errorCode: isFileSdkError(error) ? error.code : 'DESCRIPTION_FAILED',
+          errorMessage:
+            error instanceof Error ? error.message : 'The description failed.',
         });
       }
-      if (terminal) {
-        const malware =
-          sdk.code === 'MALWARE_DETECTED' || sdk.code === 'MALWARE_SCAN_FAILED';
+      throw error;
+    }
+    return await handleJobFailure(sql, job, config, error);
+  } finally {
+    await storage.close?.();
+  }
+}
+
+/**
+ * A processing job threw. Retryable errors with attempts left schedule a retry
+ * (`queued`); anything else commits the final failure (file, job, events) in
+ * one transaction. Rethrows so BullMQ records the attempt.
+ */
+async function handleJobFailure(
+  sql: Sql,
+  job: RunnableJob,
+  config: ResolvedConfig,
+  error: unknown,
+): Promise<Record<string, unknown>> {
+  const data = job.data;
+  const jobId = job.id;
+  const { touchJobRow } = await import('../jobs/store.js');
+  // Trash cancel/stop can surface as a failed job; do not overwrite the
+  // trash-interrupt queued state or emit processing.failed while trashed.
+  if (await fileIsTrashed(sql, data.fileId)) {
+    if (jobId) await touchJobRow(sql, jobId, { state: 'cancelled' });
+    return { skipped: true, reason: 'trashed' };
+  }
+  const sdk = isFileSdkError(error)
+    ? error
+    : fail('FFMPEG_FAILED', { message: 'The job failed.' });
+  const attempts = job.opts.attempts ?? 1;
+  const made = attemptCount(job);
+  const terminal = !sdk.retryable || made >= attempts;
+  if (!terminal) {
+    // Retry scheduled: BullMQ re-runs the job after backoff.
+    if (jobId) {
+      await touchJobRow(sql, jobId, {
+        state: 'queued',
+        attempts: made,
+        errorCode: sdk.code,
+        errorMessage: sdk.message,
+        finishedAt: null,
+      });
+    }
+  } else {
+    const malware =
+      sdk.code === 'MALWARE_DETECTED' || sdk.code === 'MALWARE_SCAN_FAILED';
+    await commitTerminal(sql, config, data, 'processing.failed', jobId, {
+      fileUpdate: async () => {
+        if (data.type === 'pdf.split') {
+          // The source PDF is untouched by a failed split: put it back to
+          // ready and fail the output files that never received bytes.
+          await sql.run(
+            `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND processing_state = 'processing'`,
+            [new Date().toISOString(), data.fileId],
+          );
+          const outputs = Array.isArray(data.payload.outputs)
+            ? data.payload.outputs
+            : [];
+          for (const output of outputs) {
+            const assetId = (output as { assetId?: unknown }).assetId;
+            if (typeof assetId !== 'string') continue;
+            await sql.run(
+              `UPDATE files SET processing_state = 'failed', updated_at = ? WHERE id = ? AND tenant_id = ? AND processing_state <> 'ready'`,
+              [new Date().toISOString(), assetId, data.tenantId],
+            );
+          }
+          return;
+        }
         await sql.run(
           malware
             ? `UPDATE files SET processing_state = ?, metadata_json = ?, updated_at = ? WHERE id = ?`
@@ -774,33 +893,99 @@ async function executeJob(
               ]
             : [new Date().toISOString(), data.fileId],
         );
-        await notifyTerminal(sql, config, data, 'processing.failed', jobId);
-        if (jobId) {
-          const { recordSystemEvent } = await import('../webhooks/notify.js');
-          await recordSystemEvent(sql, config, {
+      },
+      jobPatch: {
+        state: 'failed',
+        attempts: made,
+        errorCode: sdk.code,
+        errorMessage: sdk.message,
+      },
+      jobFailed: {
+        jobType: data.type,
+        errorCode: sdk.code,
+        errorMessage: sdk.message,
+      },
+    });
+  }
+  const wrapped = new Error(`${sdk.code}: ${sdk.message}`);
+  if (!sdk.retryable) wrapped.name = 'UnrecoverableError';
+  throw wrapped;
+}
+
+type JobPatch = Parameters<typeof import('../jobs/store.js').updateJobRow>[2];
+
+/**
+ * Commit a job's terminal state in one SQL transaction (ADR 0035 outbox):
+ * the optional file-row update, the `filevora_jobs` row, the lifecycle event,
+ * and (on final failure) `job.failed`. A rollback leaves none of them; a
+ * commit always has its events. Webhook enqueue, the long-poll wake, and cache
+ * invalidation run after commit and are best-effort.
+ *
+ * A failure of the transaction itself never crashes the job: it is reported
+ * as a process warning and reconciliation repairs the job row (`lost`).
+ */
+async function commitTerminal(
+  sql: Sql,
+  config: ResolvedConfig,
+  data: ProcessingJobData,
+  event: WebhookEventName,
+  jobId: string | undefined,
+  options: {
+    fileUpdate?: () => Promise<void>;
+    jobPatch?: JobPatch;
+    jobFailed?: { jobType: string; errorCode: string; errorMessage: string };
+  } = {},
+): Promise<boolean> {
+  const { updateJobRow } = await import('../jobs/store.js');
+  const {
+    recordAssetEvent,
+    recordSystemEventRow,
+    deliverRecordedEvent,
+    publishCommittedWake,
+  } = await import('../webhooks/notify.js');
+  type Recorded = Awaited<ReturnType<typeof recordAssetEvent>>;
+  const recorded: Recorded[] = [];
+  try {
+    await sql.transaction(async () => {
+      if (options.fileUpdate) await options.fileUpdate();
+      if (jobId) {
+        await updateJobRow(
+          sql,
+          jobId,
+          options.jobPatch ?? {
+            state: event.endsWith('.failed') ? 'failed' : 'succeeded',
+          },
+        );
+      }
+      recorded.push(
+        await recordAssetEvent(sql, config, data, event, { deferWake: true }),
+      );
+      if (jobId && options.jobFailed) {
+        recorded.push(
+          await recordSystemEventRow(sql, config, {
             tenantId: data.tenantId,
             fileId: data.fileId,
             type: 'job.failed',
-            payload: {
-              jobId,
-              jobType: data.type,
-              errorCode: sdk.code,
-              errorMessage: sdk.message,
-            },
+            payload: { jobId, ...options.jobFailed },
             actor: 'system',
             webhook: true,
-          }).catch(() => undefined);
-        }
+            deferWake: true,
+          }),
+        );
       }
-      const wrapped = new Error(`${sdk.code}: ${sdk.message}`);
-      if (!sdk.retryable) wrapped.name = 'UnrecoverableError';
-      throw wrapped;
-    }
-  } finally {
-    await storage.close?.();
+    });
+  } catch (error) {
+    reportWriteFailure('terminal job state', error, config);
+    return false;
   }
+  if (recorded.length > 0) await publishCommittedWake(config, data.tenantId);
+  for (const entry of recorded) await deliverRecordedEvent(sql, config, entry);
+  await invalidateDeliveryCache(data.tenantId, data.fileId);
+  await invalidateUsageCache(data.tenantId, queueScope(config));
+  return true;
 }
 
+/** Success/failure notification after the processor stored the file row. */
 async function notifyTerminal(
   sql: Sql,
   config: ResolvedConfig,
@@ -808,17 +993,24 @@ async function notifyTerminal(
   event: WebhookEventName,
   jobId?: string,
 ): Promise<void> {
-  if (jobId) {
-    const { touchJobRow } = await import('../jobs/store.js');
-    if (event.endsWith('.failed')) {
-      await touchJobRow(sql, jobId, { state: 'failed' });
-    } else if (event.endsWith('.completed')) {
-      await touchJobRow(sql, jobId, { state: 'succeeded' });
-    }
-  }
-  await notifyAssetEvent(sql, config, data, event);
-  await invalidateDeliveryCache(data.tenantId, data.fileId);
-  await invalidateUsageCache(data.tenantId, queueScope(config));
+  await commitTerminal(sql, config, data, event, jobId);
+}
+
+/**
+ * The SDK has no logger; a worker DB write failure surfaces as a process
+ * warning (never with connection strings or secrets) instead of a crash.
+ */
+function reportWriteFailure(
+  what: string,
+  error: unknown,
+  config: ResolvedConfig,
+): void {
+  if (config.env === 'test') return;
+  const detail = error instanceof Error ? error.message : String(error);
+  process.emitWarning(
+    `Filevora could not write the ${what}; reconciliation will repair it. ${redactString(detail)}`,
+    { code: 'FILEVORA_JOB_WRITE_FAILED' },
+  );
 }
 
 /**

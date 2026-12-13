@@ -11,6 +11,8 @@ import {
   buildCliOutputSchema,
   buildConfigSchema,
   buildDiagnosticsSchema,
+  buildEventLogEntrySchema,
+  buildJobSummarySchema,
   buildOpenApi,
   buildProgressEventSchema,
   buildUsageReportSchema,
@@ -151,6 +153,14 @@ const schemaFiles: Array<{ name: string; content: string }> = [
   {
     name: 'usage-report.schema.json',
     content: `${JSON.stringify(buildUsageReportSchema(), null, 2)}\n`,
+  },
+  {
+    name: 'job-summary.schema.json',
+    content: `${JSON.stringify(buildJobSummarySchema(), null, 2)}\n`,
+  },
+  {
+    name: 'event-log-entry.schema.json',
+    content: `${JSON.stringify(buildEventLogEntrySchema(), null, 2)}\n`,
   },
 ];
 

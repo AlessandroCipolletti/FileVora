@@ -605,6 +605,9 @@ async function dispatch(
       requestId,
     );
   }
+  if (route.name === 'stream-events') {
+    return streamEvents(options, request, ctx, requestId);
+  }
   if (route.name === 'reprocess' && route.fileId) {
     const body = asRecord(await readJson(request).catch(() => ({})));
     return json(
@@ -1070,6 +1073,104 @@ function json(
       'cache-control': 'no-store',
       'x-request-id': requestId,
       ...extra,
+    },
+  });
+}
+
+/** SSE id for an event: the `after` cursor that resumes right after it. */
+function sseEventId(event: { createdAt: string; id: string }): string {
+  return Buffer.from(
+    JSON.stringify({ createdAt: event.createdAt, id: event.id }),
+    'utf8',
+  ).toString('base64url');
+}
+
+const SSE_HEARTBEAT_MS = 15_000;
+
+/**
+ * `GET /events/stream`: the tenant event log as Server-Sent Events. Each
+ * message carries `id: <cursor>`, so a reconnecting EventSource resumes from
+ * `Last-Event-ID` without gaps (the header wins over `?after=`). The cursor is
+ * validated before the stream opens, so an expired one still answers 410.
+ */
+async function streamEvents(
+  options: FilesHandlerOptions,
+  request: Request,
+  ctx: { principal: Principal },
+  requestId: string,
+): Promise<Response> {
+  const params = new URL(request.url).searchParams;
+  const after =
+    request.headers.get('last-event-id')?.trim() ||
+    params.get('after')?.trim() ||
+    undefined;
+  const typesRaw = params.get('types')?.trim();
+  const types = typesRaw
+    ? typesRaw
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+    : undefined;
+  const fileId = params.get('fileId')?.trim() || undefined;
+  const filter = {
+    ...(after ? { after } : {}),
+    ...(types && types.length > 0 ? { types } : {}),
+    ...(fileId ? { fileId } : {}),
+  };
+  // Throws EVENTS_CURSOR_EXPIRED (410) / LIST_QUERY_INVALID before streaming.
+  await options.files.listEvents(ctx, { ...filter, limit: 1 });
+  const encoder = new TextEncoder();
+  const stop = new AbortController();
+  let closed = false;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (chunk: string) => {
+        if (!closed) controller.enqueue(encoder.encode(chunk));
+      };
+      send(': connected\n\n');
+      heartbeat = setInterval(() => send(': keepalive\n\n'), SSE_HEARTBEAT_MS);
+      heartbeat.unref?.();
+      try {
+        for await (const event of options.files.watchEvents(ctx, {
+          ...filter,
+          intervalMs: 1_000,
+          signal: stop.signal,
+        })) {
+          send(`id: ${sseEventId(event)}\ndata: ${JSON.stringify(event)}\n\n`);
+        }
+      } catch (error) {
+        if (!stop.signal.aborted) {
+          const message =
+            error instanceof Error ? error.message : 'event stream failed';
+          send(
+            `event: error\ndata: ${JSON.stringify({
+              ...(isFileSdkError(error) ? { code: error.code } : {}),
+              message,
+            })}\n\n`,
+          );
+        }
+      } finally {
+        if (heartbeat) clearInterval(heartbeat);
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      }
+    },
+    cancel() {
+      closed = true;
+      if (heartbeat) clearInterval(heartbeat);
+      stop.abort();
+    },
+  });
+  request.signal?.addEventListener('abort', () => stop.abort(), { once: true });
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      'x-request-id': requestId,
     },
   });
 }

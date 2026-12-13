@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlessandroCipolletti/Filevora/schemas/job-summary.schema.json",
+  "title": "Filevora JobSummary (listJobs / getJob / retry / reprocess)",
+  "type": "object",
+  "required": [
+    "id",
+    "fileId",
+    "tenantId",
+    "type",
+    "state",
+    "attempts",
+    "maxAttempts",
+    "errorCode",
+    "errorMessage",
+    "retryOf",
+    "requestedBy",
+    "queuedAt",
+    "startedAt",
+    "finishedAt",
+    "updatedAt"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fileId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tenantId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "processing",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "lost",
+        "retrying",
+        "dead"
+      ]
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maxAttempts": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "errorCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "errorMessage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "retryOf": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "requestedBy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "queuedAt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "startedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "finishedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updatedAt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "runAfter": {
+      "type": "string"
+    },
+    "result": {
+      "type": "null"
+    }
+  }
+}

@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Added
+
+- **`GET /events/stream` (SSE).** The tenant event log as Server-Sent Events, authorized with `events.read`. Every message carries `id: <cursor>`, so a reconnecting `EventSource` resumes from `Last-Event-ID` without gaps or duplicates. An expired cursor answers `410 EVENTS_CURSOR_EXPIRED` before the stream opens. `listEvents` and `watchEvents` accept an `AbortSignal`.
+- **Error code `WEBHOOK_DELIVERY_FAILED`** (HTTP 502, retryable) on failed `webhook` jobs, with a doc page.
+- **`reconcileJobsAndEvents` reports `prunedFailedQueueJobs`.**
+- JSON Schemas `job-summary.schema.json` and `event-log-entry.schema.json`, CLI `--json` branches for jobs/events pages, and OpenAPI response shapes for jobs/events routes.
+- Tests for reprocess/`onlyFailed`, reconciliation, cursor concurrency on PostgreSQL/MySQL, long poll, `watchEvents` resume, replay URL safety, outbox rollback, audit readability, and HTTP 410.
+- Tests for every tenant job type's transitions (`preset`, `recipe`, `transform`, `pdf.merge`, `pdf.split`, `describe`, `webhook`, `test.hold`), retry after the cause is fixed, BullMQ failed-job removal while the DB row stays, exactly-one lifecycle events with and without webhooks, an event surviving a failed webhook enqueue, long-poll early return and `maxWaitSeconds` cap, replay with fresh URLs, SSE resume and authorization, authorization of every jobs/events route, and JSON Schema validation of job and event outputs.
+
+### Fixed
+
+- **Terminal job states commit with their events.** The worker writes the job row, the lifecycle event, `job.failed`, and (where the worker owns it) the file row in one SQL transaction; a rollback leaves none of them. Webhook enqueue runs after commit. A failed terminal write no longer crashes the job: the row is reconciled to `lost`.
+- **Failures of `pdf.merge`, `pdf.split`, `test.hold`, and description jobs update their job rows.** They were thrown outside the worker's failure handler, so rows stayed `running` and files stayed `processing`. A failed split now returns the source PDF to `ready` and fails only the unfinished outputs.
+- **Webhook jobs record retry-scheduled attempts** (`queued` while BullMQ retries 5xx/429/network errors) instead of `failed` on the first error, and job error messages never echo the webhook URL.
+- **Describe jobs end `failed` when the description fails** (they ended `succeeded`). Cancelling a `describe` or `webhook` job no longer marks the file's processing as `failed`.
+- **Sync mode no longer overwrites a committed terminal job state** (for example a trashed, skipped job ending `succeeded` instead of `cancelled`).
+- **`file.trashed`, `file.restored`, and `file.purged` are written in the same transaction as the trash, restore, or purge**, so a committed change always has its event and a rolled-back one never does.
+- **Long polling returns as soon as a visible event exists** and is no longer emptied by a wake that arrives inside the settle window or before the writer commits; wakes are published after commit.
+- **Failed BullMQ jobs are also swept by the cleanup loop** after `jobs.failedRetentionDays`, including jobs enqueued before 1.3.0 without `removeOnFail` age. The DB row keeps the history.
+- **A throwing host malware scanner fails a transform with `MALWARE_SCAN_FAILED`** (retryable), as on upload, instead of a non-retryable `FFMPEG_FAILED`.
+
+- **`reprocessFile({ onlyFailed })` actually skips ready variants.** The flag is threaded into preset/recipe/media publish paths; non-ready variant rows are replaced so a failed FFmpeg/image version can be redone after tooling is fixed.
+- **Job reconciliation no longer leaves active DB rows stuck** when BullMQ already finished (or the job is missing). Those rows become `lost` and are retryable. Prune counts for job history and events are reported correctly.
+- **`getJob` / `cancelJob` expose additive durable fields** (`retryOf`, `requestedBy`, `queuedAt`, `startedAt`, `finishedAt`) from `filevora_jobs`. Contextual enqueues pass `requestedBy` from the principal.
+
+### Documentation
+
+- `docs/jobs.md`: per-type transition table, state diagram, `getJob` additive fields, redaction, monitoring; operator metrics export is listed as future work (no metrics hook exists). `docs/events.md`: full call-site guarantee inventory and SSE. ADR 0035 addendum.
+
 ## 1.3.2 - 2026-12-13
 
 ### Fixed

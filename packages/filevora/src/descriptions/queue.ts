@@ -21,7 +21,11 @@ export async function enqueueAssetDescription(
   storage: StorageDriver,
   config: ResolvedConfig,
   fileId: string,
-  options: { allowOriginal?: boolean; retrigger?: boolean } = {},
+  options: {
+    allowOriginal?: boolean;
+    retrigger?: boolean;
+    requestedBy?: string;
+  } = {},
 ): Promise<void> {
   if (!config.descriptions.apiKey) return;
   const row = await sql.get<{
@@ -75,6 +79,7 @@ export async function enqueueAssetDescription(
     fileId,
     type: 'describe',
     maxAttempts: 1,
+    requestedBy: options.requestedBy,
     descriptor: safeJobDescriptor('describe', payload),
   }).catch(() => undefined);
   await enqueueProcessingJob({

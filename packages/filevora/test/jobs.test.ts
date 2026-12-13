@@ -196,6 +196,139 @@ test('HTTP jobs routes authorize with dedicated operations', async () => {
     );
     assert.equal(bulk.status, 403);
     assert.ok(denied.has('jobs.retry.bulk'));
+
+    const cancel = await handler(
+      new Request('http://localhost/jobs/job_x/cancel', { method: 'POST' }),
+    );
+    assert.equal(cancel.status, 403);
+    assert.ok(denied.has('jobs.cancel'));
+
+    const retry = await handler(
+      new Request('http://localhost/jobs/job_x/retry', { method: 'POST' }),
+    );
+    assert.equal(retry.status, 403);
+    assert.ok(denied.has('jobs.retry'));
+
+    const reprocess = await handler(
+      new Request('http://localhost/files/file_x/reprocess', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    );
+    assert.equal(reprocess.status, 403);
+    assert.ok(denied.has('files.reprocess'));
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('getJob returns additive JobSummary fields; cancel updates the job row', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-jobs-get-'));
+  const stack = await startLocalStack(dir, {
+    processing: { mode: 'worker', spawn: 'never' },
+  });
+  try {
+    const file = await uploadPng(stack.files, principal, {
+      filename: 'pic.png',
+      preset: 'thumbnail',
+    });
+    const listed = await stack.files.listJobs(
+      { principal },
+      { fileId: file.id, type: 'preset' },
+    );
+    const queued = listed.items.find((j) => j.state === 'queued');
+    assert.ok(queued);
+    const got = await stack.files.getJob(queued!.id, { principal });
+    assert.equal(got.requestedBy, principal.id);
+    assert.equal(typeof got.queuedAt, 'string');
+    assert.equal(got.retryOf ?? null, null);
+    assert.equal(got.result, null);
+
+    const cancelled = await stack.files.cancelJob(queued!.id, { principal });
+    assert.equal(cancelled.state, 'cancelled');
+    const sql = await (
+      stack.files as unknown as {
+        db: () => Promise<{
+          get: <T>(s: string, p?: unknown[]) => Promise<T | undefined>;
+        }>;
+      }
+    ).db();
+    const row = await sql.get<{ state: string }>(
+      `SELECT state FROM filevora_jobs WHERE id = ?`,
+      [queued!.id],
+    );
+    assert.equal(row?.state, 'cancelled');
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('retryJob succeeds after failure; refuses stale when a newer job succeeded', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-jobs-retry-ok-'));
+  const stack = await startLocalStack(dir, {
+    processing: { mode: 'sync', spawn: 'never' },
+  });
+  try {
+    const file = await uploadPng(stack.files, principal, {
+      filename: 'pic.png',
+      preset: 'thumbnail',
+    });
+    const sql = await (
+      stack.files as unknown as {
+        db: () => Promise<{
+          run: (s: string, p?: unknown[]) => Promise<void>;
+        }>;
+      }
+    ).db();
+    const older = 'job_older_failed';
+    const olderAt = new Date(Date.now() - 60_000).toISOString();
+    await sql.run(
+      `INSERT INTO filevora_jobs
+        (id, tenant_id, file_id, type, state, attempts, max_attempts,
+         queued_at, finished_at, updated_at, requested_by, descriptor_json)
+       VALUES (?, ?, ?, 'preset', 'failed', 1, 3, ?, ?, ?, 'system', ?)`,
+      [
+        older,
+        principal.tenantId,
+        file.id,
+        olderAt,
+        olderAt,
+        olderAt,
+        JSON.stringify({ type: 'preset', schemaVersion: 1, onlyFailed: true }),
+      ],
+    );
+    await assert.rejects(
+      () => stack.files.retryJob(older, { principal }),
+      (error: unknown) =>
+        isFileSdkError(error) && error.code === 'JOB_NOT_RETRYABLE',
+    );
+
+    const freshFailed = 'job_fresh_failed';
+    const freshAt = new Date().toISOString();
+    await sql.run(
+      `INSERT INTO filevora_jobs
+        (id, tenant_id, file_id, type, state, attempts, max_attempts,
+         queued_at, finished_at, updated_at, requested_by, descriptor_json)
+       VALUES (?, ?, ?, 'preset', 'failed', 1, 3, ?, ?, ?, 'system', ?)`,
+      [
+        freshFailed,
+        principal.tenantId,
+        file.id,
+        freshAt,
+        freshAt,
+        freshAt,
+        JSON.stringify({ type: 'preset', schemaVersion: 1, onlyFailed: true }),
+      ],
+    );
+    const retried = await stack.files.retryJob(freshFailed, { principal });
+    assert.equal(retried.retryOf, freshFailed);
+    assert.equal(retried.state, 'succeeded');
+    assert.equal(retried.requestedBy, principal.id);
   } finally {
     await stack.files.close();
     await stack.closeEmulator();

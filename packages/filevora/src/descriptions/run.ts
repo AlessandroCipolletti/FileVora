@@ -9,7 +9,13 @@ import { nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
-import { notifyAssetEvent } from '../webhooks/notify.js';
+import { updateJobRow } from '../jobs/store.js';
+import {
+  deliverRecordedEvent,
+  publishCommittedWake,
+  recordAssetEvent,
+  type RecordedEvent,
+} from '../webhooks/notify.js';
 import { embedAsset } from './embed-asset.js';
 import { askGemini } from './gemini.js';
 
@@ -43,14 +49,66 @@ export async function runAssetDescription(
   storage: StorageDriver,
   config: ResolvedConfig,
   fileId: string,
-  options: { allowOriginal?: boolean } = {},
-): Promise<void> {
-  if (running.has(fileId)) return;
+  options: DescribeRunOptions = {},
+): Promise<DescribeOutcome> {
+  if (running.has(fileId)) return { outcome: 'skipped' };
   running.add(fileId);
   try {
-    await describeAsset(sql, storage, config, fileId, options);
+    return await describeAsset(sql, storage, config, fileId, options);
   } finally {
     running.delete(fileId);
+  }
+}
+
+export interface DescribeRunOptions {
+  allowOriginal?: boolean;
+  /**
+   * The `describe` job row to finish in the same transaction as the
+   * description's terminal file update and event (ADR 0035 outbox).
+   */
+  jobId?: string;
+}
+
+export type DescribeOutcome =
+  | { outcome: 'done' | 'skipped' }
+  | { outcome: 'failed'; errorCode: string; errorMessage: string };
+
+/**
+ * Terminal description write: the file row, the job row (when one exists),
+ * and the event commit together; the webhook push runs after commit.
+ */
+async function commitDescription(
+  sql: Sql,
+  config: ResolvedConfig,
+  target: { fileId: string; tenantId: string },
+  event: 'description.completed' | 'description.failed',
+  fileUpdate: () => Promise<void>,
+  job: { jobId?: string; errorCode?: string; errorMessage?: string },
+): Promise<void> {
+  let recorded: RecordedEvent | undefined;
+  try {
+    await sql.transaction(async () => {
+      await fileUpdate();
+      if (job.jobId) {
+        await updateJobRow(sql, job.jobId, {
+          state: event === 'description.failed' ? 'failed' : 'succeeded',
+          ...(job.errorCode
+            ? { errorCode: job.errorCode, errorMessage: job.errorMessage ?? '' }
+            : {}),
+        });
+      }
+      recorded = await recordAssetEvent(sql, config, target, event, {
+        deferWake: true,
+      });
+    });
+  } catch {
+    // Same as before 1.3: keep the file state even when the log write fails.
+    await fileUpdate().catch(() => undefined);
+    return;
+  }
+  if (recorded) {
+    await publishCommittedWake(config, target.tenantId);
+    await deliverRecordedEvent(sql, config, recorded);
   }
 }
 
@@ -59,22 +117,22 @@ async function describeAsset(
   storage: StorageDriver,
   config: ResolvedConfig,
   fileId: string,
-  options: { allowOriginal?: boolean },
-): Promise<void> {
+  options: DescribeRunOptions,
+): Promise<DescribeOutcome> {
   const row = await sql.get<AssetRow>(
     `SELECT id, tenant_id, original_name, detected_mime, declared_mime, original_object_key,
             bytes, describe_requested, description_status, trashed_at
      FROM files WHERE id = ?`,
     [fileId],
   );
-  if (!row || row.describe_requested !== 1) return;
+  if (!row || row.describe_requested !== 1) return { outcome: 'skipped' };
   // No description/embedding writes while trashed.
-  if (row.trashed_at) return;
+  if (row.trashed_at) return { outcome: 'skipped' };
   if (
     row.description_status === 'done' ||
     row.description_status === 'failed'
   ) {
-    return;
+    return { outcome: 'skipped' };
   }
   const mime = row.detected_mime || row.declared_mime;
   try {
@@ -86,7 +144,7 @@ async function describeAsset(
       mime,
       options.allowOriginal === true,
     );
-    if (!source) return;
+    if (!source) return { outcome: 'skipped' };
     const { short, long, tags } = await describeBytes({
       apiKey: config.descriptions.apiKey,
       model: config.descriptions.model,
@@ -123,30 +181,45 @@ async function describeAsset(
       tags,
     });
     const finished = nowIso();
-    await sql.run(
-      `UPDATE files SET description_status = 'done', description_error = NULL,
-       described_at = ?, updated_at = ? WHERE id = ?`,
-      [finished, finished, fileId],
-    );
-    await notifyAssetEvent(
+    await commitDescription(
       sql,
       config,
       { fileId, tenantId: row.tenant_id },
       'description.completed',
+      async () => {
+        await sql.run(
+          `UPDATE files SET description_status = 'done', description_error = NULL,
+           described_at = ?, updated_at = ? WHERE id = ?`,
+          [finished, finished, fileId],
+        );
+      },
+      { ...(options.jobId ? { jobId: options.jobId } : {}) },
     );
+    return { outcome: 'done' };
   } catch (error) {
-    await sql
-      .run(
-        `UPDATE files SET description_status = 'failed', description_error = ?, updated_at = ? WHERE id = ?`,
-        [descriptionFailureText(error), nowIso(), fileId],
-      )
-      .catch(() => undefined);
-    await notifyAssetEvent(
+    const text = descriptionFailureText(error);
+    const code =
+      isFileSdkError(error) && error.code in ERROR_CATALOG
+        ? error.code
+        : 'DESCRIPTION_FAILED';
+    await commitDescription(
       sql,
       config,
       { fileId, tenantId: row.tenant_id },
       'description.failed',
+      async () => {
+        await sql.run(
+          `UPDATE files SET description_status = 'failed', description_error = ?, updated_at = ? WHERE id = ?`,
+          [text, nowIso(), fileId],
+        );
+      },
+      {
+        ...(options.jobId ? { jobId: options.jobId } : {}),
+        errorCode: code,
+        errorMessage: text,
+      },
     );
+    return { outcome: 'failed', errorCode: code, errorMessage: text };
   }
 }
 

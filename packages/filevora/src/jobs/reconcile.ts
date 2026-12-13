@@ -16,6 +16,8 @@ export interface JobReconcileReport {
   markedLost: number;
   prunedHistory: number;
   prunedEvents: number;
+  /** Failed BullMQ jobs older than jobs.failedRetentionDays removed from Redis. */
+  prunedFailedQueueJobs: number;
 }
 
 /**
@@ -57,19 +59,15 @@ export async function reconcileJobsAndEvents(input: {
     if (queue) {
       try {
         const job = await queue.getJob(row.id);
-        missing = !job;
-        if (job) {
+        if (!job) {
+          missing = true;
+        } else {
           const state = await job.getState();
-          if (
-            state === 'completed' ||
-            state === 'failed' ||
-            state === 'unknown'
-          ) {
-            // BullMQ finished but DB lagged; leave for next pass after worker write.
-            // If still active in DB after timeout, mark lost below.
-          } else {
-            missing = false;
-          }
+          // Worker writes the terminal DB state before BullMQ marks the job
+          // complete. A terminal BullMQ job with a still-active DB row means
+          // that write was lost; mark lost so the host can retry.
+          missing =
+            state === 'completed' || state === 'failed' || state === 'unknown';
         }
       } catch {
         // Redis blip: skip this row.
@@ -98,9 +96,36 @@ export async function reconcileJobsAndEvents(input: {
     }
   }
 
+  // Failed jobs carry removeOnFail.age = failedRetentionDays, but BullMQ only
+  // applies it lazily (when another job fails) and never to jobs enqueued
+  // before 1.3.0 with removeOnFail: false. Sweep explicitly; the DB row keeps
+  // the history.
+  let prunedFailedQueueJobs = 0;
+  if (queue) {
+    try {
+      const graceMs = Math.max(
+        0,
+        Math.floor(input.config.jobs.failedRetentionDays * DAY_MS),
+      );
+      for (;;) {
+        const removed = await queue.clean(graceMs, 1000, 'failed');
+        prunedFailedQueueJobs += removed.length;
+        if (removed.length < 1000) break;
+      }
+    } catch {
+      // Redis blip: the next cleanup pass retries.
+    }
+  }
+
   const historyCutoff = new Date(
     now - input.config.jobs.historyDays * DAY_MS,
   ).toISOString();
+  const historyCount = await input.sql.get<{ n: number | string }>(
+    `SELECT COUNT(*) AS n FROM filevora_jobs
+     WHERE state IN ('succeeded', 'failed', 'cancelled', 'lost')
+       AND COALESCE(finished_at, updated_at) < ?`,
+    [historyCutoff],
+  );
   await input.sql.run(
     `DELETE FROM filevora_jobs
      WHERE state IN ('succeeded', 'failed', 'cancelled', 'lost')
@@ -111,13 +136,18 @@ export async function reconcileJobsAndEvents(input: {
   const eventsCutoff = new Date(
     now - input.config.events.retentionDays * DAY_MS,
   ).toISOString();
+  const eventsCount = await input.sql.get<{ n: number | string }>(
+    `SELECT COUNT(*) AS n FROM filevora_events WHERE created_at < ?`,
+    [eventsCutoff],
+  );
   await input.sql.run(`DELETE FROM filevora_events WHERE created_at < ?`, [
     eventsCutoff,
   ]);
 
   return {
     markedLost,
-    prunedHistory: 0,
-    prunedEvents: 0,
+    prunedHistory: Number(historyCount?.n ?? 0),
+    prunedEvents: Number(eventsCount?.n ?? 0),
+    prunedFailedQueueJobs,
   };
 }

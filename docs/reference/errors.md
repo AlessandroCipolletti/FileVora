@@ -60,6 +60,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`UPLOAD_EXPIRED`](../errors/UPLOAD_EXPIRED.md) | 410 | no |
 | [`UPLOAD_PART_MISSING`](../errors/UPLOAD_PART_MISSING.md) | 409 | yes |
 | [`UPLOAD_SIZE_MISMATCH`](../errors/UPLOAD_SIZE_MISMATCH.md) | 422 | no |
+| [`WEBHOOK_DELIVERY_FAILED`](../errors/WEBHOOK_DELIVERY_FAILED.md) | 502 | yes |
 | [`WEBHOOK_REJECTED`](../errors/WEBHOOK_REJECTED.md) | 400 | no |
 | [`WORKER_UNSUPPORTED_RUNTIME`](../errors/WORKER_UNSUPPORTED_RUNTIME.md) | 501 | no |
 <!-- errors:end -->

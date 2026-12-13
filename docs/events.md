@@ -10,6 +10,25 @@ Every lifecycle event is written to `filevora_events` whether or not a webhook t
 
 Webhook delivery is **driven from the outbox**: the row exists first, then the webhook job references the same `eventId`. Failed deliveries appear as `webhook` jobs.
 
+### Call-site guarantees
+
+Every place that writes an event, and what a consumer can rely on:
+
+| Write path | Guarantee |
+| --- | --- |
+| `audit.*` inside upload completion / trash / restore / purge / emptyTrash / session.create | **Transactional** — same SQL transaction as the mutation; a rollback leaves no event |
+| `file.trashed`, `file.restored`, `file.purged` (user trash, restore, purge, emptyTrash) | **Transactional** — written inside the mutation's transaction; the webhook push is enqueued after commit |
+| Worker final failure: file row (`failed` / `quarantined`) + job row + `processing.failed` + `job.failed` | **Transactional** — one transaction; a rollback leaves none of them |
+| Worker success for `test.hold` and `pdf.split`: file row + job row + `processing.completed` | **Transactional** — one transaction |
+| Worker success for `preset`, `recipe`, `transform`, `pdf.merge`: job row + `processing.completed` / `transform.completed` | **Transactional with the job row.** The processor stores variants and the file row first (object storage and SQL cannot share a transaction). If the terminal transaction fails, the job stays active, reconciliation marks it `lost`, and a retry produces the event |
+| `description.completed` / `description.failed`: description file state + `describe` job row + event | **Transactional** — one transaction |
+| `upload.completed` | **At-least-once after commit.** It follows the malware-scan verdict, a separate step after the upload transaction; the transactional record of the upload itself is `audit.upload.complete` |
+| `file.trashed` from the retention sweep (`trashForRetention`) | **At-least-once after commit** — the sweep updates rows without a wrapping transaction |
+| `job.retried` (`retryJob` / `retryJobs`) | **At-least-once** — written after the new job is enqueued in BullMQ (Redis cannot join the SQL transaction) |
+| Webhook delivery | Always **after** the event row commits, with the same `eventId`. A failed enqueue never removes the event; a failed delivery is a `webhook` job (`WEBHOOK_DELIVERY_FAILED`) |
+
+A worker DB write failure never crashes the job. Filevora emits a process warning (`FILEVORA_JOB_WRITE_FAILED`, outside `env: test`) and reconciliation repairs the row.
+
 ## Payload difference vs webhooks
 
 | Channel | Signed URLs |
@@ -32,12 +51,13 @@ A cursor older than `events.retentionDays` returns `EVENTS_CURSOR_EXPIRED` (HTTP
 | Need | Call |
 | --- | --- |
 | Poll | `files.listEvents(ctx, { after?, types?, fileId?, limit?, waitMs? })` · `GET /events` |
-| Long poll | `wait` / `waitMs` up to `events.maxWaitSeconds` (default 30). Redis pub/sub is a wake hint; the DB is source of truth |
-| In-process stream | `files.watchEvents(ctx, { after?, types? })` — keeps its own cursor |
+| Long poll | `wait` / `waitMs` up to `events.maxWaitSeconds` (default 30). Returns as soon as a visible event exists, or empty when the wait ends. Redis pub/sub is a wake hint (published after commit); the DB is source of truth, so a missed or early wake only delays the answer, it never loses an event |
+| In-process stream | `files.watchEvents(ctx, { after?, types?, fileId?, signal? })` — keeps its own cursor |
+| Server-Sent Events | `GET /events/stream?after=&types=&fileId=` — each message is `id: <cursor>` + `data: <event JSON>`; a reconnecting `EventSource` resumes from `Last-Event-ID` (the header wins over `?after=`). An expired cursor answers `410` before the stream opens. `: keepalive` comments every 15 s |
 | Local follow | `filevora events tail --tenant <id> [--after] [--types] [--json]` |
 | Replay to a URL | `filevora events replay --tenant <id> --to <url> --after <cursor> [--secret]` (opt-in; loopback-safe under webhook URL rules) |
 
-Authorize: `events.read` (typically admin / service principal).
+Authorize: `events.read` for both `GET /events` and `GET /events/stream` (typically admin / service principal).
 
 ## Retention
 
@@ -69,3 +89,16 @@ for (;;) {
   }
 }
 ```
+
+## Browser or edge consumer (SSE)
+
+```ts
+// The host forwards cookies/Authorization; EventSource resends Last-Event-ID itself.
+const source = new EventSource('/api/files/events/stream?types=processing.completed');
+source.onmessage = (message) => {
+  const event = JSON.parse(message.data); // FilevoraEvent, dedupe on event.id
+  handle(event);
+};
+```
+
+Server-side consumers that set headers can use `fetch` and pass `Last-Event-ID` (the last `id:` they processed) to resume.

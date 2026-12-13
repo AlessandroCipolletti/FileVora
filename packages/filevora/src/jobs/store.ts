@@ -15,6 +15,16 @@ export const JOB_RECORD_STATES = [
 /** BullMQ job types that are not tenant job history. */
 export const SYSTEM_JOB_TYPES = new Set(['retention']);
 
+/** Job types whose outcome is the file's `processing_state`. */
+export const FILE_STATE_JOB_TYPES = new Set([
+  'preset',
+  'recipe',
+  'transform',
+  'pdf.merge',
+  'pdf.split',
+  'test.hold',
+]);
+
 const ERROR_MESSAGE_MAX = 500;
 
 export interface JobRow {
@@ -218,6 +228,27 @@ export async function touchJobRow(
   patch: Parameters<typeof updateJobRow>[2],
 ): Promise<void> {
   try {
+    await updateJobRow(sql, id, patch);
+  } catch {
+    // Reconciliation repairs stale rows.
+  }
+}
+
+/**
+ * Update a job row only while it is still `queued` or `running`, so a caller
+ * cannot overwrite a terminal state another writer already committed.
+ */
+export async function finishActiveJobRow(
+  sql: Sql,
+  id: string,
+  patch: Parameters<typeof updateJobRow>[2],
+): Promise<void> {
+  try {
+    const row = await sql.get<{ state: string }>(
+      'SELECT state FROM filevora_jobs WHERE id = ?',
+      [id],
+    );
+    if (!row || (row.state !== 'queued' && row.state !== 'running')) return;
     await updateJobRow(sql, id, patch);
   } catch {
     // Reconciliation repairs stale rows.

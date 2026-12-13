@@ -100,6 +100,7 @@ import {
   type WebhookEventName,
 } from '../webhooks/deliver.js';
 import { type WebhookBodyExtras } from '../webhooks/payload.js';
+import type { RecordedEvent } from '../webhooks/notify.js';
 import {
   assertWebhookUrl,
   webhookFields,
@@ -518,6 +519,7 @@ export class FileService {
         ...(input.transforms ? { transforms: input.transforms } : {}),
       },
       maxAttempts: this.config.queue.maxAttempts,
+      requestedBy: ctx.principal.id,
     });
     if (this.config.processing.mode !== 'sync') {
       await (
@@ -900,6 +902,7 @@ export class FileService {
         ownerId: this.quotaOwnerId(ctx),
       },
       maxAttempts: 1,
+      requestedBy: ctx.principal.id,
     });
     return { fileId: assetId, jobId, sourceFileIds: assetIds };
   }
@@ -975,6 +978,7 @@ export class FileService {
         ownerId: this.quotaOwnerId(ctx),
       },
       maxAttempts: 1,
+      requestedBy: ctx.principal.id,
     });
     return { sourceFileId: assetId, fileIds: assetIds, jobId };
   }
@@ -1096,6 +1100,7 @@ export class FileService {
             : {}),
         },
         maxAttempts: this.config.queue.maxAttempts,
+        requestedBy: ctx.principal.id,
       });
       return {
         launched: true,
@@ -1198,6 +1203,7 @@ export class FileService {
         ownerId: reservedOwner,
       },
       maxAttempts: 1,
+      requestedBy: ctx.principal.id,
     });
     return {
       launched: true,
@@ -1480,13 +1486,19 @@ export class FileService {
       scope: queueScope(this.config),
     });
     const sql = await this.db();
-    await sql.run(
-      `UPDATE files SET processing_state = 'failed', updated_at = ? WHERE id = ?`,
-      [nowIso(), job.fileId],
-    );
-    const { touchJobRow } = await import('../jobs/store.js');
-    await touchJobRow(sql, jobId, { state: 'cancelled' });
-    return { ...job, state: 'cancelled', result: null };
+    const { touchJobRow, FILE_STATE_JOB_TYPES } =
+      await import('../jobs/store.js');
+    await sql.transaction(async () => {
+      // Describe and webhook jobs do not own the file's processing state.
+      if (FILE_STATE_JOB_TYPES.has(job.type)) {
+        await sql.run(
+          `UPDATE files SET processing_state = 'failed', updated_at = ? WHERE id = ?`,
+          [nowIso(), job.fileId],
+        );
+      }
+      await touchJobRow(sql, jobId, { state: 'cancelled' });
+    });
+    return this.getJob(jobId, ctx);
   }
 
   /** List durable job rows for the caller's tenant (never includes payloads). */
@@ -1689,6 +1701,7 @@ export class FileService {
       const storage = await this.driver();
       await enqueueAssetDescription(sql, storage, this.config, fileId, {
         retrigger: true,
+        requestedBy: ctx.principal.id,
       }).catch(() => undefined);
     }
     const row = await getJobRow(sql, jobId, ctx.principal.tenantId);
@@ -1783,34 +1796,60 @@ export class FileService {
       fileId?: string;
       limit?: number;
       waitMs?: number;
+      /** Aborts a pending long poll (SSE disconnect, watchEvents stop). */
+      signal?: AbortSignal;
     } = {},
   ): Promise<import('../types/index.js').EventPage> {
     const sql = await this.db();
-    const { listEventRows, waitForEventWake } =
+    const { listEventRows, waitForEventWake, EVENT_SETTLE_WINDOW_MS } =
       await import('../events/outbox.js');
     const maxWait = Math.min(
       Math.max(filter.waitMs ?? 0, 0),
       this.config.events.maxWaitSeconds * 1000,
     );
+    // Production uses the ADR settle window; tests skip it for speed.
+    const settleWindowMs =
+      this.config.env === 'test' ? 0 : EVENT_SETTLE_WINDOW_MS;
     const run = () =>
       listEventRows(sql, {
         tenantId: ctx.principal.tenantId,
         retentionDays: this.config.events.retentionDays,
-        // Production uses the ADR settle window; tests skip it for speed.
-        ...(this.config.env === 'test' ? { settleWindowMs: 0 } : {}),
+        settleWindowMs,
         ...(filter.after ? { after: filter.after } : {}),
         ...(filter.types ? { types: filter.types } : {}),
         ...(filter.fileId ? { fileId: filter.fileId } : {}),
         ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
       });
     let page = await run();
-    if (page.events.length === 0 && maxWait > 0 && this.config.queue.redisUrl) {
-      await waitForEventWake({
-        redisUrl: this.config.queue.redisUrl,
-        tenantId: ctx.principal.tenantId,
-        waitMs: maxWait,
-      });
+    if (page.events.length > 0 || maxWait <= 0) return page;
+    const deadline = Date.now() + maxWait;
+    // Long poll: Redis pub/sub is only a wake-up hint, the database is the
+    // source of truth. A wake can arrive before the writer commits, for an
+    // event another filter excludes, or inside the settle window, so loop
+    // until a visible event exists or the wait ends.
+    while (!filter.signal?.aborted) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      let woke = false;
+      if (this.config.queue.redisUrl) {
+        woke = await waitForEventWake({
+          redisUrl: this.config.queue.redisUrl,
+          tenantId: ctx.principal.tenantId,
+          waitMs: Math.min(remaining, 1_000),
+          ...(filter.signal ? { signal: filter.signal } : {}),
+        });
+      } else {
+        await pause(Math.min(remaining, 1_000), filter.signal);
+      }
+      if (filter.signal?.aborted) break;
+      if (woke && settleWindowMs > 0) {
+        await pause(
+          Math.min(settleWindowMs, Math.max(deadline - Date.now(), 0)),
+          filter.signal,
+        );
+      }
       page = await run();
+      if (page.events.length > 0) return page;
     }
     return page;
   }
@@ -1843,6 +1882,7 @@ export class FileService {
         ...(opts.fileId ? { fileId: opts.fileId } : {}),
         waitMs: intervalMs,
         limit: 100,
+        ...(opts.signal ? { signal: opts.signal } : {}),
       });
       for (const event of page.events) {
         if (seen.has(event.id)) continue;
@@ -1852,10 +1892,7 @@ export class FileService {
       if (page.nextCursor) cursor = page.nextCursor;
       else if (page.events.length > 0) {
         const last = page.events[page.events.length - 1]!;
-        cursor = Buffer.from(
-          JSON.stringify({ createdAt: last.createdAt, id: last.id }),
-          'utf8',
-        ).toString('base64url');
+        cursor = eventCursorOf(last);
       }
       if (opts.signal?.aborted) return;
       if (page.events.length === 0) {
@@ -2004,7 +2041,10 @@ export class FileService {
       Number(row.describe_requested) === 1 &&
       row.description_status === 'pending'
     ) {
-      await this.finishDescribe(fileId, { retrigger: true });
+      await this.finishDescribe(fileId, {
+        retrigger: true,
+        requestedBy: ctx.principal.id,
+      });
     }
     // Clear after successful re-queue attempts so a failed enqueuePreset keeps the
     // flag for a later restore retry. finishDescribe never throws.
@@ -2168,6 +2208,11 @@ export class FileService {
         createdAt: summary.queuedAt,
         updatedAt: summary.updatedAt,
         runAfter: summary.queuedAt,
+        retryOf: summary.retryOf,
+        requestedBy: summary.requestedBy,
+        queuedAt: summary.queuedAt,
+        startedAt: summary.startedAt,
+        finishedAt: summary.finishedAt,
       };
     }
     const job = await readProcessingJob({
@@ -3202,6 +3247,7 @@ export class FileService {
       purgeAfter: row.purge_after ?? null,
     };
     let claimed = false;
+    let purgedEvent: RecordedEvent | undefined;
     await sql.transaction(async () => {
       await sql.run(
         `UPDATE files SET deleted_at = ?, processing_state = 'deleted', updated_at = ?,
@@ -3224,6 +3270,15 @@ export class FileService {
         [row.id],
       );
       await this.audit(sql, principal, row.id, auditAction, details);
+      if (auditAction === 'file.purge') {
+        purgedEvent = await this.recordLifecycleEvent(
+          sql,
+          row.id,
+          { principal },
+          'file.purged',
+          trashExtras,
+        );
+      }
     });
     if (!claimed) return false;
     await this.deleteAssetObjects(
@@ -3233,14 +3288,7 @@ export class FileService {
     );
     await invalidateDeliveryCache(row.tenant_id, row.id);
     await this.bumpUsageCache(row.tenant_id);
-    if (auditAction === 'file.purge') {
-      await this.queueTrashWebhook(
-        row.id,
-        { principal },
-        'file.purged',
-        trashExtras,
-      );
-    }
+    await this.deliverLifecycleEvent(purgedEvent);
     return true;
   }
 
@@ -3286,6 +3334,7 @@ export class FileService {
     );
     const salt = this.freshSalt();
     let applied = false;
+    let trashedEvent: RecordedEvent | undefined;
     await sql.transaction(async () => {
       await sql.run(
         `UPDATE files SET trashed_at = ?, purge_after = ?, trash_reason = ?, trashed_by = ?,
@@ -3314,6 +3363,14 @@ export class FileService {
         trashReason: 'user',
         purgeAfter,
       });
+      // Outbox: the public event commits with the trash itself.
+      trashedEvent = await this.recordLifecycleEvent(
+        sql,
+        row.id,
+        ctx,
+        'file.trashed',
+        { trashReason: 'user', purgeAfter },
+      );
     });
     // Delivery revocation: rotating url_salt invalidates HMAC /content, proxy, tickets,
     // and /public immediately. Cached delivery maps are dropped. Minting while trashed
@@ -3324,10 +3381,7 @@ export class FileService {
     if (applied) {
       await this.bumpUsageCache(row.tenant_id);
       await this.cancelJobsForTrashedFile(row, ctx);
-      await this.queueTrashWebhook(row.id, ctx, 'file.trashed', {
-        trashReason: 'user',
-        purgeAfter,
-      });
+      await this.deliverLifecycleEvent(trashedEvent);
     }
     return this.get(fileId, ctx, { includeTrashed: true });
   }
@@ -3351,6 +3405,7 @@ export class FileService {
     // Fresh salt so pre-trash HMAC/proxy/ticket/public links stay dead after restore.
     const salt = this.freshSalt();
     let applied = false;
+    let restoredEvent: RecordedEvent | undefined;
     await sql.transaction(async () => {
       await sql.run(
         `UPDATE files SET trashed_at = NULL, purge_after = NULL, trash_reason = NULL,
@@ -3380,12 +3435,18 @@ export class FileService {
           ? { trashReason: mapTrashReason(row.trash_reason) }
           : {}),
       });
+      restoredEvent = await this.recordLifecycleEvent(
+        sql,
+        row.id,
+        ctx,
+        'file.restored',
+      );
     });
     await invalidateDeliveryCache(row.tenant_id, row.id);
     if (applied) {
       await this.bumpUsageCache(row.tenant_id);
       await this.resumeProcessingAfterRestore(fileId, ctx);
-      await this.queueTrashWebhook(fileId, ctx, 'file.restored');
+      await this.deliverLifecycleEvent(restoredEvent);
     }
     return this.get(fileId, ctx);
   }
@@ -4429,7 +4490,10 @@ export class FileService {
     await this.get(fileId, ctx);
     describeIntent(true, this.config);
     await this.markDescribe(fileId);
-    await this.finishDescribe(fileId, { retrigger: true });
+    await this.finishDescribe(fileId, {
+      retrigger: true,
+      requestedBy: ctx.principal.id,
+    });
     return this.get(fileId, ctx);
   }
 
@@ -4444,7 +4508,7 @@ export class FileService {
 
   private async finishDescribe(
     fileId: string,
-    opts: { retrigger?: boolean } = {},
+    opts: { retrigger?: boolean; requestedBy?: string } = {},
   ): Promise<void> {
     try {
       const row = await (
@@ -4471,6 +4535,7 @@ export class FileService {
         {
           allowOriginal: true,
           ...(opts.retrigger ? { retrigger: true } : {}),
+          ...(opts.requestedBy ? { requestedBy: opts.requestedBy } : {}),
         },
       );
     } catch {
@@ -4503,6 +4568,7 @@ export class FileService {
       type: 'preset',
       payload: { schemaVersion: 1 },
       maxAttempts: this.config.queue.maxAttempts,
+      requestedBy: ctx.principal.id,
     });
     if (!sync) {
       await (
@@ -4553,6 +4619,45 @@ export class FileService {
   }
 
   /**
+   * Outbox write for a lifecycle event inside the caller's SQL transaction:
+   * the event commits or rolls back with the state change (ADR 0035). The
+   * long-poll wake and webhook push wait for `deliverLifecycleEvent`.
+   */
+  private async recordLifecycleEvent(
+    sql: Sql,
+    fileId: string,
+    ctx: { principal: Principal },
+    event: 'file.trashed' | 'file.restored' | 'file.purged',
+    extras: WebhookBodyExtras = {},
+  ): Promise<RecordedEvent> {
+    const { recordAssetEvent } = await import('../webhooks/notify.js');
+    return recordAssetEvent(
+      sql,
+      this.config,
+      { fileId, tenantId: ctx.principal.tenantId },
+      event,
+      { extras, actor: ctx.principal.id, deferWake: true },
+    );
+  }
+
+  /** After commit: wake long pollers and enqueue the webhook push (best-effort). */
+  private async deliverLifecycleEvent(
+    recorded: RecordedEvent | undefined,
+  ): Promise<void> {
+    if (!recorded) return;
+    try {
+      const sql = await this.db();
+      const { deliverRecordedEvent, publishCommittedWake } =
+        await import('../webhooks/notify.js');
+      await publishCommittedWake(this.config, recorded.tenantId);
+      await deliverRecordedEvent(sql, this.config, recorded);
+      if (this.config.processing.mode !== 'sync') this.ensureWorker();
+    } catch {
+      // The event is durable; delivery problems never fail the mutation.
+    }
+  }
+
+  /**
    * Always write trash lifecycle events to the outbox; enqueue webhook when
    * configured. Uses webhookProgress so trashed/tombstoned rows still produce
    * a body (get()/processingSnapshot do not).
@@ -4591,7 +4696,7 @@ export class FileService {
     retryOf?: string | null;
   }): Promise<void> {
     const sql = await this.db();
-    const { insertJobRow, safeJobDescriptor, touchJobRow } =
+    const { insertJobRow, safeJobDescriptor, finishActiveJobRow } =
       await import('../jobs/store.js');
     await insertJobRow(sql, {
       id: input.id,
@@ -4621,12 +4726,15 @@ export class FileService {
           },
           this.config,
         );
-        await touchJobRow(sql, input.id, { state: 'succeeded' });
+        // The worker wrote the terminal row with its file update and event in
+        // one transaction. A row still active here means that commit failed;
+        // leave it for reconciliation (`lost`) exactly like the BullMQ path.
       } catch (error) {
-        // The job records the failed asset before throwing.
+        // The job records the failed asset before throwing. Sync mode has no
+        // BullMQ retry, so a row left `queued` for a retry is final here.
         const message =
           error instanceof Error ? error.message : 'The job failed.';
-        await touchJobRow(sql, input.id, {
+        await finishActiveJobRow(sql, input.id, {
           state: 'failed',
           errorMessage: message,
         });
@@ -4828,6 +4936,14 @@ function assertUploadFields(input: {
       message: 'filename, mimeType, and bytes are required.',
     });
   }
+}
+
+/** The `after` cursor that resumes right after this event (ADR 0035). */
+function eventCursorOf(event: { createdAt: string; id: string }): string {
+  return Buffer.from(
+    JSON.stringify({ createdAt: event.createdAt, id: event.id }),
+    'utf8',
+  ).toString('base64url');
 }
 
 function pause(ms: number, signal?: AbortSignal): Promise<void> {

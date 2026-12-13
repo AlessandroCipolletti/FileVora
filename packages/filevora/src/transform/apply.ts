@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
-import { fail } from '../errors/error.js';
+import { fail, isFileSdkError } from '../errors/error.js';
 import {
   assetObjectKey,
   createId,
@@ -115,11 +115,20 @@ export async function applyAssetTransform(input: {
     );
     await input.storage.putObject({ key, body, contentType: outMime });
     if (input.scanner) {
-      const verdict = await input.scanner.scan({
-        fileId: input.targetId,
-        mime: outMime,
-        bytes: body,
-      });
+      let verdict: 'clean' | 'infected';
+      try {
+        verdict = await input.scanner.scan({
+          fileId: input.targetId,
+          mime: outMime,
+          bytes: body,
+        });
+      } catch (error) {
+        // MalwareScanner contract: a throw is a failed scan (retryable),
+        // the same mapping the upload path uses.
+        await input.storage.deleteObject(key).catch(() => undefined);
+        if (isFileSdkError(error)) throw error;
+        throw fail('MALWARE_SCAN_FAILED');
+      }
       if (verdict === 'infected') {
         await input.storage.deleteObject(key);
         throw fail('MALWARE_DETECTED');

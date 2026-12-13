@@ -39,6 +39,8 @@ test('route ordering: /jobs/retry does not collide with /jobs/:jobId', () => {
   assert.equal(matchRoute('POST', '/jobs/job_abc/retry')?.name, 'retry-job');
   assert.equal(matchRoute('POST', '/jobs/job_abc/cancel')?.name, 'cancel-job');
   assert.equal(matchRoute('GET', '/events')?.name, 'list-events');
+  assert.equal(matchRoute('GET', '/events/stream')?.name, 'stream-events');
+  assert.equal(matchRoute('GET', '/events/stream')?.operation, 'events.read');
   assert.equal(
     matchRoute('POST', '/files/file_abc/reprocess')?.name,
     'reprocess',

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
+import { claimVariantWrite } from './variant-slot.js';
 import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import {
@@ -268,8 +269,18 @@ export async function publishVideoPreset(
     thumbnailWidth?: number;
   },
   hooks: { jobId: string; signal?: AbortSignal },
+  onlyFailed = true,
 ): Promise<string[]> {
-  return publishMedia(sql, storage, file, paths, limits, hooks, 'video');
+  return publishMedia(
+    sql,
+    storage,
+    file,
+    paths,
+    limits,
+    hooks,
+    'video',
+    onlyFailed,
+  );
 }
 
 export async function publishAudioPreset(
@@ -279,6 +290,7 @@ export async function publishAudioPreset(
   paths: { ffmpeg: string; ffprobe: string },
   limits: { timeoutMs: number; maxDurationSeconds: number },
   hooks: { jobId: string; signal?: AbortSignal },
+  onlyFailed = true,
 ): Promise<string[]> {
   return publishMedia(
     sql,
@@ -288,6 +300,7 @@ export async function publishAudioPreset(
     { ...limits, maxHeight: 0 },
     hooks,
     'audio',
+    onlyFailed,
   );
 }
 
@@ -299,6 +312,7 @@ export async function publishRecipe(
   paths: { ffmpeg: string; ffprobe: string },
   limits: { timeoutMs: number; maxDurationSeconds: number },
   hooks: { jobId: string; signal?: AbortSignal },
+  onlyFailed = true,
 ): Promise<string[]> {
   assertRecipe(transforms);
   if (!file.original_object_key) throw fail('NOT_FOUND');
@@ -406,6 +420,7 @@ export async function publishRecipe(
       await storeVariant(sql, storage, file, {
         name,
         recipeId: 'recipe',
+        onlyFailed,
         body,
         mime: current.endsWith('.mp3')
           ? 'audio/mpeg'
@@ -450,6 +465,7 @@ async function publishMedia(
     onVariant?: (name: string) => Promise<void>;
   },
   kind: 'video' | 'audio',
+  onlyFailed = true,
 ): Promise<string[]> {
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const local = await materialize(storage, file.original_object_key);
@@ -500,6 +516,7 @@ async function publishMedia(
         await storeVariant(sql, storage, file, {
           name: 'optimized',
           recipeId: 'web-optimized',
+          onlyFailed,
           body,
           mime: 'audio/mp4',
           extension: 'm4a',
@@ -560,6 +577,7 @@ async function publishMedia(
         await storeVariant(sql, storage, file, {
           name: 'thumbnail',
           recipeId: 'web-optimized',
+          onlyFailed,
           body: poster,
           mime: 'image/webp',
           extension: 'webp',
@@ -607,6 +625,7 @@ async function publishMedia(
         await storeVariant(sql, storage, file, {
           name: 'optimized',
           recipeId: 'web-optimized',
+          onlyFailed,
           body: readFileSync(optimized),
           mime: 'video/mp4',
           extension: 'mp4',
@@ -653,6 +672,7 @@ async function publishMedia(
           await storeVariant(sql, storage, file, {
             name: 'hd',
             recipeId: 'web-optimized',
+            onlyFailed,
             body: readFileSync(hd),
             mime: 'video/mp4',
             extension: 'mp4',
@@ -797,13 +817,16 @@ async function storeVariant(
     width?: number;
     height?: number;
     durationMs?: number;
+    onlyFailed?: boolean;
   },
 ): Promise<void> {
-  const existing = await sql.get<{ id: string }>(
-    'SELECT id FROM variants WHERE file_id = ? AND name = ? AND recipe_id = ? AND recipe_version = 1',
-    [file.id, input.name, input.recipeId],
-  );
-  if (existing) return;
+  const write = await claimVariantWrite(sql, {
+    fileId: file.id,
+    name: input.name,
+    recipeId: input.recipeId,
+    onlyFailed: input.onlyFailed,
+  });
+  if (!write) return;
   const id = createId('variant');
   const key = assetObjectKey(
     file.tenant_id,

@@ -20,6 +20,7 @@ import {
   renderWaveformPcm,
   transcodeAudio,
 } from '../processors/audio-tools.js';
+import { claimVariantWrite } from '../processors/variant-slot.js';
 import { recordProcessingProgress } from '../queue/processing-queue.js';
 import type { ExifMode } from '../safety/exif.js';
 import { materialize } from '../storage/stage.js';
@@ -46,6 +47,8 @@ export async function publishNamedPreset(input: {
   maxPixels: number;
   maxHeight: number;
   signal?: AbortSignal;
+  /** When true (default), keep ready versions and rewrite failed or missing ones. */
+  onlyFailed?: boolean;
 }): Promise<string[]> {
   if (!input.file.original_object_key) throw fail('NOT_FOUND');
   const local = await materialize(
@@ -729,14 +732,21 @@ function hasSprite(output: PresetOutput): boolean {
 }
 
 async function alreadyStored(
-  input: { sql: Sql; file: PresetFile; preset: NamedPreset },
+  input: {
+    sql: Sql;
+    file: PresetFile;
+    preset: NamedPreset;
+    onlyFailed?: boolean;
+  },
   version: string,
 ): Promise<boolean> {
-  const existing = await input.sql.get<{ id: string }>(
-    `SELECT id FROM variants WHERE file_id = ? AND name = ? AND recipe_id = ? AND recipe_version = ?`,
-    [input.file.id, version, input.preset.name, 1],
-  );
-  return Boolean(existing);
+  const write = await claimVariantWrite(input.sql, {
+    fileId: input.file.id,
+    name: version,
+    recipeId: input.preset.name,
+    onlyFailed: input.onlyFailed,
+  });
+  return !write;
 }
 
 async function insertVariant(
