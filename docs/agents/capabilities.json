@@ -356,6 +356,7 @@
           "SignPartInput",
           "SignedPart",
           "SignedUrl",
+          "StorageBatchDeleteResult",
           "StorageCapabilities",
           "StorageDriver",
           "StoredObject",
@@ -2507,7 +2508,7 @@
         "httpStatus": 503,
         "category": "storage",
         "retryable": true,
-        "cause": "The storage driver could not read or write the object.",
+        "cause": "The storage driver could not read, write, or delete the object.",
         "fix": "Check the S3 credentials, bucket, and endpoint."
       },
       {

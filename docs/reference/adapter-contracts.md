@@ -7,6 +7,7 @@ Filevora separates object bytes, asset metadata, and job execution behind three 
 - **Supported backend**: S3 and S3-compatible services (MinIO, Cloudflare R2, Backblaze B2, DigitalOcean Spaces) via `@aws-sdk/client-s3`. Local filesystem storage is unsupported.
 - **Key layout**: `{tenantHash}/{fileId}_{version}.{ext}`. Keys are deterministic and never derived from user-supplied paths.
 - **Operations**: `putObject`, `getObject` (with optional byte range), `headObject`, `deleteObject`, multipart upload initiation/part/completion, and presigned `GET` / `PUT` URLs.
+- **Batched delete** (optional `deleteObjects(keys)`): the S3 driver sends `DeleteObjects` with up to 1000 keys per request and returns per-key failures instead of throwing; a host driver without it is called with `deleteObject` key by key.
 
 ## Metadata (`FILEVORA_DATABASE_URL`)
 

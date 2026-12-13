@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { tenantPath } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
+import { deleteByPrefix, deleteKeys } from '../storage/batch-delete.js';
 import { readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import type { RetentionInput } from './plan.js';
@@ -95,8 +97,11 @@ export async function runCleanup(input: {
   }
   const orphans = await orphanFiles(input, now);
   if (!dryRun) {
+    await removeKeys(
+      input,
+      orphans.map((orphan) => orphan.path),
+    );
     for (const orphan of orphans) {
-      await removeKey(input, orphan.path);
       if (orphan.reason === 'incomplete-upload') {
         await input.sql.run(
           `UPDATE files SET upload_state = 'expired', processing_state = 'deleted', deleted_at = ?, updated_at = ? WHERE original_object_key = ?`,
@@ -201,8 +206,14 @@ async function purgeAssetInline(
     ...(row.original_object_key ? [row.original_object_key] : []),
     ...keys.map((key) => key.storage_key),
   ];
-  for (const key of paths) {
-    await removeKey(input, key);
+  await removeKeys(input, paths);
+  if (input.storage && row.tenant_id) {
+    // Derived objects without a variants row (for example packaged segments)
+    // share the `{tenantPath}/{fileId}_` prefix of assetObjectKey.
+    await deleteByPrefix(
+      input.storage,
+      `${tenantPath(row.tenant_id)}/${row.id}_`,
+    ).catch(() => undefined);
   }
   await input.sql.run(
     `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
@@ -238,26 +249,30 @@ async function moveToRetentionTrash(
   return Boolean(updated && updated.url_salt === salt);
 }
 
-async function removeKey(
+/** Best-effort removal; failures are ignored as before. Storage deletes are batched. */
+async function removeKeys(
   input: {
     root?: string;
     storage?: StorageDriver;
     remove?: (key: string) => Promise<void>;
   },
-  key: string,
+  keys: string[],
 ): Promise<void> {
+  if (keys.length === 0) return;
   if (input.remove) {
-    await input.remove(key).catch(() => undefined);
+    for (const key of keys) await input.remove(key).catch(() => undefined);
     return;
   }
   if (input.storage) {
-    await input.storage.deleteObject(key).catch(() => undefined);
+    await deleteKeys(input.storage, keys);
     return;
   }
   if (input.root) {
-    await rm(path.join(input.root, key), { force: true }).catch(
-      () => undefined,
-    );
+    for (const key of keys) {
+      await rm(path.join(input.root, key), { force: true }).catch(
+        () => undefined,
+      );
+    }
   }
 }
 

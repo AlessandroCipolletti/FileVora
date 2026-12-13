@@ -751,6 +751,16 @@ export interface SignedUrl {
 }
 
 /**
+ * Outcome of `StorageDriver.deleteObjects`. Missing keys count as deleted.
+ */
+export interface StorageBatchDeleteResult {
+  /** Keys removed (or already absent). */
+  deleted: number;
+  /** Keys the store refused or could not reach. Messages are redacted. */
+  errors: Array<{ key: string; code: string; message: string }>;
+}
+
+/**
  * S3-compatible object storage driver.
  */
 export interface StorageDriver {
@@ -759,6 +769,12 @@ export interface StorageDriver {
   getObject(key: string): Promise<ReadableStream<Uint8Array>>;
   headObject(key: string): Promise<ObjectMetadata | null>;
   deleteObject(key: string): Promise<void>;
+  /**
+   * Delete many keys. Implementations batch (S3: DeleteObjects, 1000 per request).
+   * Never throws for per-key failures; returns them. Missing keys count as deleted.
+   * Optional: when absent, Filevora deletes key by key with `deleteObject`.
+   */
+  deleteObjects?(keys: string[]): Promise<StorageBatchDeleteResult>;
   createMultipartUpload?(input: MultipartInit): Promise<MultipartUpload>;
   signUploadPart?(input: SignPartInput): Promise<SignedUrl>;
   signPutObject?(input: {

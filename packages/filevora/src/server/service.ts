@@ -113,6 +113,7 @@ import {
   verifyDeliveryToken,
   versionTokenName,
 } from '../security/delivery.js';
+import { deleteByPrefix, deleteKeys } from '../storage/batch-delete.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import type {
   BatchFileOpResult,
@@ -456,16 +457,30 @@ export class FileService {
   ): Promise<void> {
     const storage = await this.driver();
     const prefix = `${tenantPath(tenantId)}/${assetId}_`;
-    const listed = await storage.list(prefix);
-    const keys = new Set(
-      listed
-        .filter((item) => item.key.startsWith(prefix))
-        .map((item) => item.key),
-    );
-    if (originalKey) keys.add(originalKey);
-    await Promise.all(
-      [...keys].map((key) => storage.deleteObject(key).catch(() => undefined)),
-    );
+    // Batched (S3 DeleteObjects). Per-key failures are returned, not thrown,
+    // and stay swallowed as before; a listing failure still throws. The
+    // original is always included, even when the listing misses it.
+    await deleteByPrefix(storage, prefix, {
+      alsoDelete: originalKey ? [originalKey] : [],
+    });
+  }
+
+  /**
+   * Remove staged multipart parts in batches. A failed key still fails the
+   * call, now as `STORAGE_UNAVAILABLE` (503, retryable) instead of the raw
+   * driver error; a retry deletes the remaining parts (missing keys count as
+   * deleted).
+   */
+  private async deleteUploadParts(
+    storage: StorageDriver,
+    keys: string[],
+  ): Promise<void> {
+    const result = await deleteKeys(storage, keys);
+    if (result.errors.length > 0) {
+      throw fail('STORAGE_UNAVAILABLE', {
+        message: 'Could not delete the uploaded parts.',
+      });
+    }
   }
 
   async close(): Promise<void> {
@@ -1261,9 +1276,7 @@ export class FileService {
       ...(input.tenantId ? { tenantId: input.tenantId } : {}),
       purgeEmbeddings: true,
       dryRun: Boolean(input.dryRun),
-      remove: async (key) => {
-        await storage.deleteObject(key);
-      },
+      // No `remove` hook: cleanup deletes orphans through `storage` in batches.
       purgeAsset: async (row, reason) => {
         const tenantId = input.tenantId ?? row.tenant_id;
         if (!tenantId) return false;
@@ -2943,9 +2956,10 @@ export class FileService {
         checksum: assembled.checksum,
       });
     });
-    for (const part of parts) {
-      await storage.deleteObject(part.object_key);
-    }
+    await this.deleteUploadParts(
+      storage,
+      parts.map((part) => part.object_key),
+    );
     if (
       await this.acceptOriginal(
         session.file_id,
@@ -2975,7 +2989,10 @@ export class FileService {
       [session.id],
     );
     const storage = await this.driver();
-    for (const part of parts) await storage.deleteObject(part.object_key);
+    await this.deleteUploadParts(
+      storage,
+      parts.map((part) => part.object_key),
+    );
     const now = nowIso();
     await sql.transaction(async () => {
       await sql.run('UPDATE upload_sessions SET status = ? WHERE id = ?', [

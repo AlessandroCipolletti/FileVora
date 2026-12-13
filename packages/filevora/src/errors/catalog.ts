@@ -248,7 +248,7 @@ export const ERROR_CATALOG = {
     message: 'Object storage is unavailable.',
     resolution: resolution(
       'docs/errors/STORAGE_UNAVAILABLE.md',
-      'The storage driver could not read or write the object.',
+      'The storage driver could not read, write, or delete the object.',
       [
         action(
           'check_storage',

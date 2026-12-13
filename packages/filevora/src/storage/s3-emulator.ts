@@ -17,12 +17,21 @@ interface Upload {
 export async function startS3Emulator(options: {
   bucket: string;
   secret: string;
+  /**
+   * @internal Test hook: keys for which DeleteObjects and DELETE report
+   * `AccessDenied` and keep the object.
+   */
+  failDeleteKeys?: (key: string) => boolean;
 }): Promise<{
   url: string;
+  /** Request counts per delete operation, so tests can assert batching. */
+  stats: { deleteObjects: number; deleteObject: number };
   close: () => Promise<void>;
 }> {
   const objects = new Map<string, Buffer>();
   const uploads = new Map<string, Upload>();
+  const stats = { deleteObjects: 0, deleteObject: 0 };
+  const refuses = options.failDeleteKeys ?? (() => false);
   const server = createServer(async (req, res) => {
     try {
       const host = req.headers.host ?? '127.0.0.1';
@@ -38,6 +47,44 @@ export async function startS3Emulator(options: {
       if (req.method === 'OPTIONS') {
         res.writeHead(204, cors());
         res.end();
+        return;
+      }
+      if (
+        req.method === 'POST' &&
+        url.searchParams.has('delete') &&
+        /^\/[^/]+\/?$/.test(url.pathname)
+      ) {
+        // Like the single-object handlers, tolerate another bucket name: those
+        // keys are stored with the `/{bucket}/` path in front.
+        const bucketPath = url.pathname.replace(/\/$/, '');
+        const storedPrefix =
+          bucketPath === `/${options.bucket}` ? '' : `${bucketPath}/`;
+        if (!req.headers.authorization) {
+          res.writeHead(403, cors());
+          res.end('unsigned');
+          return;
+        }
+        stats.deleteObjects += 1;
+        const xml = (await readBody(req)).toString('utf8');
+        const quiet = /<Quiet>\s*true\s*<\/Quiet>/i.test(xml);
+        const keys = [...xml.matchAll(/<Object>([\s\S]*?)<\/Object>/g)]
+          .map((match) => /<Key>([\s\S]*?)<\/Key>/.exec(match[1] ?? '')?.[1])
+          .filter((value): value is string => value !== undefined)
+          .map(unescapeXml);
+        let entries = '';
+        for (const name of keys) {
+          if (refuses(name)) {
+            entries += `<Error><Key>${escapeXml(name)}</Key><Code>AccessDenied</Code><Message>denied</Message></Error>`;
+            continue;
+          }
+          objects.delete(`${storedPrefix}${name}`);
+          if (!quiet)
+            entries += `<Deleted><Key>${escapeXml(name)}</Key></Deleted>`;
+        }
+        res.writeHead(200, { 'content-type': 'application/xml', ...cors() });
+        res.end(
+          `<?xml version="1.0" encoding="UTF-8"?><DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${entries}</DeleteResult>`,
+        );
         return;
       }
       const key = decodeURIComponent(
@@ -117,7 +164,7 @@ export async function startS3Emulator(options: {
           .filter(([name]) => name.startsWith(prefix))
           .map(
             ([name, body]) =>
-              `<Contents><Key>${name}</Key><Size>${body.byteLength}</Size></Contents>`,
+              `<Contents><Key>${escapeXml(name)}</Key><Size>${body.byteLength}</Size></Contents>`,
           )
           .join('');
         res.writeHead(200, { 'content-type': 'application/xml', ...cors() });
@@ -162,6 +209,14 @@ export async function startS3Emulator(options: {
         return;
       }
       if (req.method === 'DELETE') {
+        stats.deleteObject += 1;
+        if (refuses(key)) {
+          res.writeHead(403, { 'content-type': 'application/xml', ...cors() });
+          res.end(
+            `<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>denied</Message></Error>`,
+          );
+          return;
+        }
         objects.delete(key);
         res.writeHead(204, cors());
         res.end();
@@ -179,6 +234,7 @@ export async function startS3Emulator(options: {
   const port = address && typeof address === 'object' ? address.port : 0;
   return {
     url: `http://127.0.0.1:${port}`,
+    stats,
     close: () =>
       new Promise((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
@@ -193,6 +249,30 @@ function cors(): Record<string, string> {
     'access-control-allow-headers': '*',
     'access-control-expose-headers': 'ETag',
   };
+}
+
+const XML_ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&apos;': "'",
+};
+
+function unescapeXml(value: string): string {
+  return value.replace(
+    /&(?:amp|lt|gt|quot|apos);/g,
+    (entity) => XML_ENTITIES[entity] ?? entity,
+  );
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
 function readBody(req: IncomingMessage): Promise<Buffer> {

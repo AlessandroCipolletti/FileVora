@@ -3,6 +3,7 @@ import {
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
@@ -14,6 +15,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { ResolvedConfig } from '../config/load.js';
 import { fail } from '../errors/error.js';
 import { sha256 } from '../ids.js';
+import { redactString } from '../redact.js';
 import type {
   AbortMultipartInput,
   CompleteMultipartInput,
@@ -24,12 +26,26 @@ import type {
   SignDownloadInput,
   SignedUrl,
   SignPartInput,
+  StorageBatchDeleteResult,
   StorageCapabilities,
   StorageDriver,
   StoredObject,
 } from '../types/index.js';
+import {
+  deleteFailure,
+  deleteOneByOne,
+  runPool,
+  uniqueKeys,
+} from './batch-delete.js';
 
 type S3Settings = ResolvedConfig['storage']['s3'];
+
+/** S3 DeleteObjects accepts at most 1000 keys per request. */
+const DELETE_BATCH = 1000;
+/** Concurrent DeleteObjects requests. */
+const DELETE_BATCH_CONCURRENCY = 4;
+/** Concurrent single deletes when a gateway lacks DeleteObjects. */
+const DELETE_SINGLE_CONCURRENCY = 8;
 
 export function createS3Storage(settings: S3Settings): StorageDriver {
   const client = new S3Client({
@@ -107,6 +123,57 @@ export function createS3Storage(settings: S3Settings): StorageDriver {
     },
     async deleteObject(key: string): Promise<void> {
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+    async deleteObjects(keys: string[]): Promise<StorageBatchDeleteResult> {
+      const unique = uniqueKeys(keys);
+      const batches: string[][] = [];
+      for (let index = 0; index < unique.length; index += DELETE_BATCH) {
+        batches.push(unique.slice(index, index + DELETE_BATCH));
+      }
+      const result: StorageBatchDeleteResult = { deleted: 0, errors: [] };
+      const removeOne = async (key: string) => {
+        await client.send(
+          new DeleteObjectCommand({ Bucket: bucket, Key: key }),
+        );
+      };
+      await runPool(batches, DELETE_BATCH_CONCURRENCY, async (batch) => {
+        try {
+          // DeleteObjects is checksum-required; with
+          // requestChecksumCalculation WHEN_REQUIRED the SDK still adds it.
+          const response = await client.send(
+            new DeleteObjectsCommand({
+              Bucket: bucket,
+              Delete: {
+                Objects: batch.map((Key) => ({ Key })),
+                Quiet: true,
+              },
+            }),
+          );
+          const failed = (response.Errors ?? []).map((error) => ({
+            key: error.Key ?? '',
+            code: error.Code ?? 'STORAGE_UNAVAILABLE',
+            message: redactString(
+              error.Message ?? 'The object could not be deleted.',
+            ),
+          }));
+          result.errors.push(...failed);
+          result.deleted += batch.length - failed.length;
+        } catch (error) {
+          if (isNotImplemented(error)) {
+            const single = await deleteOneByOne(
+              removeOne,
+              batch,
+              DELETE_SINGLE_CONCURRENCY,
+            );
+            result.deleted += single.deleted;
+            result.errors.push(...single.errors);
+            return;
+          }
+          const failure = deleteFailure(error);
+          result.errors.push(...batch.map((key) => ({ key, ...failure })));
+        }
+      });
+      return result;
     },
     async createMultipartUpload(
       input: MultipartInit,
@@ -291,6 +358,14 @@ async function collect(body: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
     offset += chunk.byteLength;
   }
   return output;
+}
+
+/** S3-compatible gateways without DeleteObjects answer 501 NotImplemented. */
+function isNotImplemented(error: unknown): boolean {
+  if (statusOf(error) === 501) return true;
+  if (!error || typeof error !== 'object') return false;
+  const named = error as { name?: unknown; Code?: unknown };
+  return named.name === 'NotImplemented' || named.Code === 'NotImplemented';
 }
 
 function statusOf(error: unknown): number | undefined {

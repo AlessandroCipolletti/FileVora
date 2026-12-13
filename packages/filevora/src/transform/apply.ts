@@ -16,6 +16,7 @@ import {
   recordRunnerPid,
 } from '../queue/processing-queue.js';
 import { assertQuotaLimits, type ResolvedQuota } from '../server/quota.js';
+import { deleteByPrefix } from '../storage/batch-delete.js';
 import { materialize } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import type { ExifMode } from '../safety/exif.js';
@@ -322,15 +323,16 @@ async function deleteSiblingVariants(
 ): Promise<void> {
   const { tenantPath } = await import('../ids.js');
   const prefix = `${tenantPath(tenantId)}/${assetId}_`;
-  const listed = await storage.list(prefix);
-  await Promise.all(
-    listed
-      .filter(
-        (item) =>
-          item.key.startsWith(prefix) && !item.key.includes('_original.'),
-      )
-      .map((item) => storage.deleteObject(item.key)),
-  );
+  const result = await deleteByPrefix(storage, prefix, {
+    keep: (key) => key.includes('_original.'),
+  });
+  // Before batching, a failed delete rejected the transform with the raw
+  // driver error; it still fails, as the catalog code for storage failures.
+  if (result.errors.length > 0) {
+    throw fail('STORAGE_UNAVAILABLE', {
+      message: 'Could not delete the previous versions.',
+    });
+  }
 }
 
 function readFile(file: string): Buffer {
