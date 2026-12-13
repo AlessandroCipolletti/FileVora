@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.2 - 2026-12-13
+
 ### Fixed
 
 - **Failed URL imports no longer keep quota.** A remote import that fails after bytes were recorded now clears those bytes and is excluded from `quota.usedBytes` (`upload_state = 'expired'`). The row stays readable so `get()` can still return `filevoraImportError`, plus `filevoraQuotaLimitBytes`, `filevoraQuotaUsedBytes`, `filevoraQuotaRequestedBytes`, and `filevoraQuotaScope` when the failure is `QUOTA_EXCEEDED`.
