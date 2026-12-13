@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-13
+
 ### Added
 
 - **Job management (1.3.0).** Durable `filevora_jobs` alongside BullMQ: `files.listJobs` / `getJob` / `retryJob` / `cancelJob` / `reprocessFile` / `retryJobs`, HTTP `GET|POST /jobs*` and `POST /files/:fileId/reprocess`, CLI `jobs` / `reprocess`, MCP `list_jobs` / `get_job` / `retry_job`. Public projections never include payloads, webhook secrets, or signed URLs. States include `lost` (reconciliation). Config: `FILEVORA_JOB_HISTORY_DAYS` (default 30), `FILEVORA_JOB_FAILED_RETENTION_DAYS` (default 7). Authorize `jobs.read` / `jobs.retry` / `jobs.cancel` / `jobs.retry.bulk` / `files.reprocess`. See [ADR 0035](adr/0035-jobs-and-event-log.md) and [docs/jobs.md](docs/jobs.md).
