@@ -5,6 +5,7 @@ import { redactConfig, resolveConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import { runDoctor } from '../diagnostics/doctor.js';
 import { isFileSdkError } from '../errors/error.js';
+import type { HlsInfo } from '../types/index.js';
 import { CLI_COMMANDS } from './commands.js';
 import { FILEVORA_VERSION } from '../version.js';
 
@@ -479,10 +480,22 @@ export async function runCli(
       }
     }
     if (command === 'reprocess') {
-      const fileId = sub;
+      const fileId = sub && !sub.startsWith('--') ? sub : undefined;
       const tenant = readOption(args, '--tenant');
-      if (!fileId || !tenant) {
+      if (!fileId || !tenant || tenant.startsWith('--')) {
         out.stderr('reprocess requires <fileId> and --tenant <id>.\n');
+        return 2;
+      }
+      // --only-failed is the default and stays accepted; --all-versions turns it off.
+      if (args.includes('--only-failed') && args.includes('--all-versions')) {
+        out.stderr(
+          'reprocess takes --only-failed or --all-versions, not both.\n',
+        );
+        return 2;
+      }
+      const preset = readOption(args, '--preset');
+      if (args.includes('--preset') && (!preset || preset.startsWith('--'))) {
+        out.stderr('reprocess --preset requires a preset name.\n');
         return 2;
       }
       const { createFiles } = await import('../server/index.js');
@@ -502,10 +515,45 @@ export async function runCli(
           {
             onlyFailed: !args.includes('--all-versions'),
             describe: args.includes('--describe'),
+            ...(preset ? { preset } : {}),
           },
           { principal: { id: 'cli', tenantId: tenant } },
         );
         out.stdout(`${JSON.stringify(job, null, json ? 2 : 0)}\n`);
+      } finally {
+        await files.close();
+      }
+      return 0;
+    }
+    if (command === 'hls') {
+      if (sub !== 'inspect') {
+        out.stderr('Unknown hls command. Use inspect.\n');
+        return 2;
+      }
+      const fileId = args[2] && !args[2].startsWith('--') ? args[2] : undefined;
+      const tenant = readOption(args, '--tenant');
+      if (!fileId || !tenant || tenant.startsWith('--')) {
+        out.stderr('hls inspect requires <fileId> and --tenant <id>.\n');
+        return 2;
+      }
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        const info = await files.getHlsInfo(fileId, {
+          principal: { id: 'cli', tenantId: tenant },
+        });
+        out.stdout(
+          json ? `${JSON.stringify(info, null, 2)}\n` : hlsInfoText(info),
+        );
       } finally {
         await files.close();
       }
@@ -639,6 +687,28 @@ export async function runCli(
     printError(out, json || command === 'config', error);
     return 1;
   }
+}
+
+/** Human summary of `files.getHlsInfo`. No URLs, no storage keys. */
+function hlsInfoText(info: HlsInfo): string {
+  const duration =
+    info.durationMs === null
+      ? 'unknown'
+      : `${(info.durationMs / 1000).toFixed(1)}s`;
+  return [
+    `file          ${info.fileId}`,
+    `package       ${info.packageId}`,
+    `segments      ${info.segmentCount} x ${info.segmentSeconds}s ${info.segmentFormat}`,
+    `audio         ${info.audio}`,
+    `bytes         ${info.bytes}`,
+    `duration      ${duration}`,
+    `created       ${info.createdAt}`,
+    'renditions',
+    ...info.renditions.map((rendition) =>
+      `  ${rendition.name.padEnd(6)} ${`${rendition.width}x${rendition.height}`.padEnd(10)} ${String(rendition.bitrate).padStart(9)} bps  ${rendition.codecs ?? ''}`.trimEnd(),
+    ),
+    '',
+  ].join('\n');
 }
 
 function workerRunFromArgs(

@@ -149,6 +149,8 @@ export interface HlsUrlResult {
 export interface HlsInfo extends HlsVersionDetails {
   fileId: string;
   bytes: number;
+  /** Media segment objects in the package, all renditions together (init segments excluded). */
+  segmentCount: number;
   durationMs: number | null;
   createdAt: string;
 }

@@ -22,10 +22,11 @@ Invoke via `npx filevora <command>` (binary: `packages/filevora/bin/filevora.js`
 | `filevora jobs retry --failed --tenant <id> [--type] [--error-code] [--since] [--dry-run] [--limit] [--json]` | Bulk retry matching jobs for one tenant. |
 | `filevora jobs retry --failed --all-tenants […]` | Operator-only cross-tenant bulk retry. |
 | `filevora jobs cancel <jobId> --tenant <id> [--json]` | Cancel a queued/running job. |
-| `filevora reprocess <fileId> --tenant <id> [--describe] [--json]` | Re-run processing for a file (`onlyFailed` default). |
+| `filevora reprocess <fileId> --tenant <id> [--only-failed\|--all-versions] [--describe] [--preset <name>] [--json]` | Re-run processing for a file. By default (`--only-failed`, `onlyFailed: true`) ready versions are kept; `--all-versions` (`onlyFailed: false`) rebuilds them too. `--preset video-hls` adds an HLS package (experimental) next to the file's versions; the file's preset stays. |
+| `filevora hls inspect <fileId> --tenant <id> [--json]` | Experimental. Print the file's HLS package metadata: package id, segment length and format, audio mode, segment count, total bytes, duration, and one line per rendition. No URLs or storage keys. Exit 1 with `NOT_FOUND` when the file has no ready package. |
 | `filevora events tail --tenant <id> [--after] [--types] [--json]` | Follow the event log (long poll). |
 | `filevora events replay --tenant <id> --to <url> --after <cursor> [--secret] [--json]` | Re-send logged events with fresh URLs (opt-in; webhook URL safety applies). |
-| `filevora mcp` | Start the stdio MCP server for coding agents. MCP exposes trash only as a `list_files` `trashed` filter — never purge or empty-trash tools. Read tools: `get_usage`, `list_jobs`, `get_job`, `list_events`, and `retry_job` when tenant context exists. Never bulk retry or replay. |
+| `filevora mcp` | Start the stdio MCP server for coding agents. MCP exposes trash only as a `list_files` `trashed` filter — never purge or empty-trash tools. Read tools: `get_usage`, `list_jobs`, `get_job`, `list_events`, and `retry_job` when tenant context exists, plus the experimental read-only `get_hls_info`. Never bulk retry or replay. |
 | `filevora --help` / `filevora --version` | Print CLI usage or the installed package version. |
 
 ## Exit codes

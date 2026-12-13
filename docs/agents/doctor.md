@@ -12,6 +12,8 @@ Each check has `id`, `status` (`pass`, `fail`, or `warn`), `code`, `explanation`
 | `metadata` | Connects and reads `filevora_assets`. |
 | `redis` | Pings Redis and reads the BullMQ queue. An unset URL fails with `DOCTOR_REDIS_UNSET`. |
 | `ffmpeg` / `ffprobe` | Looks for both binaries. |
+| `ffmpeg-hls` | Experimental HLS output. When `ffmpeg` answers, checks for the `hls` muxer with fMP4 segments, `libx264`, the native `aac` encoder, and FFmpeg 4.2 or newer (git snapshots without a release number are judged by their libavformat version). Warns `DOCTOR_FFMPEG_HLS` naming what is missing. Never downloads anything. |
+| `hls-limits` | Experimental HLS output. Estimates the encode time of a video as long as `FILEVORA_VIDEO_MAX_DURATION_SECONDS` with the configured ladder (`FILEVORA_HLS_RENDITIONS` up to `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT`): about one second per second of 1080p-equivalent video, summed over the renditions (default ladder ≈ 1.75 × the duration), at least 0.5 × the duration. Warns `DOCTOR_HLS_LIMITS` when the estimate is longer than `FILEVORA_JOB_TIMEOUT_SECONDS`; the fix names the timeout to set. A rough planning figure, not a measurement of this machine. |
 | `scanner` | When `FILEVORA_MALWARE_SCAN=clamav`, opens a TCP connection to clamd. |
 | `webhook` | Checks that a configured URL has a secret and passes the URL-import SSRF rules. |
 | `signing` | Warns `DOCTOR_SIGNING_SECRET` when visibility is private and `FILEVORA_SIGNING_SECRET` is unset. |

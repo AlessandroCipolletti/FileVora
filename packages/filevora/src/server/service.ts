@@ -4261,6 +4261,7 @@ export class FileService {
       fileId: record.id,
       ...details,
       bytes: row.bytes,
+      segmentCount: readHlsMetadata(row.metadata_json)?.segmentCount ?? 0,
       durationMs: row.duration_ms ?? null,
       createdAt: row.created_at,
     };

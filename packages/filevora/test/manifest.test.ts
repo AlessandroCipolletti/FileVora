@@ -164,6 +164,7 @@ test('the MCP server lists its tools', async () => {
     'get_job',
     'list_events',
     'retry_job',
+    'get_hls_info',
   ]);
   const describe = await handleMcpMessage({
     jsonrpc: '2.0',

@@ -8,7 +8,9 @@ import { migrate } from '../metadata/migrate.js';
 import { openSqlite } from '../metadata/sqlite.js';
 import { assertWebhookUrl } from '../webhooks/target.js';
 import {
+  HLS_MIN_FFMPEG_VERSION,
   probeFfmpegEncoders,
+  probeFfmpegHlsSupport,
   selectPosterEncoder,
 } from '../processors/ffmpeg.js';
 import { FILEVORA_VERSION, METADATA_EXPORT_VERSION } from '../version.js';
@@ -240,15 +242,15 @@ export async function runDoctor(
   checks.push(await redisCheck(config, env));
   checks.push(deliveryCacheCheck(env));
   if (config) checks.push(...usageChecks(config, env));
-  checks.push(
-    binaryCheck(
-      'ffmpeg',
-      config?.processing.ffmpegPath ?? 'ffmpeg',
-      ['-version'],
-      'DOCTOR_FFMPEG_MISSING',
-      'Install ffmpeg and ensure it is on PATH.',
-    ),
+  const ffmpegPath = config?.processing.ffmpegPath ?? 'ffmpeg';
+  const ffmpegBinary = binaryCheck(
+    'ffmpeg',
+    ffmpegPath,
+    ['-version'],
+    'DOCTOR_FFMPEG_MISSING',
+    'Install ffmpeg and ensure it is on PATH.',
   );
+  checks.push(ffmpegBinary);
   checks.push(
     binaryCheck(
       'ffprobe',
@@ -258,9 +260,8 @@ export async function runDoctor(
       'Install ffprobe, usually from the same package as ffmpeg.',
     ),
   );
-  const posterEncoder = selectPosterEncoder(
-    probeFfmpegEncoders(config?.processing.ffmpegPath ?? 'ffmpeg'),
-  );
+  const encoderList = probeFfmpegEncoders(ffmpegPath);
+  const posterEncoder = selectPosterEncoder(encoderList);
   checks.push(
     described({
       id: 'ffmpeg-webp',
@@ -276,6 +277,12 @@ export async function runDoctor(
       fix: 'No change is required. Install a ffmpeg build with libwebp only if you want ffmpeg to encode posters.',
     }),
   );
+  if (ffmpegBinary.status === 'pass') {
+    checks.push(
+      hlsFfmpegCheck(await probeFfmpegHlsSupport(ffmpegPath, encoderList)),
+    );
+  }
+  if (config) checks.push(hlsLimitsCheck(config));
   const pdftoppm = spawnSync('pdftoppm', ['-v'], { encoding: 'utf8' });
   const pdftoppmLine =
     `${pdftoppm.stderr ?? ''}\n${pdftoppm.stdout ?? ''}`
@@ -468,7 +475,10 @@ function binaryCheck(
   code: string,
   fix: string,
 ): DoctorCheck {
-  const result = spawnSync(command, args, { encoding: 'utf8' });
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
   const found = result.status === 0;
   return described({
     id,
@@ -482,6 +492,82 @@ function binaryCheck(
       ? `${command} answered ${args.join(' ')}.`
       : `${command} is required for media jobs.`,
     fix: found ? 'No change is required.' : fix,
+  });
+}
+
+function hlsFfmpegCheck(
+  support: Awaited<ReturnType<typeof probeFfmpegHlsSupport>>,
+): DoctorCheck {
+  const minimum = `${HLS_MIN_FFMPEG_VERSION.major}.${HLS_MIN_FFMPEG_VERSION.minor}`;
+  const missing: string[] = [];
+  if (!support.hlsMuxer) missing.push('the hls muxer');
+  if (!support.fmp4) missing.push('fMP4 HLS segments (hls_segment_type fmp4)');
+  if (!support.libx264) missing.push('the libx264 encoder');
+  if (!support.aac) missing.push('the native aac encoder');
+  if (!support.versionOk) {
+    missing.push(
+      `FFmpeg ${minimum} or newer (found ${support.version ?? 'an older libavformat'})`,
+    );
+  }
+  const ok = missing.length === 0;
+  return described({
+    id: 'ffmpeg-hls',
+    status: ok ? 'pass' : 'warn',
+    required: false,
+    message: ok
+      ? `FFmpeg${support.version ? ` ${support.version}` : ''} supports HLS output (hls muxer with fMP4, libx264, aac).`
+      : `FFmpeg cannot encode HLS output (experimental). Missing: ${missing.join(', ')}.`,
+    code: ok ? 'OK' : 'DOCTOR_FFMPEG_HLS',
+    explanation:
+      'HLS output (experimental) needs the hls muxer with fMP4 segments, libx264, and the native aac encoder. The MP4 video presets need libx264 and aac too; image, PDF, and audio presets need none of them.',
+    fix: ok
+      ? 'No change is required.'
+      : `Install an FFmpeg build with libx264 (for example the distro ffmpeg package or a static GPL build). FFmpeg ${minimum} or newer is required; 6.1 or newer is recommended.`,
+  });
+}
+
+/**
+ * Encode seconds per second of video for an HLS ladder, as a rough planning
+ * figure: one second per second of 1080p-equivalent pixels (libx264
+ * `veryfast` on a small worker with about two cores), summed over the
+ * renditions that survive `processing.videoMaxOutputHeight`, never below 0.5
+ * (decoding and scaling the source). Rungs are short sides at 16:9.
+ */
+function hlsEncodeFactor(
+  renditions: readonly number[],
+  maxOutputHeight: number,
+): number {
+  const kept = renditions.filter((short) => short <= maxOutputHeight);
+  const rungs = kept.length > 0 ? kept : [maxOutputHeight];
+  const pixels = rungs.reduce((sum, short) => sum + short * short, 0);
+  return Math.max(0.5, pixels / (1080 * 1080));
+}
+
+function hlsLimitsCheck(config: ResolvedConfig): DoctorCheck {
+  const duration = config.processing.videoMaxDurationSeconds;
+  const timeout = config.queue.timeoutSeconds;
+  const maxHeight = config.processing.videoMaxOutputHeight;
+  const kept = config.hls.defaultRenditions.filter(
+    (short) => short <= maxHeight,
+  );
+  const ladder = (kept.length > 0 ? kept : [maxHeight])
+    .map((short) => `${short}p`)
+    .join('/');
+  const factor = hlsEncodeFactor(config.hls.defaultRenditions, maxHeight);
+  const estimate = Math.ceil(duration * factor);
+  const tooLow = estimate > timeout;
+  return described({
+    id: 'hls-limits',
+    status: tooLow ? 'warn' : 'pass',
+    required: false,
+    message: tooLow
+      ? `An HLS encode of a ${duration}s video (FILEVORA_VIDEO_MAX_DURATION_SECONDS) with the ${ladder} ladder can take about ${estimate}s on a small worker, longer than FILEVORA_JOB_TIMEOUT_SECONDS (${timeout}). Long HLS encodes can time out.`
+      : `The job timeout (${timeout}s) covers an estimated ${estimate}s HLS encode of a ${duration}s video with the ${ladder} ladder.`,
+    code: tooLow ? 'DOCTOR_HLS_LIMITS' : 'OK',
+    explanation: `HLS output (experimental) encodes every rendition in one FFmpeg run under FILEVORA_JOB_TIMEOUT_SECONDS. The estimate assumes about one second of encoding per second of 1080p-equivalent video (libx264 veryfast on a two-core worker), summed over the ladder: ${factor.toFixed(2)}x the duration for ${ladder}. Faster machines finish sooner; busy or slower ones take longer. A video as long as FILEVORA_VIDEO_MAX_DURATION_SECONDS is the worst case.`,
+    fix: tooLow
+      ? `Raise FILEVORA_JOB_TIMEOUT_SECONDS to at least ${estimate} (more for slow or shared workers), lower FILEVORA_VIDEO_MAX_DURATION_SECONDS, or use fewer or smaller FILEVORA_HLS_RENDITIONS.`
+      : 'No change is required.',
   });
 }
 

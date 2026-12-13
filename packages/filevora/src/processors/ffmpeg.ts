@@ -24,9 +24,131 @@ export function selectPosterEncoder(encoderList: string): 'libwebp' | 'sharp' {
 export function probeFfmpegEncoders(ffmpeg = 'ffmpeg'): string {
   const result = spawnSync(ffmpeg, ['-hide_banner', '-encoders'], {
     encoding: 'utf8',
+    timeout: 10_000,
   });
   if (result.error) return '';
   return `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+}
+
+/** Oldest FFmpeg release whose hls muxer has every option the HLS encoder uses (`name:` in var_stream_map). */
+export const HLS_MIN_FFMPEG_VERSION = { major: 4, minor: 2 } as const;
+
+/**
+ * libavformat of FFmpeg 4.2 (58.29.100). Used when the release number cannot
+ * be read (git snapshots `N-…`, dated or custom `--extra-version` builds).
+ */
+const HLS_MIN_LIBAVFORMAT = { major: 58, minor: 29 } as const;
+
+function atLeast(
+  found: { major: number; minor: number },
+  minimum: { major: number; minor: number },
+): boolean {
+  return (
+    found.major > minimum.major ||
+    (found.major === minimum.major && found.minor >= minimum.minor)
+  );
+}
+
+/**
+ * Read the FFmpeg release from `ffmpeg -version`. Handles distro and static
+ * suffixes (`6.1.1-3ubuntu5`, `7.0.2-static`, `7.1-full_build-www.gyan.dev`),
+ * `n7.0` tags, and falls back to the libavformat version for snapshots.
+ */
+function parseFfmpegVersion(versionText: string): {
+  version: string | null;
+  versionOk: boolean;
+} {
+  const release = /ffmpeg version n?(\d+)\.(\d+)/i.exec(versionText);
+  if (release) {
+    const found = { major: Number(release[1]), minor: Number(release[2]) };
+    return {
+      version: `${found.major}.${found.minor}`,
+      versionOk: atLeast(found, HLS_MIN_FFMPEG_VERSION),
+    };
+  }
+  const lavf = /^\s*libavformat\s+(\d+)\.\s*(\d+)\./m.exec(versionText);
+  if (lavf) {
+    const found = { major: Number(lavf[1]), minor: Number(lavf[2]) };
+    return {
+      version: null,
+      versionOk: atLeast(found, HLS_MIN_LIBAVFORMAT),
+    };
+  }
+  return { version: null, versionOk: true };
+}
+
+/** @experimental What the FFmpeg binary offers for HLS output (ADR 0030). */
+export interface FfmpegHlsSupport {
+  hlsMuxer: boolean;
+  fmp4: boolean;
+  libx264: boolean;
+  aac: boolean;
+  /** Release `major.minor` from `ffmpeg -version`, or null for git snapshots and unknown builds. */
+  version: string | null;
+  /**
+   * False only when the release (or, without one, the libavformat version) is
+   * known and older than {@link HLS_MIN_FFMPEG_VERSION}.
+   */
+  versionOk: boolean;
+}
+
+function runQuiet(command: string, args: string[]): Promise<string> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, args, {
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch {
+      resolve('');
+      return;
+    }
+    let text = '';
+    const limit = 1024 * 1024;
+    const append = (chunk: Buffer) => {
+      if (text.length < limit) text += chunk.toString('utf8');
+    };
+    child.stdout?.on('data', append);
+    child.stderr?.on('data', append);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    timer.unref?.();
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve('');
+    });
+    child.on('close', () => {
+      clearTimeout(timer);
+      resolve(text);
+    });
+  });
+}
+
+/**
+ * Probe the FFmpeg binary for HLS output: the `hls` muxer, its fMP4 segment
+ * type, libx264, and the native aac encoder. Never throws; a missing binary
+ * reports everything false. Pass `encoderList` (from {@link probeFfmpegEncoders})
+ * to skip a second `-encoders` run.
+ */
+export async function probeFfmpegHlsSupport(
+  ffmpeg = 'ffmpeg',
+  encoderList?: string,
+): Promise<FfmpegHlsSupport> {
+  const [muxers, hlsHelp, versionText, encoders] = await Promise.all([
+    runQuiet(ffmpeg, ['-hide_banner', '-muxers']),
+    runQuiet(ffmpeg, ['-hide_banner', '-h', 'muxer=hls']),
+    runQuiet(ffmpeg, ['-version']),
+    encoderList === undefined
+      ? runQuiet(ffmpeg, ['-hide_banner', '-encoders'])
+      : Promise.resolve(encoderList),
+  ]);
+  const hlsMuxer = /^\s*[A-Za-z.]*E[A-Za-z.]*\s+(?:\S+,)?hls(?:,\S+)?\s/m.test(
+    muxers,
+  );
+  const fmp4 = /hls_segment_type/.test(hlsHelp) && /^\s*fmp4\b/m.test(hlsHelp);
+  const libx264 = /^\s*V\S*\s+libx264\s/m.test(encoders);
+  const aac = /^\s*A\S*\s+aac\s/m.test(encoders);
+  return { hlsMuxer, fmp4, libx264, aac, ...parseFfmpegVersion(versionText) };
 }
 
 interface ProbeStream {

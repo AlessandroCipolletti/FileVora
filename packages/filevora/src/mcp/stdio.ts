@@ -203,6 +203,20 @@ const tools = [
       required: ['tenantId', 'jobId'],
     },
   },
+  {
+    name: 'get_hls_info',
+    description:
+      "[Experimental] Read a video file's HLS package metadata (renditions, segment length, bytes). Requires tenantId and fileId. Returns no URLs. Excluded from the 1.0 semver stability promise. Read-only: there is no MCP tool that encodes HLS.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tenantId: { type: 'string' },
+        fileId: { type: 'string' },
+        env: { type: 'object' },
+      },
+      required: ['tenantId', 'fileId'],
+    },
+  },
 ];
 
 export async function handleMcpMessage(
@@ -453,6 +467,25 @@ async function runTool(
     try {
       return JSON.stringify(
         await files.retryJob(jobId, { principal: { id: 'mcp', tenantId } }),
+      );
+    } finally {
+      await files.close();
+    }
+  }
+  if (name === 'get_hls_info') {
+    const tenantId = typeof args.tenantId === 'string' ? args.tenantId : '';
+    const fileId = typeof args.fileId === 'string' ? args.fileId : '';
+    if (!tenantId || !fileId) {
+      throw fail('INVALID_CONFIG', {
+        message: 'tenantId and fileId are required.',
+      });
+    }
+    const files = new FileService(
+      resolveConfig({}, { ...process.env, ...env }),
+    );
+    try {
+      return JSON.stringify(
+        await files.getHlsInfo(fileId, { principal: { id: 'mcp', tenantId } }),
       );
     } finally {
       await files.close();
