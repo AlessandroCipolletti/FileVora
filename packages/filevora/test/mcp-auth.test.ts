@@ -759,6 +759,7 @@ test('doctor reports the five mcp-* checks without printing identity values', as
     assert.equal(checks['mcp-scopes']?.status, 'warn');
     assert.equal(checks['mcp-scopes']?.code, 'DOCTOR_MCP_SCOPES');
     assert.equal(checks['mcp-upload-root']?.status, 'fail');
+    assert.equal(checks['mcp-upload-root']?.code, 'DOCTOR_MCP_UPLOAD_ROOT');
     for (const check of Object.values(checks)) {
       assert.equal(check.required, false);
       const text = JSON.stringify(check);
@@ -782,10 +783,12 @@ test('doctor reports the five mcp-* checks without printing identity values', as
       ),
     );
     assert.equal(production['mcp-upload-root']?.status, 'warn');
+    assert.equal(production['mcp-upload-root']?.code, 'DOCTOR_MCP_UPLOAD_ROOT');
     const development = byId(
       await runDoctor({}, { FILEVORA_MCP_UPLOAD_ROOT: dir }),
     );
     assert.equal(development['mcp-upload-root']?.status, 'pass');
+    assert.equal(development['mcp-upload-root']?.code, 'OK');
     // delivery scope: a usable FILEVORA_PUBLIC_BASE_URL is required on stdio.
     const secretBase = 'https://links.example.com/doctor-base-7e';
     for (const [base, status] of [

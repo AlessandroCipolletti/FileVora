@@ -49,6 +49,15 @@ REDIS_URL=redis://127.0.0.1:16379 node --experimental-strip-types --test test/hl
 
 The encode benchmark `scripts/bench-hls.ts` is a manual script, not a test: `pnpm test`, `pnpm run ci`, and GitHub Actions never run it. Run it after `pnpm build` with `node --experimental-strip-types scripts/bench-hls.ts --minutes 10` (needs only `ffmpeg` and `ffprobe`; no services). Method and recorded results: [docs/benchmarks/hls.md](benchmarks/hls.md).
 
+## MCP server tests
+
+The MCP server ([docs/mcp.md](mcp.md), [ADR 0038](../adr/0038-mcp-server.md)) is tested in `packages/filevora/test/mcp-*.test.ts`, driven by the official MCP client (`@modelcontextprotocol/client`, dev dependency) over stdio and Streamable HTTP:
+
+- `mcp-transport` (stdio framing, both protocol eras, concurrency, cancellation, stdout purity, signals), `mcp-auth` (identity flags and variables, scopes, `--authorize`, `--list-tools`, the `mcp-*` doctor checks), `mcp-security` (removed `tenantId`/`env` arguments, redaction, untrusted content), `mcp-tools-read`, `mcp-tools-write`, `mcp-tools-delivery`, `mcp-tools-import`, `mcp-upload-local`, `mcp-resources`, `mcp-http` (handler, Host/Origin checks, 401 metadata, framework mounts, `createNextMcpHandlers`), `mcp-events` (`via: 'mcp'`), `mcp-telemetry`, `mcp-limits`, and `mcp-docs` (catalog and doc honesty). `frameworks-fastify-real.test.ts` mounts the handlers on real Fastify.
+- `mcp-limits-redis.test.ts` needs Redis on `REDIS_URL` (shared budgets across handler instances, TTLs, fail-open and fail-closed).
+- `mcp-sdk-absent.test.ts` preloads `test/fixtures/block-mcp-sdk.mjs` so the optional peer cannot resolve: the package, `filevora/mcp`, and the framework adapters import; `createFilesMcpHandler`, `createNextMcpHandlers`, and `filevora mcp` fail with the install hint; `filevora doctor` warns `DOCTOR_MCP_SDK` only when MCP is configured.
+- The `mcp-stdio` recipe runs `filevora mcp` from the installed package with the official stdio client.
+
 ## Runnable recipes
 
 ```bash
@@ -71,4 +80,4 @@ pnpm services:down
 
 ## Continuous integration
 
-GitHub Actions runs typecheck, lint, knip, circular imports, manifest/schema checks, build, `recipes`, and the full test matrix (Node 22 and Node 24) in `.github/workflows/ci.yml`, plus a scheduled monthly full run in `.github/workflows/monthly.yml`.
+GitHub Actions runs typecheck, lint, knip, circular imports, manifest/schema checks, build, `recipes` (Node 22 and Node 24, including the `mcp-stdio` recipe), and the full test matrix (Node 22 and Node 24) in `.github/workflows/ci.yml`, plus a scheduled monthly full run in `.github/workflows/monthly.yml`.

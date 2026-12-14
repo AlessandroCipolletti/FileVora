@@ -99,6 +99,29 @@ test('database URL selects the driver', () => {
   );
   assert.equal(sqlite.database.driver, 'sqlite');
   assert.equal(sqlite.database.filename, '/tmp/host.sqlite');
+  // Every SQLite spelling names the same file. A single-slash `sqlite:/abs`
+  // used to be read as the relative path `sqlite:/abs` (a stray directory
+  // tree under the working directory).
+  for (const [url, filename] of [
+    ['sqlite:/tmp/host.sqlite', '/tmp/host.sqlite'],
+    ['SQLITE:/tmp/host.sqlite', '/tmp/host.sqlite'],
+    ['sqlite:data/host.sqlite', 'data/host.sqlite'],
+    ['sqlite://data/host.sqlite', 'data/host.sqlite'],
+    ['file:///tmp/host.sqlite', '/tmp/host.sqlite'],
+    ['file:/tmp/host.sqlite', '/tmp/host.sqlite'],
+    ['/tmp/host.sqlite', '/tmp/host.sqlite'],
+    ['./host.sqlite', './host.sqlite'],
+  ] as const) {
+    const resolved = resolveConfig(
+      {
+        storage: { s3: { bucket: 'b' } },
+        queue: { redisUrl: TEST_REDIS_URL },
+      },
+      { FILEVORA_DATABASE_URL: url },
+    );
+    assert.equal(resolved.database.driver, 'sqlite', url);
+    assert.equal(resolved.database.filename, filename, url);
+  }
   assert.throws(
     () =>
       resolveConfig(

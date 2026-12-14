@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -433,6 +433,58 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
     rmSync(storedDir, { recursive: true, force: true });
+  }
+});
+
+test('close() waits for an in-flight URL import before closing the database', async () => {
+  // 1.6.0: close() aborted running imports without waiting, so each import
+  // recorded its failure after the database closed, which reopened SQLite and
+  // recreated the removed data directory.
+  let requested: () => void = () => undefined;
+  const gotRequest = new Promise<void>((resolve) => {
+    requested = resolve;
+  });
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    res.write(Buffer.alloc(16, 1));
+    requested();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-remote-close-'));
+  const stack = await startLocalStack(dir, {
+    processing: { mode: 'sync', spawn: 'never' },
+    remote: {
+      allowPrivate: true,
+      allowedPorts: [port],
+      connectTimeoutMs: 1000,
+      timeoutMs: 30_000,
+      maxRedirects: 0,
+    },
+  });
+  try {
+    const created = await stack.files.createFromUrl(
+      { url: `http://127.0.0.1:${port}/slow.bin` },
+      { principal },
+    );
+    assert.equal(created.uploadState, 'uploading');
+    await gotRequest;
+    const started = Date.now();
+    await stack.files.close();
+    assert.ok(Date.now() - started < 5_000, 'close() hit its 5 s bound');
+    rmSync(dir, { recursive: true, force: true });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(
+      existsSync(dir),
+      false,
+      'the aborted import touched the database after close()',
+    );
+  } finally {
+    await stack.closeEmulator();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

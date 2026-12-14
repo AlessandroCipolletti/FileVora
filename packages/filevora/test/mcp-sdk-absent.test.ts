@@ -85,6 +85,91 @@ test(
   },
 );
 
+test(
+  'filevora/mcp and the framework adapters import without the SDK; creating a handler fails with the hint',
+  T,
+  async () => {
+    const dist = (file: string) =>
+      pathToFileURL(path.join(PACKAGE_ROOT, 'dist', file)).href;
+    // ADR 0038 D1/D15: importing `filevora/mcp` (and the adapters that mount
+    // it) never loads the peer; `createFilesMcpHandler` and
+    // `createNextMcpHandlers` throw INVALID_CONFIG with the install hint.
+    const script = `
+      const mcp = await import(${JSON.stringify(dist('mcp/index.js'))});
+      if (!mcp.MCP_TOOL_NAMES.includes('list_files')) throw new Error('MCP_TOOL_NAMES');
+      await import(${JSON.stringify(dist('frameworks/express.js'))});
+      await import(${JSON.stringify(dist('frameworks/fastify.js'))});
+      await import(${JSON.stringify(dist('frameworks/hono.js'))});
+      const next = await import(${JSON.stringify(dist('frameworks/next.js'))});
+      const options = {
+        files: { config: {} },
+        authenticate: async () => null,
+        authorize: async () => true,
+        policy: async () => true,
+      };
+      for (const [name, create] of [
+        ['createFilesMcpHandler', mcp.createFilesMcpHandler],
+        ['createNextMcpHandlers', next.createNextMcpHandlers],
+      ]) {
+        try {
+          create(options);
+          throw new Error(name + ' did not throw');
+        } catch (error) {
+          if (error.code !== 'INVALID_CONFIG') throw error;
+          if (!error.message.includes(${JSON.stringify(HINT)})) throw error;
+        }
+      }
+      process.stdout.write('ok');
+    `;
+    const result = await runNode(['--input-type=module', '-e', script]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stdout, 'ok');
+  },
+);
+
+test(
+  'doctor mcp-sdk: missing SDK passes, warns DOCTOR_MCP_SDK once MCP is configured',
+  T,
+  async () => {
+    const doctor = pathToFileURL(
+      path.join(PACKAGE_ROOT, 'dist/diagnostics/doctor.js'),
+    ).href;
+    const script = `
+      const { runDoctor } = await import(${JSON.stringify(doctor)});
+      const out = {};
+      for (const [name, env] of Object.entries({
+        bare: {},
+        tenant: { FILEVORA_MCP_TENANT: 'sdk-absent-tenant-4b' },
+        write: { FILEVORA_MCP_SCOPES: 'read,write' },
+        read: { FILEVORA_MCP_SCOPES: 'read' },
+      })) {
+        const report = await runDoctor({}, env);
+        out[name] = report.checks.find((check) => check.id === 'mcp-sdk');
+      }
+      process.stdout.write(JSON.stringify(out));
+    `;
+    const result = await runNode(['--input-type=module', '-e', script], 20_000);
+    assert.equal(result.code, 0, result.stderr);
+    const checks = JSON.parse(result.stdout) as Record<
+      string,
+      { status: string; code: string; required: boolean; fix: string }
+    >;
+    for (const name of ['bare', 'read']) {
+      assert.equal(checks[name]?.status, 'pass', name);
+      assert.equal(checks[name]?.code, 'OK', name);
+    }
+    for (const name of ['tenant', 'write']) {
+      assert.equal(checks[name]?.status, 'warn', name);
+      assert.equal(checks[name]?.code, 'DOCTOR_MCP_SDK', name);
+      assert.ok(checks[name]?.fix.includes(HINT), name);
+    }
+    for (const check of Object.values(checks)) {
+      assert.equal(check.required, false);
+      assert.ok(!JSON.stringify(check).includes('sdk-absent-tenant-4b'));
+    }
+  },
+);
+
 test('filevora --help works without the SDK', T, async () => {
   const result = await runNode([FILEVORA_BIN, '--help']);
   assert.equal(result.code, 0, result.stderr);

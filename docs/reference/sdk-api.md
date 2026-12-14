@@ -29,7 +29,7 @@ Creates a `Files` service instance. Configuration is validated immediately again
 - **Usage**: `getUsage(ctx, { ownerId?, fresh? })`, `getUsageAll(ctx, { limit?, cursor?, fresh? })`. Response `UsageReport` (`schemaVersion: 1`). Quota counts originals + pending; see [docs/usage-and-quotas.md](../usage-and-quotas.md).
 - **Delivery**: `getDeliveryUrls(id, opts, ctx)`, `signProxyUrl(id, opts, ctx)`, `mintDownloadTicket(id, opts, ctx)`, `openOriginal(token, range?, ip?)`, `openPublic(fileId, version, range?)`, `setVisibility(id, visibility, ctx)`, `revokeUrls(id, ctx)`, `getHlsUrl(id, opts, ctx)` *(experimental)*, `getHlsInfo(id, ctx)` *(experimental)*.
 - **Processing**: `process(id, opts, ctx)`, `transform(id, request, ctx)` (operation `video.hls` is experimental), `reprocessFile(id, { preset?, onlyFailed?, describe? }, ctx)`, `processingSnapshot(id, ctx, opts?)`, `watchProgress(id, ctx, opts?)`, `describeFile(id, ctx)`, `mergePdfs(ids, ctx, describe?)`, `splitPdf(id, ranges, ctx, describe?)`.
-- **Operations & diagnostics**: `migrate()`, `doctor()`, `retentionSweep(opts, ctx)`, `close()`. Module-level helpers from `filevora/server`: `redactConfig(config)`, `verifyWebhookSignature(input)`, and `explainError(error, explainer?)` / `Explainer` *(experimental)*.
+- **Operations & diagnostics**: `migrate()`, `doctor()`, `retentionSweep(opts, ctx)`, `close()` (aborts in-flight URL imports and waits up to 5 s for them to record their outcome before closing the database). Module-level helpers from `filevora/server`: `redactConfig(config)`, `verifyWebhookSignature(input)`, and `explainError(error, explainer?)` / `Explainer` *(experimental)*.
 
 ## Experimental APIs
 

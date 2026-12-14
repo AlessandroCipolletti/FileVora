@@ -877,15 +877,12 @@ function hostDatabase(raw: string): {
   if (lower.startsWith('mysql://') || lower.startsWith('mariadb://')) {
     return { driver: 'mysql', url: value, filename: '' };
   }
-  if (lower.startsWith('sqlite://')) {
-    return {
-      driver: 'sqlite',
-      url: value,
-      filename: value.slice('sqlite://'.length),
-    };
-  }
-  if (lower.startsWith('file:')) {
-    const filename = value.replace(/^file:\/\//, '').replace(/^file:/, '');
+  // `sqlite:` and `file:` take the path after `//` or, without slashes, right
+  // after the colon (`sqlite:/abs/db.sqlite`). Without this, a single-slash
+  // `sqlite:/abs` fell through to the plain-path branch and SQLite created a
+  // relative `sqlite:/abs/...` directory tree in the working directory.
+  if (lower.startsWith('sqlite:') || lower.startsWith('file:')) {
+    const filename = value.replace(/^(sqlite|file):(\/\/)?/i, '');
     return { driver: 'sqlite', url: value, filename };
   }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
