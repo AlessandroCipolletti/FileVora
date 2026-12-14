@@ -60,7 +60,7 @@ const WRITE_TOOLS = [
   'restore_file',
 ] as const;
 type WriteTool = (typeof WRITE_TOOLS)[number];
-/** The long write tools of step 04b (tested in `mcp-tools-delivery.test.ts`). */
+/** The long write tools (tested in `mcp-tools-import.test.ts`). */
 const LONG_WRITE_TOOLS = ['import_from_url', 'reprocess_file'] as const;
 
 /** Valid arguments for every write tool on file `fileId` / job `jobId`. */

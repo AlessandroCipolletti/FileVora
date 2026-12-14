@@ -288,7 +288,7 @@ function envTemplate(databaseUrl?: string): string {
     '# FILEVORA_OTEL_SEGMENT_SPANS=false',
     '# FILEVORA_OTEL_PROPAGATE_WEBHOOKS=false',
     '# FILEVORA_TELEMETRY_SETUP=./otel-setup.mjs',
-    '# MCP server (experimental): identity, scopes, and limits of filevora mcp',
+    '# MCP server (experimental): identity (stable), scopes, and limits of filevora mcp',
     '# FILEVORA_MCP_TENANT=your-tenant-id',
     '# FILEVORA_MCP_PRINCIPAL=mcp',
     '# FILEVORA_MCP_OWNER=owner-id',

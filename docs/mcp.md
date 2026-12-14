@@ -346,6 +346,24 @@ Do not read the body (`c.req.json()`, a validator) before the handler: a used bo
 
 ### Next.js App Router
 
+Put the options in a module of your app, reusing the callbacks your files route already passes to
+`createNextHandlers`:
+
+```ts
+// lib/filevora-mcp.ts
+import type { McpHandlerOptions } from 'filevora/mcp';
+// Your existing Filevora setup: the same files instance and callbacks as app/api/files.
+import { files, authenticate, authorize, policy } from '@/lib/filevora';
+
+export const mcpOptions: McpHandlerOptions = {
+  files,
+  authenticate,
+  authorize,
+  policy,
+  scopes: ['read'], // or a function of the principal, as above
+};
+```
+
 ```ts
 // app/api/mcp/route.ts
 import { createNextMcpHandlers } from 'filevora/next';
@@ -355,9 +373,8 @@ export const runtime = 'nodejs';
 export const { GET, POST, DELETE } = createNextMcpHandlers(mcpOptions);
 ```
 
-`mcpOptions` is the object the example above passes to `createFilesMcpHandler` (`files`, `authenticate`,
-`authorize`, `policy`, `scopes`), exported from a module of your app. `GET` and `DELETE` answer 405 (the endpoint is stateless).
-Importing `filevora/next` does not load the MCP SDK; creating the handlers does.
+The endpoint is `https://<your app>/api/mcp`. `GET` and `DELETE` answer 405 (the endpoint is stateless). Importing
+`filevora/next` or the `filevora/mcp` types does not load the MCP SDK; creating the handlers does.
 
 ### Plain Node
 
@@ -379,6 +396,41 @@ createServer((req, res) => {
 ```
 
 Call `await mcp.close()` on shutdown: it releases in-flight exchanges and the limiter's Redis connection.
+
+### Connect a client to the HTTP endpoint
+
+The client sends whatever credential your `authenticate` checks, usually a bearer token in `Authorization`. Claude
+Code:
+
+```bash
+claude mcp add --transport http filevora https://app.example.com/mcp \
+  --header "Authorization: Bearer $APP_TOKEN"
+```
+
+A checked-in `.mcp.json` names the token through a variable instead of holding it:
+
+```json
+{
+  "mcpServers": {
+    "filevora": {
+      "type": "http",
+      "url": "https://app.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${APP_TOKEN}" }
+    }
+  }
+}
+```
+
+OAuth-capable clients can find your authorization server instead when you set `resourceMetadataUrl`
+([OAuth discovery](#oauth-discovery)). Check the endpoint without a client: a `POST` without credentials answers 401,
+and a `GET` answers 405.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://app.example.com/mcp   # 401
+```
+
+Locally (`http://localhost:3000/mcp`) the `Host` is allowed by default; on any other domain set
+`FILEVORA_PUBLIC_BASE_URL` or `allowedHosts` first ([Host and Origin](#host-and-origin)), or every request gets 403.
 
 ### Host and Origin
 
@@ -452,7 +504,8 @@ Without it, `FILEVORA_PUBLIC_BASE_URL` is used. Neither, or a base with credenti
 delivery tools answer `INVALID_CONFIG` (the configured value is never echoed). stdio uses `FILEVORA_PUBLIC_BASE_URL`
 only; `filevora doctor` warns `DOCTOR_MCP_DELIVERY_BASE_URL` when the `delivery` scope is granted without a usable
 one. The process that mints links (the MCP server) and the files handler that serves them must share
-`FILEVORA_SIGNING_SECRET`.
+`FILEVORA_SIGNING_SECRET`; `filevora doctor` warns `DOCTOR_MCP_SIGNING_SECRET` when the `delivery` scope is granted
+and the secret is not set.
 
 ## Tool catalog (generated)
 
@@ -1573,7 +1626,7 @@ comma-separated string.
 | HTTP 413 / 415 | Body over `maxBodyBytes` / a compressed body. | Raise `maxBodyBytes`; send uncompressed JSON. |
 | `INVALID_CONFIG` from `expressMiddleware` | A body parser read the body first. | Mount the MCP handler before `express.json()`. |
 | `INVALID_CONFIG` from `get_delivery_url` / `get_hls_url` | No usable delivery base URL, or no `FILEVORA_SIGNING_SECRET` in production. | Set `FILEVORA_PUBLIC_BASE_URL` (stdio) or `deliveryBaseUrl` (HTTP), and the signing secret. |
-| A link from `get_delivery_url` answers `DELIVERY_BAD_SIGNATURE` | The MCP process signs with a different `FILEVORA_SIGNING_SECRET` than the files handler. | Pass the app's `FILEVORA_SIGNING_SECRET` in the MCP client's `env`. |
+| A link from `get_delivery_url` answers `DELIVERY_BAD_SIGNATURE` | The MCP process signs with a different `FILEVORA_SIGNING_SECRET` than the files handler. | Pass the app's `FILEVORA_SIGNING_SECRET` in the MCP client's `env` (`filevora doctor` warns `DOCTOR_MCP_SIGNING_SECRET` when it is unset). |
 | `FORBIDDEN` | `authorize` (or the `--authorize` module) denied the operation. | Check the operation name in the tool catalog. |
 | [`RATE_LIMITED`](errors/RATE_LIMITED.md) | A limit was hit (`details.limit` is `rate` or `concurrency`), or Redis is down with `deny`. | Wait `details.retryAfterSeconds`; raise the limit if the load is expected. |
 | `DOCTOR_MCP_*` warnings in `filevora doctor` | `mcp-sdk`, `mcp-scopes`, `mcp-delivery`, `mcp-upload-root` checks. | See [docs/agents/doctor.md](agents/doctor.md). |

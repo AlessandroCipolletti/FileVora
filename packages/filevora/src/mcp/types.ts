@@ -71,7 +71,7 @@ export interface McpRuntime {
    * Absolute base URL of the host's files handler, for links minted by the
    * delivery tools (D9). When absent, `config.publicBaseUrl` is used; with
    * neither, the delivery tools answer `INVALID_CONFIG` (never the service's
-   * `http://localhost` fallback). The HTTP transport (step 05) passes the request.
+   * `http://localhost` fallback). The HTTP transport passes the request.
    */
   deliveryBaseUrl?: (request?: Request) => string | undefined;
   /**

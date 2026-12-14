@@ -43,7 +43,7 @@ export interface McpToolSpec {
   /** `true` when the description carries the `[Experimental]` prefix. */
   experimental: boolean;
   transports: readonly McpTransportKind[];
-  /** Counts toward `maxConcurrentOperations` (step 06). */
+  /** Counts toward `maxConcurrentOperations`. */
   long?: boolean;
   /**
    * Registered only when the operator configured an upload root

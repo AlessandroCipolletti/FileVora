@@ -51,7 +51,7 @@ Stop and ask the user before:
 - Using SQLite in production (`singleHostAcknowledged: true`)
 - Promising HLS output as stable (it is experimental), or a request for HLS import, live HLS, DRM/encryption, DASH output, or a player UI (all out of scope)
 - Installing or configuring an OpenTelemetry SDK or exporter (ask which backend the user runs; it belongs in the host bootstrap, never in Filevora options), or enabling `FILEVORA_OTEL_RECORD_TENANT`, `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE`, or `FILEVORA_OTEL_PROPAGATE_WEBHOOKS` (tenant ids in traces, metric cost, trace ids sent to webhook receivers); observability is experimental
-- Configuring the MCP server (experimental data tools) without a server-side tenant, letting the model choose the tenant or configuration (tools never take `tenantId` or `env`), or granting the `write` or `delivery` scopes; never build MCP wrappers for purge, empty trash, or bulk operations
+- Configuring the MCP server (experimental data tools) without a server-side tenant, letting the model choose the tenant or configuration (tools never take `tenantId` or `env`), or granting the `write` or `delivery` scopes without the user's explicit consent; never build MCP wrappers for purge, empty trash, or bulk operations
 
 ## Reading list
 

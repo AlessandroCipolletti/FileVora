@@ -197,7 +197,7 @@ export interface BuildMcpServerOptions {
 /**
  * One `McpServer` with the tools `selectTools(runtime)` and the resources
  * `selectResources(runtime)` grant. Used as the
- * factory of `serveStdio` (and, from step 05, of `createMcpHandler`). SDK
+ * factory of `serveStdio` and of `createMcpHandler`. SDK
  * OpenTelemetry stays off; SDK diagnostics go to `runtime.stderr`.
  */
 export function buildMcpServer(

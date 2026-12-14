@@ -801,6 +801,7 @@ test('doctor reports the five mcp-* checks without printing identity values', as
           {},
           {
             FILEVORA_MCP_SCOPES: 'read,delivery',
+            FILEVORA_SIGNING_SECRET: 'doctor-signing-secret-5f2a',
             ...(base !== undefined ? { FILEVORA_PUBLIC_BASE_URL: base } : {}),
           },
         ),
@@ -814,6 +815,36 @@ test('doctor reports the five mcp-* checks without printing identity values', as
       );
       assert.ok(!JSON.stringify(check).includes('doctor-base-7e'));
       assert.ok(!JSON.stringify(check).includes('pw@'));
+      assert.ok(!JSON.stringify(check).includes('doctor-signing-secret'));
+    }
+    // A usable base without the app's signing secret: links would not
+    // validate at the files handler (outside test).
+    for (const [extra, status, code] of [
+      {},
+      { FILEVORA_ENV: 'production' },
+      { FILEVORA_ENV: 'test' },
+    ].map(
+      (extra) =>
+        [
+          extra,
+          extra.FILEVORA_ENV === 'test' ? 'pass' : 'warn',
+          extra.FILEVORA_ENV === 'test' ? 'OK' : 'DOCTOR_MCP_SIGNING_SECRET',
+        ] as const,
+    )) {
+      const check = byId(
+        await runDoctor(
+          {},
+          {
+            ...extra,
+            FILEVORA_MCP_SCOPES: 'read,delivery',
+            FILEVORA_PUBLIC_BASE_URL: secretBase,
+          },
+        ),
+      )['mcp-delivery'];
+      assert.equal(check?.status, status, JSON.stringify(extra));
+      assert.equal(check?.code, code, JSON.stringify(extra));
+      assert.equal(check?.required, false);
+      assert.ok(!JSON.stringify(check).includes('doctor-base-7e'));
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

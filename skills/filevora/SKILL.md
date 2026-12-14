@@ -107,8 +107,8 @@ Propose it when the user wants an AI agent (Claude Code, Claude Desktop, Cursor,
 
 1. Install the peer `@modelcontextprotocol/server` (`^2.5.0`) next to `filevora`.
 2. Ask the user which tenant the agent acts on and which scopes it gets (`read` by default; `write` and `delivery` only with consent).
-3. stdio: `npx filevora mcp --tenant <id> --scopes read` in the client config, with `FILEVORA_DATABASE_URL`, `REDIS_URL`, and the S3 variables in its `env` block (never in `args`). HTTP: `createFilesMcpHandler` from `filevora/mcp` with the host's `authenticate`, `authorize`, and `policy`, mounted before any body parser; set `FILEVORA_PUBLIC_BASE_URL` or `allowedHosts`.
-4. Check: `npx filevora mcp --list-tools --tenant <id> --scopes read --json` and `npx filevora doctor --json` (`mcp-*` checks).
+3. stdio (one tenant, an agent on this machine): `npx filevora mcp --tenant <id> --scopes read` in the client config (`claude mcp add filevora -e ... -- npx filevora mcp --tenant <id> --scopes read`), with `FILEVORA_DATABASE_URL`, `REDIS_URL`, and the S3 variables in its `env` block (never in `args`). HTTP (each app user through their login): `createFilesMcpHandler` from `filevora/mcp` with the host's `authenticate`, `authorize`, and `policy`, mounted for every method before any body parser (`app.all('/mcp', ...)`, Next.js `createNextMcpHandlers`); set `FILEVORA_PUBLIC_BASE_URL` or `allowedHosts`.
+4. Check: stdio `npx filevora mcp --list-tools --tenant <id> --scopes read --json` and `npx filevora doctor --json` (`mcp-*` checks); HTTP `POST /mcp` without credentials answers 401, then a client connects with the user's credential (`claude mcp add --transport http ...`).
 
 Never:
 

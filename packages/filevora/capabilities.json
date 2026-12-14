@@ -2360,15 +2360,13 @@
         "key": "FILEVORA_MCP_OWNER",
         "option": "mcp.owner",
         "type": "string",
-        "default": null,
-        "experimental": true
+        "default": null
       },
       {
         "key": "FILEVORA_MCP_PRINCIPAL",
         "option": "mcp.principal",
         "type": "string",
-        "default": "mcp",
-        "experimental": true
+        "default": "mcp"
       },
       {
         "key": "FILEVORA_MCP_RATE_LIMIT_PER_MINUTE",
@@ -2388,8 +2386,7 @@
         "key": "FILEVORA_MCP_TENANT",
         "option": "mcp.tenant",
         "type": "string",
-        "default": null,
-        "experimental": true
+        "default": null
       },
       {
         "key": "FILEVORA_MCP_UPLOAD_ROOT",

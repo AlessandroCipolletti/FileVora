@@ -1385,6 +1385,14 @@ function mcpChecks(
       config?.publicBaseUrl ??
         options.publicBaseUrl ??
         env.FILEVORA_PUBLIC_BASE_URL,
+      Boolean(
+        config
+          ? config.signingSecrets.length > 0
+          : options.signingSecret ||
+              options.signingSecrets?.length ||
+              env.FILEVORA_SIGNING_SECRET?.trim(),
+      ),
+      (config?.env ?? env.FILEVORA_ENV) === 'test',
     ),
     mcpUploadRootCheck(mcp, production),
   ];
@@ -1392,11 +1400,16 @@ function mcpChecks(
 
 /**
  * The stdio delivery tools mint links on `FILEVORA_PUBLIC_BASE_URL`; without
- * an absolute http(s) URL they answer INVALID_CONFIG. Never prints the URL.
+ * an absolute http(s) URL they answer INVALID_CONFIG. The links validate only
+ * at a files handler with the same `FILEVORA_SIGNING_SECRET`; without one the
+ * MCP process signs with a random key (outside production), so every link
+ * fails with DELIVERY_BAD_SIGNATURE. Never prints the URL or the secret.
  */
 function mcpDeliveryCheck(
   mcp: ResolvedMcp,
   publicBaseUrl: string | undefined,
+  hasSigningSecret: boolean,
+  testEnv: boolean,
 ): DoctorCheck {
   if (!mcp.scopes.includes('delivery')) {
     return described({
@@ -1420,6 +1433,18 @@ function mcpDeliveryCheck(
       !parsed.hash;
   } catch {
     usable = false;
+  }
+  if (usable && !hasSigningSecret && !testEnv) {
+    return described({
+      id: 'mcp-delivery',
+      status: 'warn',
+      required: false,
+      message:
+        'delivery scope granted, but FILEVORA_SIGNING_SECRET is not set: links minted by filevora mcp will not validate at the files handler',
+      code: 'DOCTOR_MCP_SIGNING_SECRET',
+      explanation: `${MCP_EXPERIMENTAL} The files handler verifies delivery links with its FILEVORA_SIGNING_SECRET. Without the same secret, filevora mcp signs with a random key outside production (links fail with DELIVERY_BAD_SIGNATURE) and its delivery tools answer INVALID_CONFIG in production.`,
+      fix: "Pass the app's own FILEVORA_SIGNING_SECRET in the MCP server environment (the client's env block), or drop the delivery scope.",
+    });
   }
   return described({
     id: 'mcp-delivery',

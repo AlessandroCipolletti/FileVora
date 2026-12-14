@@ -305,10 +305,11 @@ export const filesOptionsSchema = z
       .strict()
       .optional(),
     /**
-     * @experimental MCP server settings (ADR 0038): the stdio identity
-     * (`tenant`, `principal`, `owner`), granted scopes, and limits. Read by
-     * `filevora mcp` and the MCP HTTP handler only. Not covered by the 1.x
-     * semver promise.
+     * MCP server settings (ADR 0038): the stdio identity (`tenant`,
+     * `principal`, `owner`), granted scopes, and limits. Read by
+     * `filevora mcp` and the MCP HTTP handler only. The identity settings are
+     * stable (`mcpServer`); every other `mcp.*` setting is `@experimental`
+     * (`mcpDataTools`) and not covered by the 1.x semver promise.
      */
     mcp: z
       .object({
@@ -793,20 +794,20 @@ export const ENV_OPTION_MAP: Record<
     default: null,
     experimental: true,
   },
+  // The stdio identity variables are stable (`mcpServer`, ADR 0038 D20): they
+  // are how the stable identity rule is configured. Every other
+  // FILEVORA_MCP_* variable is experimental (`mcpDataTools`).
   FILEVORA_MCP_TENANT: {
     option: 'mcp.tenant',
     default: null,
-    experimental: true,
   },
   FILEVORA_MCP_PRINCIPAL: {
     option: 'mcp.principal',
     default: 'mcp',
-    experimental: true,
   },
   FILEVORA_MCP_OWNER: {
     option: 'mcp.owner',
     default: null,
-    experimental: true,
   },
   FILEVORA_MCP_SCOPES: {
     option: 'mcp.scopes',

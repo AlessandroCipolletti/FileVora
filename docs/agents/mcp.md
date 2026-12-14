@@ -25,9 +25,14 @@
 
 ## Steps
 
+Prerequisite for both: the app already runs Filevora (database migrated, `npx filevora doctor --json` passes with the app's environment). The MCP server uses the app's database, Redis, and S3; it creates none of them.
+
 1. `npm i @modelcontextprotocol/server` next to `filevora` (optional peer `^2.5.0`; Filevora never installs it). Without it `filevora mcp` exits 1 with `filevora mcp needs the optional peer @modelcontextprotocol/server (^2.5.0). Install it: npm i @modelcontextprotocol/server`.
-2. Ask the user which tenant the agent acts on and which scopes it gets. Default `read`.
-3. stdio: put the identity in flags and the configuration in `env` (never secrets in `args`):
+2. Ask the user which tenant the agent acts on (stdio) and which scopes it gets. Default `read`.
+
+### stdio (Claude Code, Claude Desktop, Cursor on this machine)
+
+3. Put the identity in flags and the configuration in `env` (never secrets in `args`). Use the values the app already runs with:
 
    ```bash
    claude mcp add filevora \
@@ -38,9 +43,15 @@
      -- npx filevora mcp --tenant acme --scopes read
    ```
 
-   Add `FILEVORA_S3_ENDPOINT` / `FILEVORA_S3_FORCE_PATH_STYLE` when the app sets them. With `delivery`, also pass `FILEVORA_PUBLIC_BASE_URL` (the files handler's URL) and the app's own `FILEVORA_SIGNING_SECRET`, or the links fail with `DELIVERY_BAD_SIGNATURE`. `.mcp.json`, Claude Desktop, and Cursor configs: [docs/mcp.md#configure-an-mcp-client-stdio](../mcp.md#configure-an-mcp-client-stdio).
-4. HTTP: reuse the host's `authenticate`, `authorize`, and `policy`; mount with `app.all('/mcp', expressMiddleware(mcp))` (or the Fastify, Hono, Next.js, plain Node form in [docs/mcp.md#mount-over-http](../mcp.md#mount-over-http)) before any body parser; set `FILEVORA_PUBLIC_BASE_URL` or `allowedHosts` (any other `Host` gets 403).
-5. Verify: `npx filevora mcp --list-tools --tenant acme --scopes read --json` (lists what a client will see; `identity.tenantConfigured: true`), and `npx filevora doctor --json` (`mcp-sdk`, `mcp-identity`, `mcp-scopes`, `mcp-delivery`, `mcp-upload-root`).
+   This registers the server for the current user in this project (Claude Code's default `local` scope). To share it with the team, write a project `.mcp.json` whose `env` names variables (`"${FILEVORA_DATABASE_URL}"`) instead of values: [docs/mcp.md#project-mcpjson-claude-code-project-scope](../mcp.md#project-mcpjson-claude-code-project-scope). Add `FILEVORA_S3_ENDPOINT` / `FILEVORA_S3_FORCE_PATH_STYLE` when the app sets them. With `delivery`, also pass `FILEVORA_PUBLIC_BASE_URL` (the files handler's URL) and the app's own `FILEVORA_SIGNING_SECRET`, or the links fail with `DELIVERY_BAD_SIGNATURE`. Claude Desktop and Cursor configs: [docs/mcp.md#configure-an-mcp-client-stdio](../mcp.md#configure-an-mcp-client-stdio).
+4. Verify: `npx filevora mcp --list-tools --tenant acme --scopes read --json` (what a client will see; `identity.tenantConfigured: true`), then `claude mcp list` (`filevora` connected) and a `doctor` tool call from the client (it checks the server's own environment).
+
+### HTTP (each user of the app, through the app's login)
+
+3. Build the options from the callbacks the files handler already uses: `createFilesMcpHandler({ files, authenticate, authorize, policy, scopes })` from `filevora/mcp`. `authenticate` returns `{ id, tenantId }` of the signed-in user, or `null` (401). Grant scopes per principal; default `['read']`.
+4. Mount it before any body parser, for every method: Express `app.all('/mcp', expressMiddleware(mcp))` before `express.json()`; Next.js `export const { GET, POST, DELETE } = createNextMcpHandlers(mcpOptions)` in `app/api/mcp/route.ts` with `export const runtime = 'nodejs'`. Fastify, Hono, plain Node, and the full Next.js files: [docs/mcp.md#mount-over-http](../mcp.md#mount-over-http).
+5. On a real domain set `FILEVORA_PUBLIC_BASE_URL` or `allowedHosts` (any other `Host` gets 403; loopback is allowed). For `delivery`, set `deliveryBaseUrl` to the files handler's absolute URL.
+6. Verify: `POST /mcp` without credentials answers 401 and `GET /mcp` 405; then connect a client with the user's credential, for example `claude mcp add --transport http filevora https://app.example.com/mcp --header "Authorization: Bearer $APP_TOKEN"` ([docs/mcp.md#connect-a-client-to-the-http-endpoint](../mcp.md#connect-a-client-to-the-http-endpoint)).
 
 ## Stop conditions
 

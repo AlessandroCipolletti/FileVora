@@ -256,10 +256,19 @@ test('mcp config: least-privilege defaults when unset', () => {
   for (const key of ['tenant', 'principal', 'owner', 'uploadRoot']) {
     assert.equal(key in resolved.mcp, false, key);
   }
+  // The identity variables configure the stable identity rule (`mcpServer`,
+  // ADR 0038 D20); every other FILEVORA_MCP_* variable is experimental.
+  const stableIdentity = new Set([
+    'FILEVORA_MCP_TENANT',
+    'FILEVORA_MCP_PRINCIPAL',
+    'FILEVORA_MCP_OWNER',
+  ]);
   for (const key of Object.keys(ENV_OPTION_MAP) as EnvVarKey[]) {
     if (!key.startsWith('FILEVORA_MCP_')) continue;
-    assert.equal(ENV_OPTION_MAP[key].experimental, true, key);
-    assert.ok(ENV_OPTION_MAP[key].option.startsWith('mcp.'), key);
+    const entry: { option: string; experimental?: boolean } =
+      ENV_OPTION_MAP[key];
+    assert.equal(entry.experimental === true, !stableIdentity.has(key), key);
+    assert.ok(entry.option.startsWith('mcp.'), key);
   }
 });
 
