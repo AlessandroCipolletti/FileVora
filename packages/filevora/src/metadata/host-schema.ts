@@ -22,6 +22,11 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
     dialect === 'mysql'
       ? 'CREATE INDEX filevora_assets_usage_mime ON filevora_assets (tenant_id, deleted_at(64), detected_mime(64))'
       : 'CREATE INDEX IF NOT EXISTS filevora_assets_usage_mime ON filevora_assets (tenant_id, deleted_at, detected_mime)',
+    // 1.7.0 duplicate lookup (adr/0039). checksum is TEXT, so MySQL indexes the
+    // 64-character SHA-256 hex. tenant_id is VARCHAR(191) and is not prefixed.
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_assets_tenant_checksum ON filevora_assets (tenant_id, checksum(64))'
+      : 'CREATE INDEX IF NOT EXISTS filevora_assets_tenant_checksum ON filevora_assets (tenant_id, checksum)',
   ];
 }
 
@@ -29,6 +34,7 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
  * The only tables Filevora creates on a host database.
  * Upload session fields live on the asset row so no other tables are touched.
  * 1.3.0 adds filevora_jobs and filevora_events (adr/0035).
+ * 1.7.0 adds filevora_contents and filevora_content_versions (adr/0039).
  */
 export function hostStatements(dialect: HostDialect): string[] {
   const id = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
@@ -87,7 +93,8 @@ CREATE TABLE IF NOT EXISTS filevora_assets (
   trashed_at ${blob},
   purge_after ${blob},
   trash_reason ${blob},
-  trashed_by ${label}
+  trashed_by ${label},
+  content_id ${id}
 )`.trim();
   const tags = `
 CREATE TABLE IF NOT EXISTS filevora_asset_tags (
@@ -121,7 +128,8 @@ CREATE TABLE IF NOT EXISTS filevora_asset_versions (
   checksum ${blob} NOT NULL,
   status ${blob} NOT NULL,
   created_at ${blob} NOT NULL DEFAULT '',
-  metadata_json ${blob} NULL
+  metadata_json ${blob} NULL,
+  content_version_id ${id}
 )`.trim();
   const vector = dialect === 'postgres' ? 'BYTEA' : 'BLOB';
   const short = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
@@ -168,6 +176,40 @@ CREATE TABLE IF NOT EXISTS filevora_events (
   actor ${label} NOT NULL DEFAULT 'system',
   created_at ${blob} NOT NULL DEFAULT ''
 )`.trim();
+  // 1.7.0 shared originals (adr/0039). Identity is (tenant_id, checksum, bytes).
+  // detected_mime is stored for the lookup and is not part of the unique key.
+  const contents = `
+CREATE TABLE IF NOT EXISTS filevora_contents (
+  id ${id} PRIMARY KEY,
+  tenant_id ${label} NOT NULL,
+  checksum ${blob} NOT NULL,
+  bytes ${int} NOT NULL,
+  detected_mime ${blob} NOT NULL,
+  storage_key ${blob},
+  ref_count ${int} NOT NULL DEFAULT 0,
+  purge_state ${blob} NOT NULL DEFAULT 'active',
+  created_at ${blob} NOT NULL DEFAULT '',
+  updated_at ${blob} NOT NULL DEFAULT ''
+)`.trim();
+  const contentVersions = `
+CREATE TABLE IF NOT EXISTS filevora_content_versions (
+  id ${id} PRIMARY KEY,
+  content_id ${id} NOT NULL,
+  tenant_id ${label} NOT NULL,
+  name ${key} NOT NULL,
+  recipe_id ${key} NOT NULL,
+  recipe_version ${int} NOT NULL,
+  storage_key ${blob} NOT NULL,
+  mime ${blob} NOT NULL,
+  bytes ${int} NOT NULL,
+  checksum ${blob} NOT NULL,
+  width ${int},
+  height ${int},
+  duration_ms ${int},
+  status ${blob} NOT NULL,
+  metadata_json ${blob} NULL,
+  created_at ${blob} NOT NULL DEFAULT ''
+)`.trim();
   const table = (statement: string) =>
     dialect === 'mysql'
       ? statement.replace(/DEFAULT '([^']*)'/g, "DEFAULT ('$1')")
@@ -184,6 +226,8 @@ CREATE TABLE IF NOT EXISTS filevora_events (
     table(embeddings),
     table(jobs),
     table(events),
+    table(contents),
+    table(contentVersions),
     index(
       dialect === 'mysql'
         ? 'CREATE INDEX filevora_assets_tenant_created ON filevora_assets (tenant_id, created_at(64), id)'
@@ -267,6 +311,14 @@ CREATE TABLE IF NOT EXISTS filevora_events (
       dialect === 'mysql'
         ? 'CREATE INDEX filevora_events_tenant_type ON filevora_events (tenant_id, type(64), created_at(64))'
         : 'CREATE INDEX IF NOT EXISTS filevora_events_tenant_type ON filevora_events (tenant_id, type, created_at)',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE UNIQUE INDEX filevora_contents_identity ON filevora_contents (tenant_id, checksum(64), bytes)'
+        : 'CREATE UNIQUE INDEX IF NOT EXISTS filevora_contents_identity ON filevora_contents (tenant_id, checksum, bytes)',
+    ),
+    index(
+      'CREATE UNIQUE INDEX IF NOT EXISTS filevora_content_versions_recipe ON filevora_content_versions (content_id, name, recipe_id, recipe_version)',
     ),
   ];
 }

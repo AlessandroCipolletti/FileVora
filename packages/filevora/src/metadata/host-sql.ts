@@ -55,6 +55,8 @@ export function hostSql(inner: Sql): Sql {
 }
 
 function rewrite(statement: string): string {
+  // Word boundaries only. filevora_contents and filevora_content_versions are
+  // queried by those names; this rewrite must not touch them.
   return statement
     .replace(/\bfiles\b/g, 'filevora_assets')
     .replace(/\bvariants\b/g, 'filevora_asset_versions');

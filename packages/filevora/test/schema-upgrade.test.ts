@@ -376,6 +376,78 @@ async function assertJobsEventsTables(
   ]);
 }
 
+/** 1.7.0 content tables, nullable content links, and the checksum lookup index (ADR 0039). */
+async function assertContentDedupSchema(
+  sql: Sql,
+  dialect: HostDialect,
+): Promise<void> {
+  const asset = await sql.get<{ content_id: string | null }>(
+    'SELECT content_id FROM filevora_assets WHERE id = ?',
+    ['file_05x_photo_01'],
+  );
+  assert.ok(asset, 'seeded asset missing after migrate');
+  assert.equal(asset.content_id, null);
+
+  const version = await sql.get<{ content_version_id: string | null }>(
+    'SELECT content_version_id FROM filevora_asset_versions WHERE id = ?',
+    ['ver_05x_photo_01_thumb'],
+  );
+  assert.ok(version, 'seeded version missing after migrate');
+  assert.equal(version.content_version_id, null);
+
+  for (const table of [
+    'filevora_contents',
+    'filevora_content_versions',
+  ] as const) {
+    if (dialect === 'sqlite') {
+      const row = await sql.get<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`,
+        [table],
+      );
+      assert.ok(row, `missing SQLite table ${table}`);
+    } else if (dialect === 'postgres') {
+      const row = await sql.get<{ tablename: string }>(
+        `SELECT tablename FROM pg_tables
+         WHERE schemaname = current_schema() AND tablename = ?`,
+        [table],
+      );
+      assert.ok(row, `missing PostgreSQL table ${table}`);
+    } else {
+      const row = await sql.get<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = DATABASE() AND table_name = ?
+         LIMIT 1`,
+        [table],
+      );
+      assert.ok(row, `missing MySQL table ${table}`);
+    }
+  }
+
+  const checksumIndex = 'filevora_assets_tenant_checksum';
+  if (dialect === 'sqlite') {
+    const row = await sql.get<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`,
+      [checksumIndex],
+    );
+    assert.ok(row, `missing SQLite index ${checksumIndex}`);
+  } else if (dialect === 'postgres') {
+    const row = await sql.get<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes
+       WHERE schemaname = current_schema() AND indexname = ?`,
+      [checksumIndex],
+    );
+    assert.ok(row, `missing PostgreSQL index ${checksumIndex}`);
+  } else {
+    const row = await sql.get<{ index_name: string }>(
+      `SELECT index_name FROM information_schema.statistics
+       WHERE table_schema = DATABASE() AND table_name = 'filevora_assets' AND index_name = ?
+       LIMIT 1`,
+      [checksumIndex],
+    );
+    assert.ok(row, `missing MySQL index ${checksumIndex}`);
+  }
+}
+
 /** 1.4.0 nullable `filevora_asset_versions.metadata_json` (experimental HLS details). */
 async function assertVersionMetadataColumn(sql: Sql): Promise<void> {
   const versionId = 'ver_05x_photo_01_thumb';
@@ -588,7 +660,8 @@ async function verifyUpgrade(options: {
   }
 
   // 4. Grace → trash data migration: restorable trash row; purged tombstone untouched.
-  //    Also confirm 1.2.0 usage indexes and 1.3.0 jobs/events tables on the upgrade path.
+  //    Also confirm 1.2.0 usage indexes, 1.3.0 jobs/events tables, and the 1.7.0
+  //    content tables on the upgrade path. Existing rows stay content_id null.
   const trashSql = await openRawSql();
   let trashSnapshot: {
     grace: TrashMigrationRow;
@@ -598,6 +671,7 @@ async function verifyUpgrade(options: {
     await assertUsageIndexes(trashSql, dialect);
     await assertJobsEventsTables(trashSql, dialect);
     await assertVersionMetadataColumn(trashSql);
+    await assertContentDedupSchema(trashSql, dialect);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
     await trashSql.run(
@@ -674,6 +748,7 @@ async function verifyUpgrade(options: {
     });
     const afterTrash = await assertGraceMigratedToTrash(afterSql);
     assert.deepEqual(afterTrash, trashSnapshot);
+    await assertContentDedupSchema(afterSql, dialect);
   } finally {
     await afterSql.close();
   }

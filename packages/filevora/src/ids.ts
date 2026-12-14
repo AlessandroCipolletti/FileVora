@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { fail } from './errors/error.js';
 
 /** Opaque id. The prefix is for logs; it is not an authorization boundary. */
 export function createId(prefix: string): string {
@@ -27,6 +28,40 @@ export function assetObjectKey(
   const safeVersion = version.replace(/[^a-zA-Z0-9_-]/g, '');
   const safeExt = ext.replace(/^\./, '').replace(/[^a-zA-Z0-9]/g, '') || 'bin';
   return `${tenantPath(tenantId)}/${assetId}_${safeVersion}.${safeExt}`;
+}
+
+/**
+ * Reject an empty content id, a slash, or the path segments `.` and `..`.
+ * Same segment rule HLS uses before it accepts a package id.
+ */
+export function assertContentId(contentId: string): void {
+  if (
+    !contentId ||
+    contentId.includes('/') ||
+    contentId === '.' ||
+    contentId === '..'
+  ) {
+    throw fail('INVALID_RECIPE', {
+      message: 'The content id is not a valid path segment.',
+    });
+  }
+}
+
+/**
+ * Shared object `{tenantPath}/c/{contentId}/{name}.{ext}`.
+ * Content ids are `createId('cnt')`. The `c/` segment sits outside
+ * `{tenantPath}/{fileId}_`, so file-prefix deletion cannot remove it.
+ */
+export function contentObjectKey(
+  tenantId: string,
+  contentId: string,
+  name: string,
+  ext: string,
+): string {
+  assertContentId(contentId);
+  const safeName = name.replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeExt = ext.replace(/^\./, '').replace(/[^a-zA-Z0-9]/g, '') || 'bin';
+  return `${tenantPath(tenantId)}/c/${contentId}/${safeName}.${safeExt}`;
 }
 
 export function extensionForMime(mime: string): string {

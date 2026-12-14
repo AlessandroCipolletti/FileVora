@@ -6,7 +6,7 @@
  * @experimental HLS output (ADR 0030).
  */
 import { fail } from '../errors/error.js';
-import { createId, tenantPath } from '../ids.js';
+import { assertContentId, createId, tenantPath } from '../ids.js';
 
 /** Version name of the HLS package row. */
 export const HLS_VERSION_NAME = 'hls';
@@ -43,6 +43,20 @@ function assertPackageId(packageId: string): void {
 export function hlsFilePrefix(tenantId: string, fileId: string): string {
   assertSegment(fileId, 'file id');
   return `${tenantPath(tenantId)}/${fileId}_hls/`;
+}
+
+/**
+ * `{tenantPath}/c/{contentId}/hls/{packageId}/`: one shared HLS package.
+ * File packages stay on {@link hlsPackagePrefix}.
+ */
+export function contentHlsPackagePrefix(
+  tenantId: string,
+  contentId: string,
+  packageId: string,
+): string {
+  assertContentId(contentId);
+  assertPackageId(packageId);
+  return `${tenantPath(tenantId)}/c/${contentId}/hls/${packageId}/`;
 }
 
 /** `{tenantPath}/{fileId}_hls/{packageId}/`: one package. */

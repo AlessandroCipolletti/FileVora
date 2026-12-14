@@ -25,7 +25,8 @@ WHERE deleted_at IS NOT NULL
 
 /**
  * Create Filevora host tables (assets, versions, tags, favorites, embeddings,
- * jobs, events). Additive and idempotent. Does not touch host-owned tables.
+ * jobs, events, contents, content versions). Additive and idempotent. Does not
+ * touch host-owned tables, backfill content rows, or move objects.
  */
 export async function migrate(
   db: Sql,
@@ -55,6 +56,13 @@ export async function migrate(
       : "ALTER TABLE filevora_asset_tags ADD COLUMN origin TEXT DEFAULT 'manual'",
     // 1.4.0 (experimental HLS): per-version JSON details, e.g. `{ "hls": {...} }`.
     'ALTER TABLE filevora_asset_versions ADD COLUMN metadata_json TEXT',
+    // 1.7.0 content dedup (adr/0039). Nullable links; existing rows stay null.
+    dialect === 'mysql'
+      ? 'ALTER TABLE filevora_assets ADD COLUMN content_id VARCHAR(64)'
+      : 'ALTER TABLE filevora_assets ADD COLUMN content_id TEXT',
+    dialect === 'mysql'
+      ? 'ALTER TABLE filevora_asset_versions ADD COLUMN content_version_id VARCHAR(64)'
+      : 'ALTER TABLE filevora_asset_versions ADD COLUMN content_version_id TEXT',
     ...postMigrateStatements(dialect),
     GRACE_TO_TRASH,
   ]) {
