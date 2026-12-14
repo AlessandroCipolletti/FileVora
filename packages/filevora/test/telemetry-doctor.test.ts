@@ -274,12 +274,25 @@ describe('otel-worker-setup', () => {
         env,
       ).then((report) => check(report, 'otel-worker-setup'));
     try {
+      // Autospawn off: jobs run in separate `filevora worker` processes.
       const missing = await worker({});
       assert.equal(missing.status, 'warn');
       assert.equal(missing.code, 'DOCTOR_OTEL_WORKER_SETUP');
-      assert.match(missing.message, /embedded worker has no setup module/);
+      assert.match(missing.message, /no worker setup module is configured/);
+      assert.match(missing.explanation, /cannot see the flags/);
       assert.match(missing.fix, /FILEVORA_TELEMETRY_SETUP/);
       assert.match(missing.fix, /--telemetry-setup/);
+      // Autospawn on: the embedded child.
+      const embedded = check(
+        await doctor({
+          processing: { mode: 'worker', spawn: 'on-demand' },
+          telemetry: explicit.telemetry,
+        }),
+        'otel-worker-setup',
+      );
+      assert.equal(embedded.code, 'DOCTOR_OTEL_WORKER_SETUP');
+      assert.match(embedded.message, /embedded worker has no setup module/);
+      assert.match(embedded.explanation, /child process/);
 
       const configured = await worker({ setupModule: SETUP_FIXTURE });
       assert.equal(configured.status, 'pass');

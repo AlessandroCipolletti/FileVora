@@ -10,6 +10,7 @@ import {
   context,
   createContextKey,
   metrics,
+  propagation,
   trace,
   type TracerProvider,
 } from '@opentelemetry/api';
@@ -118,6 +119,82 @@ test('captures upload spans and metrics; reset() empties; stop() removes the con
     await tel.stop();
   }
   assert.equal(await contextPropagates(), false, 'context manager removed');
+});
+
+test('metrics() adds counters and merges histograms across collections, keeps the last gauge value, and stop() is idempotent', async () => {
+  const tel = await captureTelemetry();
+  try {
+    const meter = (
+      tel.meterProvider as unknown as {
+        getMeter(name: string): ReturnType<typeof metrics.getMeter>;
+      }
+    ).getMeter('host-app');
+    const counter = meter.createCounter('host.count');
+    const histogram = meter.createHistogram('host.latency');
+    let gaugeValue = 5;
+    meter
+      .createObservableGauge('host.depth')
+      .addCallback((result) => result.observe(gaugeValue));
+    counter.add(2);
+    histogram.record(10);
+    const first = await tel.metrics();
+    assert.equal(total(first, 'host.count'), 2);
+    counter.add(3);
+    histogram.record(30);
+    gaugeValue = 9;
+    const second = await tel.metrics();
+    assert.equal(total(second, 'host.count'), 5);
+    const latency = second.find((item) => item.name === 'host.latency');
+    assert.deepEqual(latency?.points[0]?.value, { count: 2, sum: 40 });
+    const depth = second.find((item) => item.name === 'host.depth');
+    assert.equal(depth?.points[0]?.value, 9);
+    // Spans keep links, events, and an error status message.
+    const tracer = (tel.tracerProvider as unknown as TracerProvider).getTracer(
+      'host-app',
+    );
+    const target = tracer.startSpan('linked.target');
+    target.end();
+    const span = tracer.startSpan('with.details', {
+      links: [{ context: target.spanContext(), attributes: { kind: 'x' } }],
+    });
+    span.addEvent('step', { n: 1 });
+    span.setStatus({ code: 2, message: 'went wrong' });
+    span.end();
+    const details = tel.spans().find((item) => item.name === 'with.details');
+    assert.deepEqual(details?.links, [
+      {
+        traceId: target.spanContext().traceId,
+        spanId: target.spanContext().spanId,
+        attributes: { kind: 'x' },
+      },
+    ]);
+    assert.deepEqual(details?.events, [{ name: 'step', attributes: { n: 1 } }]);
+    assert.deepEqual(details?.status, { code: 'error', message: 'went wrong' });
+  } finally {
+    await tel.stop();
+  }
+  await tel.stop();
+  // After stop() the last snapshot stays readable; nothing new is collected.
+  assert.equal(total(await tel.metrics(), 'host.count'), 5);
+});
+
+test('{ global: true } swaps in a W3C propagator and restores the previous one', async () => {
+  const previous = {
+    inject: (_ctx: unknown, carrier: Record<string, string>) => {
+      carrier['x-previous'] = '1';
+    },
+    extract: (ctx: unknown) => ctx,
+    fields: () => ['x-previous'],
+  };
+  propagation.setGlobalPropagator(previous as never);
+  try {
+    const tel = await captureTelemetry({ global: true });
+    assert.deepEqual(propagation.fields(), ['traceparent', 'tracestate']);
+    await tel.stop();
+    assert.deepEqual(propagation.fields(), ['x-previous']);
+  } finally {
+    propagation.disable();
+  }
 });
 
 test('an existing context manager is kept, also after stop()', async () => {

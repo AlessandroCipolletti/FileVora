@@ -85,7 +85,7 @@ node --import ./otel-setup.mjs server.js
 - `metricReaders` (an array) exists since `@opentelemetry/sdk-node` 0.204. Releases before it take a single `metricReader`; current releases **silently ignore** `metricReader` and fall back to `OTEL_METRICS_EXPORTER`, so the reader above would never run.
 - `NodeSDK` registers the tracer and meter providers, the W3C propagator, and an `AsyncLocalStorage` context manager, which Filevora needs for parent/child spans across `await`.
 - Add instrumentations (`@opentelemetry/auto-instrumentations-node` or single packages) in the same file, and read [Redacting the host's own instrumentation](#redacting-the-hosts-own-instrumentation) before you turn on HTTP, fetch, AWS SDK, or Redis instrumentation.
-- In the HTTP process, call `sdk.shutdown()` from your own shutdown path so the last batch is exported. Do not add a `SIGTERM` handler to the setup module for workers: the worker flushes on its own ([Worker setup](#worker-setup)).
+- In the HTTP process, call `sdk.shutdown()` from your own shutdown path so the last batch is exported (`import { sdk } from './otel-setup.mjs'` in the app returns the instance `--import` already started: an ES module is evaluated once per URL). Do not add a `SIGTERM` handler to the setup module for workers: the worker flushes on its own ([Worker setup](#worker-setup)).
 
 ### Plain Node, Express, Fastify, Hono
 
@@ -132,7 +132,7 @@ Processing jobs usually run in another Node process. That process does not inher
 | --- | --- | --- |
 | Inside the request (tests, local evaluation) | `sync` | Nothing: the job span is a child of the request span. |
 | Child process spawned by Filevora | `worker` | `telemetry.setupModule` or `FILEVORA_TELEMETRY_SETUP` ([below](#autospawned-child)). |
-| `filevora worker` processes | `distributed` (or `worker` with your own workers) | `--telemetry-setup` or `FILEVORA_TELEMETRY_SETUP` ([below](#standalone-filevora-worker)). |
+| `filevora worker` processes | `distributed` (PostgreSQL or MySQL metadata), or `worker` with autospawn off (`processing.spawn: 'never'`, `FILEVORA_WORKER_AUTOSPAWN=false`) | `--telemetry-setup` or `FILEVORA_TELEMETRY_SETUP` ([below](#standalone-filevora-worker)). |
 
 ### Standalone `filevora worker`
 
@@ -192,7 +192,7 @@ Four experimental checks, never required: they do not change `ok` or the exit co
 | `otel-privacy` | always; lists `recordIds`, `recordTenant`, `metricTenantAttribute`, `segmentSpans`, `propagateWebhooks` | never |
 | `otel-worker-setup` | `sync` mode, telemetry disabled, a setup module, a `NODE_OPTIONS` preload, or no provider registered in this process | `DOCTOR_OTEL_WORKER_SETUP` (traces will break at the queue), `DOCTOR_OTEL_SETUP_MODULE` (module does not resolve), `DOCTOR_OTEL_DOUBLE_SETUP` (setup module and `NODE_OPTIONS` preload) |
 
-The doctor reports the process it runs in. Run it with the app's environment, `FILEVORA_TELEMETRY_SETUP` included: `node --import ./otel-setup.mjs ./node_modules/filevora/bin/filevora.js doctor --json` passes `otel-worker-setup` only when that variable (or `telemetry.setupModule`) is set there. With `distributed` workers started with `--telemetry-setup`, the doctor cannot see their flags and `DOCTOR_OTEL_WORKER_SETUP` is expected; the check's explanation says so. `npx filevora doctor` has no SDK unless you start it with `node --import ./otel-setup.mjs`; `files.doctor()` and `GET /health` (handler option `health: true`) report your HTTP process. With the API installed (often as a transitive dependency) and no SDK, `GET /health` shows `otel-providers` as `warn`, because `telemetry.enabled` defaults to `true`. Set `FILEVORA_OTEL_ENABLED=false` if you do not want telemetry. Details: [docs/agents/doctor.md](agents/doctor.md).
+The doctor reports the process it runs in. Run it with the app's environment, `FILEVORA_TELEMETRY_SETUP` included: `node --import ./otel-setup.mjs ./node_modules/filevora/bin/filevora.js doctor --json` passes `otel-worker-setup` only when that variable (or `telemetry.setupModule`) is set there. With separate `filevora worker` processes started with `--telemetry-setup` (`distributed`, or `worker` with `FILEVORA_WORKER_AUTOSPAWN=false`), the doctor cannot see their flags and `DOCTOR_OTEL_WORKER_SETUP` is expected; the check's explanation says so. `npx filevora doctor` has no SDK unless you start it with `node --import ./otel-setup.mjs`; `files.doctor()` and `GET /health` (handler option `health: true`) report your HTTP process. With the API installed (often as a transitive dependency) and no SDK, `GET /health` shows `otel-providers` as `warn`, because `telemetry.enabled` defaults to `true`. Set `FILEVORA_OTEL_ENABLED=false` if you do not want telemetry. Details: [docs/agents/doctor.md](agents/doctor.md).
 
 ### `captureTelemetry()` in your tests
 

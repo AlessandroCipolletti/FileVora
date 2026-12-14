@@ -13,6 +13,7 @@ import { ERROR_CODES } from '../dist/errors/catalog.js';
 import { FileSdkError, fail } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
 import { createFiles } from '../dist/server/index.js';
+import { redactString } from '../dist/redact.js';
 import { FILEVORA_VERSION } from '../dist/version.js';
 import { runDoctor } from '../dist/diagnostics/doctor.js';
 import { runWorker } from '../dist/worker/index.js';
@@ -194,6 +195,27 @@ test('redacted config removes signing secrets and database passwords', () => {
   assert.equal(json.includes('sk-live-abcdefghijklmnopqrstuvwxyz'), false);
   assert.equal(json.includes('AKIAIOSFODNN7EXAMPLE'), false);
   assert.equal(json.includes('bucket-a'), true);
+});
+
+test('redactString removes URL credentials of any scheme and keeps host:port URLs', () => {
+  for (const url of [
+    'postgresql://user:s3cret-pg@db.internal:5432/app',
+    'mysql://root:s3cret-my@db.internal:3306/app',
+    'redis://default:s3cret-redis@cache.internal:6379',
+    'rediss://:s3cret-tls@cache.internal:6380',
+    'amqp://guest:s3cret-mq@mq.internal/',
+  ]) {
+    const out = redactString(`failed to connect to ${url} (timeout)`);
+    assert.equal(out.includes('s3cret'), false, out);
+    assert.match(out, /^failed to connect to \[redacted\]\S+ \(timeout\)$/);
+  }
+  for (const plain of [
+    'redis://127.0.0.1:6379',
+    'http://localhost:9000/bucket/key',
+    'https://example.com:443/@scope/pkg',
+  ]) {
+    assert.equal(redactString(plain), plain);
+  }
 });
 
 test('unknown or removed options are rejected with INVALID_CONFIG', () => {

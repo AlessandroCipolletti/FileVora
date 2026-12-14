@@ -24,13 +24,15 @@ function shownName(file: string): string {
 }
 
 /**
- * Absolute paths and `file:` URLs (POSIX or Windows) inside an error message,
+ * Absolute paths and `file:` URLs inside an error message: POSIX
+ * (`/home/me/app/otel.mjs`), Windows drive (`C:\Users\me\otel.mjs`), UNC
+ * (`\\server\share\me\otel.mjs`), and `file:` URLs with or without a host,
  * e.g. Node's `Cannot find package 'x' imported from /home/me/app/otel.mjs`.
- * Group 1 is the last segment. Relative paths and `scheme://host/path` URLs
- * do not match.
+ * Group 1 is the last segment. Relative paths and other `scheme://host/path`
+ * URLs do not match.
  */
 const ABSOLUTE_PATH =
-  /(?:file:\/\/|(?<![\w:/\\.~-]))(?:\/?[A-Za-z]:)?[\\/](?:[^\\/\s'"`()<>,;]+[\\/])*([^\\/\s'"`()<>,;]+)/g;
+  /(?:file:\/\/[^\\/\s'"`()<>,;]*|(?<![\w:/\\.~-]))(?:\/?[A-Za-z]:[\\/]|\\\\|[\\/])(?:[^\\/\s'"`()<>,;]+[\\/])*([^\\/\s'"`()<>,;]+)/g;
 
 /** A setup module's error message without full paths or credentials, bounded. */
 function shownReason(error: unknown): string {

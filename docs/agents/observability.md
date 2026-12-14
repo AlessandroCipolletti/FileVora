@@ -31,7 +31,7 @@
 node --import ./otel-setup.mjs ./node_modules/filevora/bin/filevora.js doctor --json
 ```
 
-- Expect `otel-api` pass with a version, `otel-providers` pass (`tracer: registered; meter: registered`), and `otel-worker-setup` pass. The CLI doctor reports its own process: run it with the setup module and the app's environment (`FILEVORA_TELEMETRY_SETUP` included, or `otel-worker-setup` warns `DOCTOR_OTEL_WORKER_SETUP`), or read `GET /health` of the running app (`health: true`). With `distributed` workers started with `--telemetry-setup`, that warning is expected: the doctor cannot see other processes' flags.
+- Expect `otel-api` pass with a version, `otel-providers` pass (`tracer: registered; meter: registered`), and `otel-worker-setup` pass. The CLI doctor reports its own process: run it with the setup module and the app's environment (`FILEVORA_TELEMETRY_SETUP` included, or `otel-worker-setup` warns `DOCTOR_OTEL_WORKER_SETUP`), or read `GET /health` of the running app (`health: true`). With separate `filevora worker` processes started with `--telemetry-setup` (`distributed`, or `worker` with `FILEVORA_WORKER_AUTOSPAWN=false`), that warning is expected: the doctor cannot see other processes' flags.
 - Warn codes: `DOCTOR_OTEL_API`, `DOCTOR_OTEL_PROVIDERS`, `DOCTOR_OTEL_WORKER_SETUP`, `DOCTOR_OTEL_SETUP_MODULE`, `DOCTOR_OTEL_DOUBLE_SETUP` ([doctor.md](doctor.md)). They never change `ok`.
 - In the host's tests: `captureTelemetry()` from `filevora/testing`, with `@opentelemetry/sdk-trace`, `@opentelemetry/sdk-metrics`, and `@opentelemetry/context-async-hooks` as dev dependencies ([example](../observability.md#capturetelemetry-in-your-tests)). Assert on `spanNames()` and `await metrics()`; call `await tel.stop()` in `finally`.
 

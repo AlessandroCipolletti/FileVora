@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import {
   context,
+  metrics,
   propagation,
   ROOT_CONTEXT,
   SpanKind,
@@ -651,6 +652,102 @@ describe('spans with an in-memory SDK', () => {
     assert.ok(observedAfter.length === 0 || observedAfter.length === 4);
     await meters.shutdown();
   });
+
+  test('a metric used with the wrong instrument throws in tests and records nothing elsewhere', async () => {
+    const meters = memoryMetrics();
+    const strict = handleWith({ meterProvider: meters.provider });
+    assert.throws(
+      () => strict.record('filevora.upload.count', 1, {}),
+      /"filevora.upload.count" is not a histogram/,
+    );
+    assert.throws(
+      () => strict.count('filevora.upload.size', 1, {}),
+      /"filevora.upload.size" is not a counter/,
+    );
+    const lenient = handleWith(
+      { meterProvider: meters.provider },
+      'production',
+    );
+    lenient.record('filevora.upload.count', 1, {});
+    lenient.count('filevora.upload.size', 1, {});
+    lenient.count('filevora.no.such.metric' as never, 1, {});
+    lenient.count('filevora.upload.count', Number.POSITIVE_INFINITY, {});
+    assert.deepEqual(await meters.names(), []);
+    await meters.shutdown();
+  });
+
+  test('queue depth: a read that throws, rejects, or returns junk reports nothing and never throws', async () => {
+    const meters = memoryMetrics();
+    const handle = handleWith({ meterProvider: meters.provider });
+    const points = async () =>
+      (
+        (await meters.collect()).resourceMetrics.scopeMetrics[0]?.metrics.find(
+          (metric) => metric.descriptor.name === 'filevora.queue.depth',
+        )?.dataPoints ?? []
+      ).map((point) => [point.attributes['filevora.queue.state'], point.value]);
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    for (const read of [
+      () => {
+        throw new Error('redis down');
+      },
+      () => Promise.reject(new Error('redis down')),
+      () => Promise.resolve(null as never),
+      () => Promise.resolve('7' as never),
+    ]) {
+      const unregister = handle.observeQueueDepth(
+        read as () => Promise<Record<string, number>>,
+      );
+      await settle();
+      assert.deepEqual(await points(), []);
+      unregister();
+    }
+    // Non-finite counts are skipped; missing states report 0.
+    const unregister = handle.observeQueueDepth(async () => ({
+      waiting: Number.NaN,
+      active: 2,
+      delayed: Number.POSITIVE_INFINITY,
+    }));
+    await settle();
+    assert.deepEqual(await points(), [
+      ['active', 2],
+      ['failed', 0],
+    ]);
+    unregister();
+    await meters.shutdown();
+  });
+
+  test('queue depth: counts older than 15 s are read again on the next collection', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const meters = memoryMetrics();
+    const handle = handleWith({ meterProvider: meters.provider });
+    let reads = 0;
+    const unregister = handle.observeQueueDepth(async () => {
+      reads += 1;
+      return { waiting: reads, active: 0, delayed: 0, failed: 0 };
+    });
+    const waiting = async () =>
+      (await meters.collect()).resourceMetrics.scopeMetrics[0]?.metrics
+        .find((metric) => metric.descriptor.name === 'filevora.queue.depth')
+        ?.dataPoints.find(
+          (point) => point.attributes['filevora.queue.state'] === 'waiting',
+        )?.value;
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(await waiting(), 1);
+      t.mock.timers.tick(14_999);
+      assert.equal(await waiting(), 1);
+      assert.equal(reads, 1);
+      t.mock.timers.tick(1);
+      // This collection starts the read and still reports the cached counts.
+      assert.equal(await waiting(), 1);
+      assert.equal(reads, 2);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(await waiting(), 2);
+    } finally {
+      unregister();
+      await meters.shutdown();
+    }
+  });
 });
 
 describe('fail() rules (D15)', () => {
@@ -1155,6 +1252,31 @@ test('flushTelemetry resolves within the timeout when forceFlush hangs', async (
   }
 });
 
+test('flushTelemetry flushes the meter provider too and survives a throwing or rejecting forceFlush', async () => {
+  const calls: string[] = [];
+  trace.setGlobalTracerProvider({
+    getTracer: () => trace.getTracer('noop'),
+    forceFlush: () => {
+      calls.push('tracer');
+      throw new Error('sync boom');
+    },
+  } as never);
+  metrics.setGlobalMeterProvider({
+    getMeter: () => metrics.getMeter('noop'),
+    forceFlush: () => {
+      calls.push('meter');
+      return Promise.reject(new Error('async boom'));
+    },
+  } as never);
+  try {
+    await flushTelemetry(1000);
+    assert.deepEqual(calls.sort(), ['meter', 'tracer']);
+  } finally {
+    trace.disable();
+    metrics.disable();
+  }
+});
+
 describe('catalog', () => {
   test('every route operation has an operation span', () => {
     const names = new Set<string>(TELEMETRY_SPANS.map((span) => span.name));
@@ -1439,6 +1561,17 @@ describe('telemetry config', () => {
     };
     assert.deepEqual(json.telemetry, options.telemetry);
     assert.equal(json.telemetry.tracerProvider, undefined);
+
+    // A file: URL reaches the worker unchanged; an absolute path stays absolute.
+    for (const setupModule of [
+      pathToFileURL(path.resolve('otel-setup.mjs')).href,
+      path.resolve('nested', 'otel-setup.mjs'),
+    ]) {
+      const forwarded = workerConfigOptions(
+        resolveConfig({ telemetry: { setupModule } }, BASE_ENV),
+      );
+      assert.equal(forwarded.telemetry?.setupModule, setupModule);
+    }
   });
 
   test('invalid providers fail validation', () => {

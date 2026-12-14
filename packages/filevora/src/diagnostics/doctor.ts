@@ -1536,19 +1536,20 @@ async function otelWorkerSetupCheck(
       'No provider is registered here, so this process has no traces to continue in the worker. Run the doctor in the process that registers the SDK (files.doctor(), GET /health) to check the worker setup.',
     );
   }
+  // `worker` mode with autospawn off runs jobs in separate `filevora worker`
+  // processes, like `distributed`.
+  const embedded = mode === 'worker' && config.processing.spawn !== 'never';
   return described({
     id: 'otel-worker-setup',
     status: 'warn',
     required: false,
-    message:
-      mode === 'worker'
-        ? 'telemetry is active here but the embedded worker has no setup module'
-        : 'telemetry is active here but no worker setup module is configured',
+    message: embedded
+      ? 'telemetry is active here but the embedded worker has no setup module'
+      : 'telemetry is active here but no worker setup module is configured',
     code: 'DOCTOR_OTEL_WORKER_SETUP',
-    explanation:
-      mode === 'worker'
-        ? `${OTEL_EXPERIMENTAL} Jobs run in a child process that does not inherit the providers of this process, so job, processing, and storage spans and metrics are lost and traces break at the queue.`
-        : `${OTEL_EXPERIMENTAL} Jobs run in filevora worker processes, which need their own OpenTelemetry setup or traces break at the queue. The doctor cannot see the flags of other processes: ignore this warning when every worker already starts with --telemetry-setup or NODE_OPTIONS=--import.`,
+    explanation: embedded
+      ? `${OTEL_EXPERIMENTAL} Jobs run in a child process that does not inherit the providers of this process, so job, processing, and storage spans and metrics are lost and traces break at the queue.`
+      : `${OTEL_EXPERIMENTAL} Jobs run in filevora worker processes, which need their own OpenTelemetry setup or traces break at the queue. The doctor cannot see the flags of other processes: ignore this warning when every worker already starts with --telemetry-setup or NODE_OPTIONS=--import.`,
     fix: 'Set FILEVORA_TELEMETRY_SETUP=./otel-setup.mjs (or telemetry.setupModule; filevora worker --telemetry-setup ./otel-setup.mjs for standalone workers), or start the workers with NODE_OPTIONS=--import=./otel-setup.mjs.',
   });
 }

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
+import type { AddressInfo } from 'node:net';
+import {
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -17,7 +24,10 @@ import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import type { ReadableSpan } from '@opentelemetry/sdk-trace';
 import type { FilesOptions } from '../dist/config/schema.js';
 import type { Files } from '../dist/server/index.js';
-import { resolveSetupModule } from '../dist/telemetry/setup-loader.js';
+import {
+  preloadTelemetrySetup,
+  resolveSetupModule,
+} from '../dist/telemetry/setup-loader.js';
 import { samplePng } from '../dist/testing/index.js';
 import { workerConfigOptions } from '../dist/worker/supervisor.js';
 import { startLocalStack } from './local-stack.ts';
@@ -386,6 +396,234 @@ test(
       if (worker && worker.exitCode === null && worker.signalCode === null) {
         worker.kill('SIGKILL');
       }
+      await files.close();
+      await stack.closeEmulator();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test('preloadTelemetrySetup: flag forms, the env fallback, and the cases that load nothing', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-otel-preload-'));
+  const loads = () =>
+    (globalThis as { __filevoraSetupLoads?: Record<string, number> })
+      .__filevoraSetupLoads ?? {};
+  /** A setup module that counts its own evaluation under `name`. */
+  const counting = (name: string) => {
+    const file = path.join(dir, `${name}.mjs`);
+    writeFileSync(
+      file,
+      `const all = (globalThis.__filevoraSetupLoads ??= {});\nall[${JSON.stringify(name)}] = (all[${JSON.stringify(name)}] ?? 0) + 1;\n`,
+    );
+    return file;
+  };
+  const throwing = path.join(dir, 'throws.mjs');
+  writeFileSync(throwing, "throw new Error('must not load');\n");
+  try {
+    const envOnly = { FILEVORA_TELEMETRY_SETUP: throwing };
+    // Other commands and --help never read the flag or the variable.
+    await preloadTelemetrySetup(['doctor'], envOnly);
+    await preloadTelemetrySetup(
+      ['migrate', `--telemetry-setup=${throwing}`],
+      {},
+    );
+    await preloadTelemetrySetup(['worker', '--help'], envOnly);
+    await preloadTelemetrySetup(
+      ['worker', '--help', `--telemetry-setup=${throwing}`],
+      {},
+    );
+    // Unset or blank variable, no flag: nothing to load.
+    await preloadTelemetrySetup(['worker', '--once'], {});
+    await preloadTelemetrySetup(['worker'], { FILEVORA_TELEMETRY_SETUP: '  ' });
+
+    // A flag without a value is an error, never "no setup".
+    for (const argv of [
+      ['worker', '--telemetry-setup='],
+      ['worker', '--telemetry-setup=   '],
+      ['worker', '--telemetry-setup'],
+      ['worker', '--telemetry-setup', '--once'],
+    ]) {
+      await assert.rejects(
+        preloadTelemetrySetup(argv, envOnly),
+        /--telemetry-setup needs a module path/,
+        argv.join(' '),
+      );
+    }
+
+    // `--telemetry-setup <path>` (space form) wins over the variable.
+    const spaced = counting('spaced');
+    await preloadTelemetrySetup(
+      ['worker', '--once', '--telemetry-setup', spaced],
+      envOnly,
+    );
+    assert.equal(loads().spaced, 1);
+    // `--telemetry-setup=<file: URL>` wins over the variable too.
+    const inline = counting('inline');
+    await preloadTelemetrySetup(
+      ['worker', `--telemetry-setup=${pathToFileURL(inline).href}`],
+      envOnly,
+    );
+    assert.equal(loads().inline, 1);
+    // The variable alone, padded with spaces.
+    const fromEnv = counting('from-env');
+    await preloadTelemetrySetup(['worker'], {
+      FILEVORA_TELEMETRY_SETUP: `  ${fromEnv} `,
+    });
+    assert.equal(loads()['from-env'], 1);
+
+    // A file: URL with a host is not a local path (POSIX).
+    if (process.platform !== 'win32') {
+      assert.throws(
+        () => resolveSetupModule('file://fileserver/share/otel.mjs'),
+        /must be a path or file URL/,
+      );
+    }
+  } finally {
+    delete (globalThis as { __filevoraSetupLoads?: unknown })
+      .__filevoraSetupLoads;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a failing setup module is reported by file name only: POSIX, Windows drive, UNC, and file: URL paths, no credentials', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-otel-reason-'));
+  const message = [
+    "Cannot find package 'x' imported from C:\\Users\\alice\\app\\otel.mjs",
+    '(also \\\\fs01\\share\\alice\\otel.mjs,',
+    'file:///C:/Users/alice/app/otel.mjs,',
+    'file://fs01/share/alice/otel.mjs,',
+    'D:/alice/otel.mjs and /home/alice/app/otel.mjs)',
+    'connecting to redis://default:s3cr3t-pass@cache.internal:6379',
+  ].join(' ');
+  const failing = path.join(dir, 'paths.mjs');
+  writeFileSync(failing, `throw new Error(${JSON.stringify(message)});\n`);
+  try {
+    await assert.rejects(
+      preloadTelemetrySetup(['worker', `--telemetry-setup=${failing}`], {}),
+      (error: Error) => {
+        assert.match(
+          error.message,
+          /^Telemetry setup module failed to load \(paths\.mjs\): Cannot find package 'x' imported from otel\.mjs/,
+        );
+        assert.equal(error.message.includes('alice'), false, error.message);
+        assert.equal(error.message.includes('fs01'), false, error.message);
+        assert.equal(error.message.includes('s3cr3t-pass'), false);
+        assert.equal(error.message.includes(dir), false);
+        // Each of the six paths is cut to its last segment.
+        assert.equal(error.message.match(/otel\.mjs/g)?.length, 6);
+        return true;
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * An HTTP proxy in front of the S3 emulator that holds every GET whose path
+ * contains `holdPath` until `release()`. Requests keep their signed Host
+ * header, so SigV4 still verifies at the emulator.
+ */
+async function holdingProxy(target: string, holdPath: string) {
+  const upstream = new URL(target);
+  const held: ServerResponse[] = [];
+  let onHeld: () => void = () => {};
+  const firstHeld = new Promise<void>((resolve) => (onHeld = resolve));
+  const forward = (req: IncomingMessage, res: ServerResponse) => {
+    const out = httpRequest(
+      {
+        hostname: upstream.hostname,
+        port: upstream.port,
+        method: req.method,
+        path: req.url,
+        headers: req.headers,
+      },
+      (answer) => {
+        res.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(res);
+      },
+    );
+    out.on('error', () => res.destroy());
+    req.pipe(out);
+  };
+  const server = createServer((req, res) => {
+    if (req.method === 'GET' && req.url?.includes(holdPath)) {
+      held.push(res);
+      onHeld();
+      return;
+    }
+    forward(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    firstHeld,
+    close: async () => {
+      for (const res of held) res.destroy();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+test(
+  'standalone filevora worker: the first SIGTERM waits for the active job, a second signal exits at once with 143',
+  { skip: !hasRedis && 'needs REDIS_URL', timeout: 90_000 },
+  async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'filevora-otel-double-'));
+    const stack = await workerStack(dir, {
+      processing: { mode: 'worker', spawn: 'never' },
+    });
+    const files = stack.files;
+    let worker: ChildProcess | undefined;
+    let proxy: Awaited<ReturnType<typeof holdingProxy>> | undefined;
+    try {
+      const jobId = await uploadPng(files);
+      const fileId = jobId.slice('preset_'.length);
+      // The worker reads the original through a proxy that never answers, so
+      // its job stays active until the process ends.
+      proxy = await holdingProxy(stack.emulatorUrl, fileId);
+      const options = workerConfigOptions(files.config);
+      assert.ok(
+        options.storage?.s3?.endpoint,
+        'worker options carry the S3 endpoint',
+      );
+      options.storage.s3.endpoint = proxy.url;
+      const configPath = path.join(dir, 'worker-config.json');
+      writeFileSync(configPath, JSON.stringify(options), { mode: 0o600 });
+      const run = runBin(
+        ['worker', `--config=${configPath}`],
+        cliEnv(),
+        60_000,
+        (child) => (worker = child),
+      );
+      await Promise.race([
+        proxy.firstHeld,
+        run.then((result) => {
+          throw new Error(
+            `worker exited early: ${result.code} ${result.stderr}`,
+          );
+        }),
+      ]);
+      worker?.kill('SIGTERM');
+      // Graceful: the held job keeps the worker running.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      assert.equal(worker?.exitCode, null, 'still waiting for the active job');
+      assert.equal(worker?.signalCode, null);
+      const signalled = Date.now();
+      worker?.kill('SIGTERM');
+      const result = await run;
+      assert.equal(result.code, 143, result.stderr);
+      assert.ok(
+        Date.now() - signalled < 5000,
+        'the second signal exits at once',
+      );
+    } finally {
+      if (worker && worker.exitCode === null && worker.signalCode === null) {
+        worker.kill('SIGKILL');
+      }
+      await proxy?.close();
       await files.close();
       await stack.closeEmulator();
       rmSync(dir, { recursive: true, force: true });

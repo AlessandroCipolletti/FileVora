@@ -39,6 +39,7 @@ import {
   flushJobTraceLinks,
   readJobTraceLink,
   rememberJobTraceLink,
+  writeJobTraceLink,
 } from '../dist/queue/telemetry-links.js';
 import { runWorker } from '../dist/worker/run.js';
 import { workerConfigOptions } from '../dist/worker/supervisor.js';
@@ -659,5 +660,67 @@ test('retry-link store: an unreachable Redis means no link, never an error or a 
     // The Redis probe records the URL it was given.
     if (saved === undefined) delete process.env.REDIS_URL;
     else process.env.REDIS_URL = saved;
+  }
+});
+
+test(
+  'retry-link store: only W3C traceparents are written and read back, with the failed-retention TTL',
+  { skip: !hasRedis && 'needs REDIS_URL', timeout: 30_000 },
+  async () => {
+    const scope = mkdtempSync(path.join(tmpdir(), 'filevora-otel-links-'));
+    const target = {
+      env: 'test',
+      redisUrl: TEST_REDIS_URL,
+      scope,
+      failedRetentionDays: 2,
+    };
+    const key = (jobId: string) =>
+      `filevora:otel:job:${processingQueueName('test', scope)}:${jobId}`;
+    const redis = new Redis(TEST_REDIS_URL, { maxRetriesPerRequest: 1 });
+    const valid = `00-${'c'.repeat(32)}-${'d'.repeat(16)}-01`;
+    try {
+      // Not a traceparent: nothing is written.
+      for (const bad of [
+        '',
+        'not-a-traceparent',
+        `00-${'0'.repeat(32)}-x-01`,
+      ]) {
+        await writeJobTraceLink(target, 'job_bad', bad);
+      }
+      assert.equal(await redis.exists(key('job_bad')), 0);
+      assert.equal(await readJobTraceLink(target, 'job_bad'), undefined);
+
+      await writeJobTraceLink(target, 'job_ok', valid);
+      assert.equal(await redis.get(key('job_ok')), valid);
+      const ttl = await redis.ttl(key('job_ok'));
+      assert.ok(ttl > 86_400 && ttl <= 2 * 86_400, `ttl ${ttl}`);
+      assert.equal(await readJobTraceLink(target, 'job_ok'), valid);
+
+      // A value that is not a traceparent (written by something else) is no link.
+      await redis.set(key('job_foreign'), 'garbage', 'EX', 60);
+      assert.equal(await readJobTraceLink(target, 'job_foreign'), undefined);
+    } finally {
+      await redis.del(key('job_ok'), key('job_foreign'), key('job_bad'));
+      redis.disconnect();
+      rmSync(scope, { recursive: true, force: true });
+    }
+  },
+);
+
+test('retry-link store: without a Redis URL nothing is read or written', async () => {
+  const saved = process.env.REDIS_URL;
+  delete process.env.REDIS_URL;
+  try {
+    const target = { env: 'test', scope: 'no-redis' };
+    await writeJobTraceLink(
+      target,
+      'job_none',
+      `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`,
+    );
+    assert.equal(await readJobTraceLink(target, 'job_none'), undefined);
+    // Nothing in flight: returns at once.
+    await flushJobTraceLinks(10);
+  } finally {
+    if (saved !== undefined) process.env.REDIS_URL = saved;
   }
 });

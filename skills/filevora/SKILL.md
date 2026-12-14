@@ -87,7 +87,7 @@ Propose it only when the host already runs OpenTelemetry (`@opentelemetry/sdk-no
 2. Host: register the SDK before the app loads (`node --import ./otel-setup.mjs`, Next.js `instrumentation.ts`).
 3. Workers: `filevora worker --telemetry-setup ./otel-setup.mjs`, or `FILEVORA_TELEMETRY_SETUP` (also the autospawned child), or `NODE_OPTIONS=--import=...`; exactly one.
 4. Add the redaction span processor for the host's HTTP, undici/fetch, AWS SDK, and Redis instrumentation ([example](../../docs/observability.md#redacting-the-hosts-own-instrumentation)).
-5. Check `filevora doctor` (`otel-api`, `otel-providers`, `otel-worker-setup` pass).
+5. Check the doctor in a process that has the SDK: `files.doctor()`, `GET /health`, or `node --import ./otel-setup.mjs ./node_modules/filevora/bin/filevora.js doctor --json` with the app's environment (`otel-api`, `otel-providers`, `otel-worker-setup` pass). A bare `npx filevora doctor` has no SDK and always warns `otel-providers`.
 6. Offer the [Grafana dashboard](../../docs/observability/grafana-dashboard.json) and [alert rules](../../docs/observability/alerts.yaml); they assume the default OTLP → Prometheus names ([details](../../docs/observability.md#dashboards-and-alerts)). Overhead numbers: [benchmark](../../docs/benchmarks/observability.md).
 
 Never:

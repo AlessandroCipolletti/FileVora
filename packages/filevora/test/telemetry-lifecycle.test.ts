@@ -662,3 +662,68 @@ test('worker retention job: one filevora.retention.sweep span around the sweep',
     await h.close();
   }
 });
+
+test('queued job: malformed trace carriers in job data are skipped, links are capped at 8 entries', async () => {
+  const h = await harness();
+  const tp = (n: number) =>
+    `00-${n.toString(16).padStart(32, 'a')}-${n.toString(16).padStart(16, 'b')}-01`;
+  const retry = (n: number) => ({
+    traceparent: tp(n),
+    'filevora.link.type': 'retry_of',
+  });
+  try {
+    const sql = await dbOf(h.files);
+    tracing.reset();
+    await executeProcessingJob(
+      sql as never,
+      {
+        data: {
+          fileId: 'retention',
+          tenantId: 'system',
+          type: 'retention',
+          payload: { dryRun: true },
+          schemaVersion: 1,
+          telemetry: {
+            carrier: { traceparent: tp(1), tracestate: 'vendor=1' },
+            links: [
+              null,
+              'not-an-object',
+              { traceparent: 42, 'filevora.link.type': 'retry_of' },
+              { traceparent: tp(2), 'filevora.link.type': 'parent' },
+              { traceparent: tp(3) },
+              { traceparent: 'garbage', 'filevora.link.type': 'retry_of' },
+              retry(4),
+              { ...retry(5), tracestate: 7 },
+              // Beyond the first 8 entries: ignored.
+              retry(6),
+              retry(7),
+            ],
+          },
+        } as never,
+        opts: {},
+        source: 'queue',
+      },
+      h.files.config,
+    );
+    const job = only('filevora.job.process');
+    assert.equal(job.kind, SpanKind.CONSUMER);
+    assert.equal(
+      job.parentSpanContext,
+      undefined,
+      'a queued job is a root span',
+    );
+    assert.deepEqual(
+      job.links.map((link) => [
+        link.context.spanId,
+        link.attributes?.['filevora.link.type'],
+      ]),
+      [
+        [tp(1).slice(36, 52), 'enqueue'],
+        [tp(4).slice(36, 52), 'retry_of'],
+        [tp(5).slice(36, 52), 'retry_of'],
+      ],
+    );
+  } finally {
+    await h.close();
+  }
+});

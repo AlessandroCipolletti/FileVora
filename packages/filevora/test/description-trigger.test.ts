@@ -729,33 +729,53 @@ test('SSE stops waiting for a description that can no longer run', async () => {
 
 test('the JSON progress snapshot reports the description while it is pending', async () => {
   await withEnv('inline', {}, async (env) => {
-    env.control.delayMs = 500;
-    const saved = await upload(env, samplePng(), {
-      filename: 'dot.png',
-      mimeType: 'image/png',
-      describe: true,
+    // Hold the description request until both reads below have run. The
+    // description starts as soon as the optimized copy exists, so a fixed
+    // delay raced processing: under load processing outlived the delay, the
+    // description finished first, and "processing done, description pending"
+    // never happened.
+    let release: () => void = () => {};
+    env.control.gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    const pending = await waitFor(
-      'processing done, description pending',
-      async () => {
-        const current = await snapshot(env, saved.id);
-        return current.terminal && current.description?.terminal === false
-          ? current
-          : false;
-      },
-    );
-    assert.deepEqual(pending.description, {
-      status: 'pending',
-      terminal: false,
-    });
-    const response = await handlerFor(env.files)(
-      new Request(`http://app.local/files/${saved.id}/progress`, {
-        headers: { accept: 'application/json' },
-      }),
-    );
-    const body = (await response.json()) as Snapshot;
-    assert.equal(body.description?.status, 'pending');
-    await settledSnapshot(env, saved.id);
+    try {
+      const saved = await upload(env, samplePng(), {
+        filename: 'dot.png',
+        mimeType: 'image/png',
+        describe: true,
+      });
+      const pending = await waitFor(
+        'processing done, description pending',
+        async () => {
+          const current = await snapshot(env, saved.id);
+          return current.terminal && current.description?.terminal === false
+            ? current
+            : false;
+        },
+        30_000,
+      );
+      assert.deepEqual(pending.description, {
+        status: 'pending',
+        terminal: false,
+      });
+      const response = await handlerFor(env.files)(
+        new Request(`http://app.local/files/${saved.id}/progress`, {
+          headers: { accept: 'application/json' },
+        }),
+      );
+      const body = (await response.json()) as Snapshot;
+      assert.equal(body.terminal, true);
+      assert.deepEqual(body.description, {
+        status: 'pending',
+        terminal: false,
+      });
+      release();
+      const final = await settledSnapshot(env, saved.id);
+      assert.deepEqual(final.description, { status: 'done', terminal: true });
+      assert.equal(env.control.attempts, 1);
+    } finally {
+      release();
+    }
   });
 });
 
