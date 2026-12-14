@@ -17,6 +17,11 @@ Assets default to `visibility: "private"` (`FILEVORA_DEFAULT_VISIBILITY`). A mis
 - Requires `FILEVORA_ALLOW_PUBLIC_FILES=true` (`defaults.allowPublicFiles: true`).
 - Served at `/public/:fileId/:version` with no principal and no expiry. Private assets on `/public` return HTTP 403 (`DELIVERY_PRIVATE`).
 
+## HLS (experimental)
+
+- The `hls` version is never served by `/content/:token` (403 `DELIVERY_NOT_FOUND`). Get the player URL from `files.getHlsUrl` or `versions.hls.url`: private `/content/hls/{token}/master.m3u8` (expires after `FILEVORA_HLS_URL_TTL_SECONDS`, default 14400 s), public `/public/{fileId}/hls/master.m3u8`.
+- HLS URLs take no query string. Revoke, trash, visibility change, and reprocess invalidate private HLS URLs. See [docs/agents/hls.md](../../../docs/agents/hls.md).
+
 ## Delivery URL cache
 
 Ready delivery URL maps are cached in Redis under `filevora:delivery:` (`FILEVORA_DELIVERY_URL_CACHE_ENABLED`, default `true`; `FILEVORA_DELIVERY_URL_CACHE_TTL_SECONDS`, default `300`) and invalidated when the asset changes.

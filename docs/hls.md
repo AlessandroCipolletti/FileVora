@@ -485,7 +485,7 @@ FILEVORA_VIDEO_MAX_DURATION_SECONDS=7200   # 2 hours
 FILEVORA_JOB_TIMEOUT_SECONDS=14400         # at least the doctor's estimate
 ```
 
-`filevora doctor` (`hls-limits`) estimates the encode time as about one second per second of 1080p-equivalent video (the default ladder counts as 1.75×), a deliberately conservative planning figure for `libx264 -preset veryfast` on a two-core worker, and names the timeout to set. Measure on your own hardware; fewer renditions, a lower `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT`, or more cores per job shorten the encode.
+`filevora doctor` (`hls-limits`) estimates the encode time as about one second per second of 1080p-equivalent video (the default ladder counts as 1.75×), a deliberately conservative planning figure for `libx264 -preset veryfast` on a two-core worker, and names the timeout to set. Measured for comparison ([benchmark](benchmarks/hls.md)): a 10-minute 1080p30 synthetic sample with the default ladder encoded in 70 s on an 18-core Apple M5 Max (8.6x realtime, 820 CPU-seconds) and wrote 720 MiB in 512 objects; linearly that is about 4.2 GiB and 3,000 objects per hour of video. Real footage and smaller cloud workers are slower. Measure on your own hardware; fewer renditions, a lower `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT`, or more cores per job shorten the encode.
 
 **Temp disk.** The worker downloads the whole original into its HLS temp directory and deletes each segment locally once it is uploaded. Disk use is bounded only as long as uploads keep up with FFmpeg; with very slow storage the backlog can grow toward the package size. `FILEVORA_WORKER_TEMP_MAX_BYTES` is **not** enforced for HLS. Size the temp volume for the largest original plus headroom.
 

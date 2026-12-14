@@ -13,6 +13,7 @@
     "background_worker",
     "image_processing",
     "video_processing",
+    "hls_output",
     "audio_processing",
     "pdf_processing",
     "tabular_extraction",
@@ -40,10 +41,11 @@
     "test_helpers",
     "mcp"
   ],
-  "experimental_capabilities": ["semantic_search"],
-  "experimental_features": ["aiDiagnostics", "semanticSearch"],
+  "experimental_capabilities": ["semantic_search", "hls_output"],
+  "experimental_features": ["aiDiagnostics", "semanticSearch", "hlsOutput"],
   "capability_requirements": {
     "video_processing": ["ffmpeg"],
+    "hls_output": ["ffmpeg"],
     "audio_processing": ["ffmpeg"],
     "pdf_processing": ["pdftoppm", "soffice"],
     "malware_scan": ["clamav"],

@@ -19,11 +19,12 @@ Single-file reference for coding agents integrating `filevora` (TypeScript/Node.
 
 ## Key server & client APIs
 
-- `filevora/server`: `createFiles(options, env?)` — uploads (`createUpload`, `writePart`, `completeUpload`, `abortUpload`, `createDirectUpload`, `completeDirectUpload`), files (`get`, `getMany`, `list`, `listFileIds`, `delete`, `trash`, `restore`, `purge`, `trashMany`, `restoreMany`, `emptyTrash`, `createFromUrl`, `createTextFile`, `getUsage`, `getUsageAll`), delivery (`getDeliveryUrls`, `signProxyUrl`, `mintDownloadTicket`, `openOriginal`, `openPublic`, `setVisibility`, `revokeUrls`), processing (`process`, `transform`, `processingSnapshot`, `watchProgress`, `describeFile`, `mergePdfs`, `splitPdf`), metadata (`patchAttrs`, `addTags`, `removeTags`, `replaceTags`, `setFavorite`, `setLibraryHidden`, `semanticSearch` [experimental]), diagnostics (`explainError` [experimental], `redactConfig`), ops (`migrate`, `doctor`, `retentionSweep`, `close`).
+- `filevora/server`: `createFiles(options, env?)` — uploads (`createUpload`, `writePart`, `completeUpload`, `abortUpload`, `createDirectUpload`, `completeDirectUpload`), files (`get`, `getMany`, `list`, `listFileIds`, `delete`, `trash`, `restore`, `purge`, `trashMany`, `restoreMany`, `emptyTrash`, `createFromUrl`, `createTextFile`, `getUsage`, `getUsageAll`), delivery (`getDeliveryUrls`, `signProxyUrl`, `mintDownloadTicket`, `openOriginal`, `openPublic`, `setVisibility`, `revokeUrls`, `getHlsUrl` [experimental], `getHlsInfo` [experimental]), processing (`process`, `transform`, `processingSnapshot`, `watchProgress`, `describeFile`, `mergePdfs`, `splitPdf`), metadata (`patchAttrs`, `addTags`, `removeTags`, `replaceTags`, `setFavorite`, `setLibraryHidden`, `semanticSearch` [experimental]), diagnostics (`explainError` [experimental], `redactConfig`), ops (`migrate`, `doctor`, `retentionSweep`, `close`).
 - **Trash** (additive 1.1): explicit trash APIs always work. `FILEVORA_TRASH_ENABLED` defaults to `false` so DELETE stays permanent. Legal erasure: `delete(…, { permanent: true })` or `purge`. `FILEVORA_TRASH_RETENTION_DAYS` (user trash) ≠ `FILEVORA_RETENTION_GRACE_DAYS` (retention→trash). List with `trashed: 'exclude'|'include'|'only'`. See `docs/agents/trash.md`, `docs/trash.md`, and `adr/0033-trash-and-restore.md`.
 - **Usage and quotas** (additive 1.2): `files.getUsage` / `GET /usage` / `filevora usage` / client `getUsage` / React `useUsage` / MCP `get_usage`. Quota counts originals + pending (`quota.counts: 'originals'`). Per-tenant via `policy().tenantQuotaBytes` (`null` = unlimited); fallback `FILEVORA_TENANT_QUOTA_BYTES`. Optional `ownerQuotaBytes`. Cache `FILEVORA_USAGE_CACHE_TTL_SECONDS` (default 30); enforcement never uses it. Authorize `usage.read` / `usage.read.owner`. See `docs/agents/usage.md`, `docs/usage-and-quotas.md`, and `adr/0034-tenant-usage-and-quotas.md`.
 - **Job management and event log** (additive 1.3): durable `filevora_jobs` + `filevora_events` outbox. List/retry/cancel/reprocess jobs; poll/watch events without webhook URLs. Shared `eventId` with webhooks; payloads in the log never store signed URLs. See `docs/agents/jobs.md`, `docs/agents/events.md`, and `adr/0035-jobs-and-event-log.md`.
-- **Experimental features** (shipped and tested, excluded from the 1.0 semver stability promise; see `docs/agents/capabilities.json` and `adr/0030-experimental-features.md`): `semanticSearch` (`POST /files/semantic-search`, `files.semanticSearch`, `client.semanticSearch`, MCP `semantic_search_files`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`) and `aiDiagnostics` (`explainError`, `Explainer`, `FILEVORA_DIAGNOSTICS_AI_*` — in-process hook only, no built-in LLM provider).
+- **Experimental features** (shipped and tested, excluded from the 1.0 semver stability promise; see `docs/agents/capabilities.json` and `adr/0030-experimental-features.md`): `semanticSearch` (`POST /files/semantic-search`, `files.semanticSearch`, `client.semanticSearch`, MCP `semantic_search_files`, `FILEVORA_EMBEDDING_*`, `FILEVORA_SEMANTIC_SEARCH_*`), `aiDiagnostics` (`explainError`, `Explainer`, `FILEVORA_DIAGNOSTICS_AI_*` — in-process hook only, no built-in LLM provider), and `hlsOutput` (HLS output, below).
+- **HLS output** (experimental, 1.4; shipped and tested at the HTTP level, excluded from the 1.x semver stability promise, browser playback not tested): on-demand HLS for long videos. Calls: preset `video-hls` on upload, `files.reprocessFile(id, { preset: 'video-hls' }, ctx)` (CLI `filevora reprocess <id> --tenant <t> --preset video-hls`), or transform op `{ op: 'video.hls', renditions?, segmentSeconds?, audio?, segmentFormat?, bitrates? }` (must be the only operation). Version `hls` (`application/vnd.apple.mpegurl`, details in `versions.hls.hls`); job type `hls`. Player URL: `files.getHlsUrl(id, { expiresIn?, baseUrl? }, ctx)` or `getDeliveryUrls().versions.hls.url`; metadata: `files.getHlsInfo`, `filevora hls inspect <id> --tenant <t> --json`, MCP `get_hls_info` (read-only). Routes: `GET /content/hls/:token/*` (private, token in the path) and `GET /public/:fileId/hls/*`; no query strings (403 `DELIVERY_NOT_FOUND`); never sign `/content/:token` for `hls`. Config (all experimental): `FILEVORA_HLS_RENDITIONS` (`360,480,720,1080`), `FILEVORA_HLS_SEGMENT_SECONDS` (6), `FILEVORA_HLS_SEGMENT_DELIVERY` (`redirect` = 302 to presigned S3, needs bucket CORS; or `proxy`), `FILEVORA_HLS_URL_TTL_SECONDS` (14400), `FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS` (300), `FILEVORA_HLS_BITRATES`. Long videos: raise `FILEVORA_VIDEO_MAX_DURATION_SECONDS` (600) and `FILEVORA_JOB_TIMEOUT_SECONDS` (3600) together. Needs FFmpeg 4.2+ with the `hls` muxer, `libx264`, `aac` (doctor `ffmpeg-hls`, `hls-limits`). Error `HLS_UNSUPPORTED_SOURCE` (audio-only or unusable source). See `docs/hls.md`, `docs/agents/hls.md`, `docs/benchmarks/hls.md`, `adr/0036-hls-output.md`.
 - `filevora/client`: `createUploadClient({ endpoint, headers?, fetch? })` — browser-safe resumable uploader (`upload`, `resume`, `pause`, `cancel`, `history`, `watchProgress`) plus `trash`, `restore`, `purge`, `getUsage`, and list `trashed` / `sort: 'trashedAt'`. Never imports Node built-ins.
 - `filevora/testing`: `createTestFiles()`, `uploadBytes()`, `samplePng()`, `samplePdf()`, `sampleMp4()`, `assertProgress()` — zero-infrastructure local evaluation and tests only (never production).
 
@@ -46,6 +47,7 @@ Stop and ask the user before:
 - Using trash for legal erasure (use `permanent=true` / `purge` instead)
 - Running `filevora migrate` on a production database with existing data
 - Using SQLite in production (`singleHostAcknowledged: true`)
+- Promising HLS output as stable (it is experimental), or a request for HLS import, live HLS, DRM/encryption, DASH output, or a player UI (all out of scope)
 
 ## Reading list
 
@@ -71,6 +73,7 @@ Stop and ask the user before:
 - skills/filevora/references/descriptions-privacy.md
 - skills/filevora/references/frameworks.md
 - skills/filevora/references/stop-conditions.md
+- docs/agents/hls.md
 - docs/agents/host-integration.md
 - docs/agents/install.md
 - docs/agents/testing.md
@@ -86,6 +89,8 @@ Stop and ask the user before:
 - docs/architecture.md
 - docs/security.md
 - docs/presets.md
+- docs/hls.md
+- docs/benchmarks/hls.md
 - docs/trash.md
 - docs/agents/trash.md
 - docs/usage-and-quotas.md

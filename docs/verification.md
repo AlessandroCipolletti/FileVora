@@ -45,6 +45,8 @@ cd packages/filevora
 REDIS_URL=redis://127.0.0.1:16379 node --experimental-strip-types --test test/hls-delivery.test.ts
 ```
 
+The encode benchmark `scripts/bench-hls.ts` is a manual script, not a test: `pnpm test`, `pnpm run ci`, and GitHub Actions never run it. Run it after `pnpm build` with `node --experimental-strip-types scripts/bench-hls.ts --minutes 10` (needs only `ffmpeg` and `ffprobe`; no services). Method and recorded results: [docs/benchmarks/hls.md](benchmarks/hls.md).
+
 ## Runnable recipes
 
 ```bash

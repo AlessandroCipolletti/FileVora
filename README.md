@@ -210,6 +210,7 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. `describe` overrides `FILEVORA_DESCRIBE_FILES` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
 - **Semantic search (experimental).** Optional natural-language search (`POST /files/semantic-search`, `files.semanticSearch`, MCP `semantic_search_files`) using `gemini-embedding-2` vectors stored in your host database. Shipped and tested, but excluded from the 1.0 semver stability promise (`minScore` default `0.65` is provisional). [docs/search.md](docs/search.md)
 - **AI diagnostics (experimental).** Optional in-process `explainError(error, explainer?)` hook (`FILEVORA_DIAGNOSTICS_AI_*`) that redacts secrets before passing an error report to a host-supplied `Explainer`. Shipped and tested, but excluded from the 1.0 semver stability promise; no built-in LLM provider client is included. [adr/0030-experimental-features.md](adr/0030-experimental-features.md)
+- **HLS output (experimental).** On-demand adaptive streaming for long videos: the `video-hls` preset or the `video.hls` transform writes an HLS package as version `hls` (fMP4 or MPEG-TS segments, a `360,480,720,1080` ladder that never upscales, shared AAC audio). `files.getHlsUrl` and `versions.hls.url` return the master playlist URL, served by `GET /content/hls/:token/*` (private, token in the path) or `GET /public/:fileId/hls/*`; segments redirect to short-lived presigned S3 URLs or are proxied. Needs FFmpeg 4.2 or newer with the `hls` muxer, `libx264`, and `aac` on the worker (`filevora doctor` checks it). Shipped and tested at the HTTP level, but excluded from the 1.x semver stability promise; playback in browsers is not tested here. [docs/hls.md](docs/hls.md) · [benchmark](docs/benchmarks/hls.md)
 - **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload`, `useFileProgress`, and `useUsage` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
 - **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
 - **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:fileId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
@@ -411,6 +412,8 @@ const head = await files.openPublic(file.id, '_original', { start: 0, end: 1023 
 
 Module functions: `signDeliveryToken(secret, claims)` and `verifyDeliveryToken(token, keys)` sign and check tokens without an instance.
 
+**`getHlsUrl(fileId, { expiresIn?, baseUrl? }, ctx): Promise<HlsUrlResult>` (experimental)** returns `{ fileId, url, expiresAt, packageId }` for the file's HLS master playlist (HLS output is excluded from the 1.x semver stability promise). Private files get `/content/hls/{token}/master.m3u8` (default TTL `FILEVORA_HLS_URL_TTL_SECONDS`, 14400 s); public files get `/public/{fileId}/hls/master.m3u8` and `expiresAt: null`. **`getHlsInfo(fileId, ctx): Promise<HlsInfo>` (experimental)** returns the package metadata (renditions, segment count, bytes) without URLs. Errors: `FILE_NOT_FOUND`, `NOT_FOUND` (no ready `hls` version). See [docs/hls.md](docs/hls.md).
+
 ### Retention and operations
 
 **`retentionSweep({ dryRun? }, ctx): Promise<CleanupReport>`** applies `FILEVORA_RETENTION_*` for `ctx.principal.tenantId` and removes old orphans. Pinned assets are kept. **`touch(fileId, ctx): Promise<void>`** records that your app used the asset, which resets its unused-retention clock. See [docs/agents/retention.md](docs/agents/retention.md).
@@ -499,6 +502,8 @@ Routes come from `HTTP_ROUTES`. The host principal is required on every route ex
 | `POST` | `/files/:fileId/delivery` | Sign delivery URLs. Optional `expiresInSeconds`. | `getDeliveryUrls` |
 | `GET` | `/content/:token` | Download bytes for a signed token. No principal. 403 with a `DELIVERY_*` code when the token is bad. | `openOriginal` |
 | `GET` | `/public/:fileId/:version` | Download a public asset with no signature. Private assets return `DELIVERY_PRIVATE`. | `openPublic` |
+| `GET` | `/content/hls/:token/*` | HLS output (experimental): master, media playlists, init and media segments of one package. The token is in the path; no query string. | `openHlsPrivate` |
+| `GET` | `/public/:fileId/hls/*` | HLS output (experimental) for a public asset, no token. | `openHlsPublic` |
 | `PUT` | `/files/:fileId/visibility` | Set `public` or `private`. | `setVisibility` |
 | `PATCH` | `/files/:fileId/attrs` | Merge host string attributes. | `patchAttrs` |
 | `PUT` | `/files/:fileId/attrs` | Replace host string attributes. | `patchAttrs` with `'replace'` |

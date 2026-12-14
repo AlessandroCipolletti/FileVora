@@ -60,7 +60,7 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 - Architecture choices live in `adr/`. Change a decision with a new ADR, not a silent edit.
 - Public API boundary, semver rules, deprecation policy, migration guarantees, and audited safe defaults live in [docs/stability.md](docs/stability.md) ([ADR 0032](adr/0032-stability-policy.md)).
 - Public environment variables are unified under `FILEVORA_*` (with `REDIS_URL` as the sole exception); HTTP routes use `/uploads/*` and `/files/*` ([ADR 0027](adr/0027-configuration-surface-1.0.md), [ADR 0028](adr/0028-public-naming-and-routes-1.0.md)).
-- Experimental features (`semanticSearch`, `aiDiagnostics`) are shipped and tested, marked `"experimental": true` in `docs/agents/capabilities.json`, and excluded from the 1.0 semver stability promise ([ADR 0030](adr/0030-experimental-features.md)).
+- Experimental features (`semanticSearch`, `aiDiagnostics`, `hlsOutput`) are shipped and tested, marked `"experimental": true` in `docs/agents/capabilities.json`, and excluded from the 1.0 semver stability promise ([ADR 0030](adr/0030-experimental-features.md)).
 
 ## Rules that tests enforce
 

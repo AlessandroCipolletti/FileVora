@@ -9,7 +9,7 @@ Create one `files = createFiles(...)` instance and one `handler = createFilesHan
 - **Express** (`filevora/express`): `app.use('/api/files', expressMiddleware(handler))`
 - **Fastify** (`filevora/fastify`): `await fastify.register(fastifyPlugin(handler))`
 - **Hono** (`filevora/hono`): `hono.all('/*', honoHandler(handler))`
-- **Next.js App Router** (`filevora/next`): export `{ GET, POST, PUT, PATCH, DELETE } = createNextHandlers({ files, basePath: '/api/files', health: true, authenticate, authorize, policy })` from `app/api/files/[[...path]]/route.ts`. Server Actions can use `uploadFormFile`.
+- **Next.js App Router** (`filevora/next`): export `{ GET, HEAD, POST, PUT, PATCH, DELETE } = createNextHandlers({ files, basePath: '/api/files', health: true, authenticate, authorize, policy })` from `app/api/files/[[...path]]/route.ts`. Server Actions can use `uploadFormFile`.
 - **NestJS**: mount `createFilesHandler` inside a controller using `handleNodeRequest(handler, req, res)` from `filevora/http` (no separate `@filevora/nest` package is needed).
 
 ## Browser client and React hooks

@@ -347,6 +347,35 @@ test('every experimental feature in capabilities.json is explicitly labeled expe
         },
       ],
     },
+    hlsOutput: {
+      labelRe:
+        /(?:\bHLS\b|video-hls|hlsOutput)[^\n]{0,160}experimental|experimental[^\n]{0,160}(?:\bHLS\b|video-hls|hlsOutput)/i,
+      extraDocs: [
+        {
+          file: 'docs/reference/rest-api.md',
+          re: /\/content\/hls\/[^\n]*experimental/i,
+        },
+        {
+          file: 'docs/reference/rest-api.md',
+          re: /\/public\/:fileId\/hls\/[^\n]*experimental/i,
+        },
+        {
+          file: 'docs/configuration.md',
+          re: /FILEVORA_HLS_SEGMENT_DELIVERY[^\n]*experimental/i,
+        },
+        { file: 'docs/hls.md', re: /^# HLS output \(experimental\)/m },
+        { file: 'docs/agents/hls.md', re: /^# HLS output \(experimental\)/m },
+        {
+          file: 'docs/benchmarks/hls.md',
+          re: /HLS[^\n]{0,160}experimental/i,
+        },
+        { file: '.env.example', re: /^# HLS output \(experimental\)/m },
+        {
+          file: 'docs/agents/capabilities.json',
+          re: /"hlsOutput": "experimental"/,
+        },
+      ],
+    },
   };
 
   const requiredDocs = [

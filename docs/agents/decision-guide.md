@@ -11,7 +11,8 @@ Do not choose Filevora for:
 - a hosted upload account (there is no Filevora cloud in this package)
 - billing, credits, or a multi-tenant control plane (the host maps a workspace to `tenantId`)
 - React components
-- YouTube, HLS, or DASH import
+- YouTube, HLS, or DASH import (HLS *output* for long uploaded videos exists but is experimental: see [hls.md](hls.md))
+- live streaming, DRM, DASH output, or a video player UI
 - editing jobs such as concat, speed change, or a timeline render
 
 Filevora is a self-hosted library and does not provide a managed cloud provider.

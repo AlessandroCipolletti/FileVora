@@ -22,7 +22,7 @@ The following surfaces are **not** covered by semver and may change in any minor
 - **Internal modules**: any file under `dist/` or `src/` not exposed through `package.json` `exports`.
 - **Table internals beyond the migration contract**: internal index names, query plans, or undocumented internal storage details.
 - **Log text**: human-readable log messages, diagnostic prose, and non-JSON CLI formatting.
-- **`experimental` features**: any feature marked `experimental` in `docs/agents/capabilities.json` (currently `semanticSearch` and `aiDiagnostics`; see [ADR 0030](../adr/0030-experimental-features.md)). Experimental features are shipped and tested, but their APIs, schemas, and defaults may change in minor releases until promoted to `tested`.
+- **`experimental` features**: any feature marked `experimental` in `docs/agents/capabilities.json` (currently `semanticSearch`, `aiDiagnostics`, and `hlsOutput`; see [ADR 0030](../adr/0030-experimental-features.md)). Experimental features are shipped and tested, but their APIs, schemas, and defaults may change in minor releases until promoted to `tested`.
 
 ## Semantic versioning rules
 

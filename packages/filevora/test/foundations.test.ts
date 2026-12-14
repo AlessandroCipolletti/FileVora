@@ -449,7 +449,11 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'mcpServer',
     'testHelpers',
   ]);
-  const experimentalNow = new Set(['aiDiagnostics', 'semanticSearch']);
+  const experimentalNow = new Set([
+    'aiDiagnostics',
+    'semanticSearch',
+    'hlsOutput',
+  ]);
   for (const [id, status] of Object.entries(manifest.features)) {
     if (status === 'tested')
       assert.ok(

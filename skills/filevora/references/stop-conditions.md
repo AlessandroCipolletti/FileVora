@@ -6,6 +6,10 @@ Stop and tell the user when the request requires any of these:
 - **No S3-compatible storage:** `filesystemStorage` is `unsupported`. `createFiles` throws `INVALID_CONFIG` without an S3 or MinIO bucket.
 - **UI components, hosted account, billing, or CDN:** Filevora is a headless self-hosted SDK and does not ship hosted accounts, billing, or a managed cloud provider.
 - **YouTube, HLS, or DASH import:** `POST /files/from-url` only imports progressive `http(s)` file URLs. The host must resolve streams to a progressive file first.
+- **HLS live streaming, DRM, DASH, or a player UI:** HLS output (experimental, `video-hls`) is on-demand only. Live HLS and LL-HLS, encryption or DRM (AES-128, SAMPLE-AES, FairPlay, Widevine), DASH output, server-side ad insertion, I-frame playlists, hardware encoders, and player UI are out of scope.
+- **HLS treated as stable:** HLS output is `experimental` in `docs/agents/capabilities.json` and excluded from the 1.x semver promise. Do not promise it as stable or claim browser playback is tested (HTTP delivery is; browsers are not). Stop when the rollout cannot accept breaking changes in a minor release.
+- **HLS without FFmpeg support:** the worker needs FFmpeg 4.2 or newer with the `hls` muxer (fMP4), `libx264`, and `aac`. `filevora doctor` warns `DOCTOR_FFMPEG_HLS`. Audio-only sources fail with `HLS_UNSUPPORTED_SOURCE`. Never download or bundle FFmpeg.
+- **HLS bucket CORS cannot be changed:** in redirect mode the player fetches segments from S3. When the bucket CORS cannot allow the player origin, propose `FILEVORA_HLS_SEGMENT_DELIVERY=proxy` and its bandwidth cost; let the user decide.
 - **Video editing jobs:** Concatenation, timelines, and non-catalog editing graphs are unsupported.
 - **OCR:** `ocr` is `unsupported` and fails with `OCR_NOT_CONFIGURED`.
 - **Sending content to Google without consent:** Do not set `FILEVORA_GEMINI_API_KEY` or `FILEVORA_DESCRIBE_FILES=true` without the user's explicit consent to send file derivatives to Gemini.

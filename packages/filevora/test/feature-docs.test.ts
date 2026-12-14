@@ -167,6 +167,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   background_worker: ['durableQueue', 'embeddedWorker'],
   image_processing: ['imageProcessing', 'heicIngest'],
   video_processing: ['videoProcessing', 'videoThumbnails', 'audioOnlyWebm'],
+  hls_output: ['hlsOutput'],
   audio_processing: ['audioProcessing', 'audioTools'],
   pdf_processing: ['pdfExtraction', 'pdfPageThumbnails', 'pdfTools'],
   tabular_extraction: ['tabularNormalization'],

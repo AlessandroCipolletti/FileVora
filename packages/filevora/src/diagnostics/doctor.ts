@@ -564,7 +564,7 @@ function hlsLimitsCheck(config: ResolvedConfig): DoctorCheck {
       ? `An HLS encode of a ${duration}s video (FILEVORA_VIDEO_MAX_DURATION_SECONDS) with the ${ladder} ladder can take about ${estimate}s on a small worker, longer than FILEVORA_JOB_TIMEOUT_SECONDS (${timeout}). Long HLS encodes can time out.`
       : `The job timeout (${timeout}s) covers an estimated ${estimate}s HLS encode of a ${duration}s video with the ${ladder} ladder.`,
     code: tooLow ? 'DOCTOR_HLS_LIMITS' : 'OK',
-    explanation: `HLS output (experimental) encodes every rendition in one FFmpeg run under FILEVORA_JOB_TIMEOUT_SECONDS. The estimate assumes about one second of encoding per second of 1080p-equivalent video (libx264 veryfast on a two-core worker), summed over the ladder: ${factor.toFixed(2)}x the duration for ${ladder}. Faster machines finish sooner; busy or slower ones take longer. A video as long as FILEVORA_VIDEO_MAX_DURATION_SECONDS is the worst case.`,
+    explanation: `HLS output (experimental) encodes every rendition in one FFmpeg run under FILEVORA_JOB_TIMEOUT_SECONDS. The estimate assumes about one second of encoding per second of 1080p-equivalent video (libx264 veryfast on a two-core worker), summed over the ladder: ${factor.toFixed(2)}x the duration for ${ladder}. Faster machines finish sooner; busy or slower ones take longer. A video as long as FILEVORA_VIDEO_MAX_DURATION_SECONDS is the worst case. Measured encode times: docs/benchmarks/hls.md.`,
     fix: tooLow
       ? `Raise FILEVORA_JOB_TIMEOUT_SECONDS to at least ${estimate} (more for slow or shared workers), lower FILEVORA_VIDEO_MAX_DURATION_SECONDS, or use fewer or smaller FILEVORA_HLS_RENDITIONS.`
       : 'No change is required.',

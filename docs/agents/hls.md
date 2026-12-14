@@ -37,7 +37,7 @@ Player: the host page gets `versions.hls.url` from its own handler and uses `<vi
 - Private URL `{base}/content/hls/{token}/master.m3u8`, valid `hls.urlTtlSeconds` (default 14400 s, max 86400). Public URL `{base}/public/{fileId}/hls/master.m3u8`, no expiry.
 - Segments: `redirect` (default, 302 to 300 s presigned S3 URL; needs bucket CORS `GET`/`HEAD` for the player origin) or `proxy` (`FILEVORA_HLS_SEGMENT_DELIVERY=proxy`, no bucket CORS, app serves bytes).
 - Invalidation: revoke-urls, trash, visibility change, reprocess → old private URLs 403 (`DELIVERY_REVOKED` / `DELIVERY_NOT_FOUND`). Already-issued presigned segment URLs live ≤ `hls.segmentUrlTtlSeconds`.
-- Long videos: raise `FILEVORA_VIDEO_MAX_DURATION_SECONDS` (default 600) **and** `FILEVORA_JOB_TIMEOUT_SECONDS` (doctor `hls-limits` names the value). Temp dir holds the whole original; `FILEVORA_WORKER_TEMP_MAX_BYTES` is not enforced for HLS.
+- Long videos: raise `FILEVORA_VIDEO_MAX_DURATION_SECONDS` (default 600) **and** `FILEVORA_JOB_TIMEOUT_SECONDS` (doctor `hls-limits` names the value). Temp dir holds the whole original; `FILEVORA_WORKER_TEMP_MAX_BYTES` is not enforced for HLS. Measured encode times and sizes: [docs/benchmarks/hls.md](../benchmarks/hls.md) (measured: 10 min synthetic 1080p → 720 MiB, 512 objects, 70 s on an 18-core laptop; extrapolated: ≈ 4.2 GiB and ≈ 3,000 objects per hour). Keep the doctor estimate for timeouts; small cloud workers and real footage are slower.
 - Cost: about 2× stored bytes per video (`storage.versionBytes`, not quota); thousands of objects per long video.
 - A failed/cancelled `hls` job leaves other versions: file `partially_ready`.
 

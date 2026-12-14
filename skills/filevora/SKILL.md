@@ -1,6 +1,6 @@
 ---
 name: filevora
-description: Integrate filevora for resumable uploads, S3 storage, background processing (image, video, audio, PDF), signed delivery, trash/restore, tenant usage/quotas, job management, event log, AI descriptions, and semantic search. Use when a host app needs a self-hosted file lifecycle without writing an upload or encoding stack.
+description: Integrate filevora for resumable uploads, S3 storage, background processing (image, video, audio, PDF), experimental HLS adaptive streaming output, signed delivery, trash/restore, tenant usage/quotas, job management, event log, AI descriptions, and semantic search. Use when a host app needs a self-hosted file lifecycle without writing an upload or encoding stack.
 ---
 
 # Filevora integration
@@ -21,6 +21,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | --- | --- | --- |
 | Avatar or thumbnail | Presets `avatar`, `thumbnail` | Pass `preset: 'avatar'` or `preset: 'thumbnail'` on upload |
 | Media library (HD/STD/SD ladder) | Preset `media-library` | Set `FILEVORA_DEFAULT_PRESET=media-library` or `defaults.preset` |
+| Long videos / adaptive streaming / m3u8 (HLS, experimental) | Preset `video-hls`, transform op `video.hls`, `files.reprocessFile(id, { preset: 'video-hls' })`; player URL from `files.getHlsUrl` or `versions.hls.url` (see [docs/agents/hls.md](../../docs/agents/hls.md)) | **Experimental** HLS output (excluded from 1.x semver stability). Needs FFmpeg 4.2+ with the `hls` muxer (fMP4), `libx264`, and `aac` on the worker (`filevora doctor`: `ffmpeg-hls`, `hls-limits`). Not for short clips. Raise `FILEVORA_VIDEO_MAX_DURATION_SECONDS` (default 600) and `FILEVORA_JOB_TIMEOUT_SECONDS` together for long videos. Segments redirect to S3 by default: bucket CORS must allow `GET`/`HEAD` from the player origin, or set `FILEVORA_HLS_SEGMENT_DELIVERY=proxy` |
 | Video poster, thumbnails, sprites | `video.poster`, `video.thumbnails`, `video.sprite` (presets `poster`, `thumbnails`, `sprites`) | Pass preset or transform operation; requires FFmpeg |
 | PDF pages, merge, split | `pdf.pages` (`pdf-pages`, `pdf-cover`), `POST /files/merge-pdf`, `POST /files/:fileId/split` | Page images require Poppler `pdftoppm`; missing binary fails with `PROCESSOR_UNAVAILABLE` |
 | URL import | `POST /files/from-url` / `createFromUrl` | Progressive `http(s)` file URLs only; SSRF-checked |
@@ -48,6 +49,9 @@ Stop and tell the user when the request needs any of these:
 - No S3-compatible object storage is available (`filesystemStorage` is `unsupported`)
 - UI or React components, a Filevora-hosted account, billing, or a CDN
 - YouTube, HLS, or DASH URL import (the host must resolve a progressive file URL first)
+- HLS live streaming or LL-HLS, DRM or encryption (AES-128, SAMPLE-AES, FairPlay, Widevine), DASH output, or a player UI (Filevora writes on-demand HLS only and ships no player)
+- Promising HLS output as stable or production-proven: it is experimental (excluded from the 1.x semver promise), and browser playback is not tested here
+- Adding HLS to `media-library` or `web-optimized` (unchanged; HLS is opt-in through `video-hls`)
 - Video editing jobs (concat, timeline render)
 - OCR (`ocr` is `unsupported` and returns `OCR_NOT_CONFIGURED`)
 - Sending user content to Google (Gemini) without explicit user consent
@@ -60,6 +64,17 @@ Stop and tell the user when the request needs any of these:
 - Running bulk job retry across tenants from an app request — that is an operator CLI action (`filevora jobs retry --failed --all-tenants`)
 
 The same list with error codes is in [Stop conditions](references/stop-conditions.md).
+
+## HLS output (experimental): never
+
+Tell the user HLS output is experimental before wiring it in. Full agent guide: [docs/agents/hls.md](../../docs/agents/hls.md).
+
+- Never build HLS URLs or tokens by hand, and never rewrite playlists. Use `files.getHlsUrl` or `versions.hls.url`.
+- Never append a query string to HLS URLs (cache-busters, analytics, tokens): any query answers 403 `DELIVERY_NOT_FOUND`. The token lives in the path.
+- Never sign `/content/:token` for version `hls`; opening that URL answers 403 `DELIVERY_NOT_FOUND`.
+- Never pass FFmpeg arguments; only the validated `video.hls` options exist.
+- Never cache the master URL past `expiresAt`; refresh it and on a fatal 403.
+- Never download or bundle FFmpeg. If `doctor` reports `ffmpeg-hls` as `warn`, report what is missing.
 
 ## References
 
@@ -74,5 +89,6 @@ The same list with error codes is in [Stop conditions](references/stop-condition
 - [Usage and quotas (agent)](../../docs/agents/usage.md) · [full guide](../../docs/usage-and-quotas.md)
 - [Jobs (agent)](../../docs/agents/jobs.md) · [full guide](../../docs/jobs.md)
 - [Event log (agent)](../../docs/agents/events.md) · [full guide](../../docs/events.md)
+- [HLS output, experimental (agent)](../../docs/agents/hls.md) · [full guide](../../docs/hls.md) · [benchmark](../../docs/benchmarks/hls.md)
 - [Stability policy](../../docs/stability.md)
 - [Migrating to 1.0](../../docs/migrating-to-1.0.md)
