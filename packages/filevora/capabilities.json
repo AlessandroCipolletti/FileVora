@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "name": "filevora",
   "package": "filevora",
-  "version": "1.3.3",
+  "version": "1.4.0",
   "needsAccount": false,
   "managedProvider": "unsupported",
   "billing": "unsupported",

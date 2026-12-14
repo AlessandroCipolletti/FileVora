@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-14
+
 ### Added
 
 - **HLS output (experimental).** Filevora can package an uploaded video as HLS VOD: H.264 High renditions (`libx264`) and AAC-LC audio (one shared audio rendition by default, or `muxed`), fMP4/CMAF segments by default or MPEG-TS, all renditions from one FFmpeg process with keyframes aligned on the segment length. The default ladder is 360p/480p/720p/1080p, named by the short side. Renditions above the source or `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` are dropped, so nothing is upscaled; a source below every rung gets one rendition at its own size. Source metadata and chapters are stripped. A package comes from:
