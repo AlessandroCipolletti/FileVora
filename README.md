@@ -571,7 +571,7 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 | `manifest --json` | Print the same manifest. |
 | `config validate --json` | Resolve config and print it with secrets redacted. |
 | `doctor --json` | Run health checks. Exit code 1 when a required check fails. |
-| `mcp` | MCP stdio server: `manifest_lookup`, `validate_config`, `doctor`. |
+| `mcp` | MCP stdio server: `manifest_lookup`, `validate_config`, `doctor`. Experimental: `--tenant`, `--principal`, `--owner`, `--scopes` set the server-side identity and scopes; `--list-tools --json` prints the tools it would list. |
 | `migrate` | Create `filevora_assets` and `filevora_asset_versions`. Stored mode only. |
 | `cleanup [--dry-run] [--json]` | Run retention (and purge expired trash). `--tenant` selects the tenant. |
 | `trash purge-expired [--dry-run] [--json]` | Permanently delete trashed files whose `purge_after` has elapsed. `--tenant` selects the tenant. |

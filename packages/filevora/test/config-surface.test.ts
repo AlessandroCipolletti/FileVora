@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { resolveConfig } from '../dist/config/load.js';
+import { resolveConfig, resolveMcpConfig } from '../dist/config/load.js';
 import {
   ENV_OPTION_MAP,
   envSchema,
@@ -141,6 +141,19 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_OTEL_SEGMENT_SPANS: 'true',
   FILEVORA_OTEL_PROPAGATE_WEBHOOKS: 'true',
   FILEVORA_TELEMETRY_SETUP: './otel-setup.mjs',
+  FILEVORA_MCP_TENANT: 'tenant-mcp',
+  FILEVORA_MCP_PRINCIPAL: 'agent-1',
+  FILEVORA_MCP_OWNER: 'owner-1',
+  FILEVORA_MCP_SCOPES: 'read,write',
+  FILEVORA_MCP_MAX_URL_TTL_SECONDS: '600',
+  FILEVORA_MCP_ALLOWED_ORIGINS: 'https://app.example.test',
+  FILEVORA_MCP_RATE_LIMIT_PER_MINUTE: '60',
+  FILEVORA_MCP_LIMITS_ON_REDIS_ERROR: 'deny',
+  FILEVORA_MCP_UPLOAD_ROOT: '/tmp/filevora-mcp-uploads',
+  FILEVORA_MCP_MAX_RESULTS: '20',
+  FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS: '4',
+  FILEVORA_MCP_MAX_TEXT_BYTES: '4096',
+  FILEVORA_MCP_MAX_UPLOAD_BYTES: '1048576',
 };
 
 test('hls config defaults when unset', () => {
@@ -207,6 +220,207 @@ test('jobs and events retention defaults when unset', () => {
   assert.equal(resolved.jobs.failedRetentionDays, 7);
   assert.equal(resolved.events.retentionDays, 7);
   assert.equal(resolved.events.maxWaitSeconds, 30);
+});
+
+const MCP_BASE_ENV: Record<string, string> = {
+  FILEVORA_ENV: 'test',
+  FILEVORA_DATABASE_URL: 'sqlite://./mcp-config-surface.sqlite',
+  REDIS_URL: 'redis://127.0.0.1:6379',
+  FILEVORA_S3_BUCKET: 'mcp-bucket',
+};
+
+function invalidConfigCode(run: () => unknown): string | undefined {
+  try {
+    run();
+  } catch (error) {
+    return (error as { code?: string }).code;
+  }
+  return undefined;
+}
+
+test('mcp config: least-privilege defaults when unset', () => {
+  const resolved = resolveConfig({}, MCP_BASE_ENV);
+  assert.deepEqual(resolved.mcp, {
+    scopes: ['read'],
+    maxUrlTtlSeconds: 900,
+    allowedOrigins: [],
+    rateLimitPerMinute: 120,
+    limitsOnRedisError: 'allow',
+    maxResults: 50,
+    maxConcurrentOperations: 2,
+    maxTextBytes: 65_536,
+    maxUploadBytes: 104_857_600,
+  });
+  // tenant, principal, owner and uploadRoot stay unset (the principal id
+  // defaults to `mcp` only when the stdio identity is built).
+  for (const key of ['tenant', 'principal', 'owner', 'uploadRoot']) {
+    assert.equal(key in resolved.mcp, false, key);
+  }
+  for (const key of Object.keys(ENV_OPTION_MAP) as EnvVarKey[]) {
+    if (!key.startsWith('FILEVORA_MCP_')) continue;
+    assert.equal(ENV_OPTION_MAP[key].experimental, true, key);
+    assert.ok(ENV_OPTION_MAP[key].option.startsWith('mcp.'), key);
+  }
+});
+
+test('mcp config: every FILEVORA_MCP_* variable parses', () => {
+  const env: Record<string, string> = { ...MCP_BASE_ENV };
+  for (const key of Object.keys(SAMPLE_ENV_VALUES) as EnvVarKey[]) {
+    if (key.startsWith('FILEVORA_MCP_')) env[key] = SAMPLE_ENV_VALUES[key];
+  }
+  env.FILEVORA_MCP_SCOPES = ' delivery , read,,read ';
+  env.FILEVORA_MCP_ALLOWED_ORIGINS =
+    'https://a.example.test, https://b.example.test';
+  const resolved = resolveConfig({}, env);
+  assert.deepEqual(resolved.mcp, {
+    tenant: 'tenant-mcp',
+    principal: 'agent-1',
+    owner: 'owner-1',
+    scopes: ['read', 'delivery'],
+    maxUrlTtlSeconds: 600,
+    allowedOrigins: ['https://a.example.test', 'https://b.example.test'],
+    rateLimitPerMinute: 60,
+    limitsOnRedisError: 'deny',
+    uploadRoot: '/tmp/filevora-mcp-uploads',
+    maxResults: 20,
+    maxConcurrentOperations: 4,
+    maxTextBytes: 4096,
+    maxUploadBytes: 1_048_576,
+  });
+  // Options override the environment.
+  const overridden = resolveConfig(
+    { mcp: { tenant: 'from-options', scopes: ['write', 'read'] } },
+    env,
+  );
+  assert.equal(overridden.mcp.tenant, 'from-options');
+  assert.deepEqual(overridden.mcp.scopes, ['read', 'write']);
+});
+
+test('mcp config: maxUploadBytes never exceeds defaults.maxFileBytes', () => {
+  const resolved = resolveConfig(
+    {},
+    {
+      ...MCP_BASE_ENV,
+      FILEVORA_MAX_FILE_BYTES: '1000',
+      FILEVORA_MCP_MAX_UPLOAD_BYTES: '5000',
+    },
+  );
+  assert.equal(resolved.mcp.maxUploadBytes, 1000);
+  const defaulted = resolveConfig(
+    {},
+    { ...MCP_BASE_ENV, FILEVORA_MAX_FILE_BYTES: '2000' },
+  );
+  assert.equal(defaulted.mcp.maxUploadBytes, 2000);
+});
+
+test('mcp config: invalid values are INVALID_CONFIG and never echo the value', () => {
+  const long = 'x'.repeat(257);
+  const cases: Array<Record<string, string>> = [
+    { FILEVORA_MCP_SCOPES: 'admin' },
+    { FILEVORA_MCP_SCOPES: 'read,admin' },
+    { FILEVORA_MCP_SCOPES: ',' },
+    { FILEVORA_MCP_MAX_URL_TTL_SECONDS: '10' },
+    { FILEVORA_MCP_MAX_URL_TTL_SECONDS: '86401' },
+    { FILEVORA_MCP_MAX_RESULTS: '500' },
+    { FILEVORA_MCP_MAX_RESULTS: '0' },
+    { FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS: '21' },
+    { FILEVORA_MCP_MAX_TEXT_BYTES: '1048577' },
+    { FILEVORA_MCP_RATE_LIMIT_PER_MINUTE: '0' },
+    { FILEVORA_MCP_RATE_LIMIT_PER_MINUTE: 'many' },
+    { FILEVORA_MCP_LIMITS_ON_REDIS_ERROR: 'maybe' },
+    { FILEVORA_MCP_OWNER: long },
+    { FILEVORA_MCP_PRINCIPAL: long },
+    { FILEVORA_MCP_TENANT: long },
+    { FILEVORA_MCP_TENANT: 'tenant\nother' },
+  ];
+  for (const extra of cases) {
+    let caught: unknown;
+    try {
+      resolveConfig({}, { ...MCP_BASE_ENV, ...extra });
+    } catch (error) {
+      caught = error;
+    }
+    const label = Object.keys(extra)[0]!;
+    assert.equal(
+      (caught as { code?: string } | undefined)?.code,
+      'INVALID_CONFIG',
+      label,
+    );
+    const body = JSON.stringify((caught as { toJSON(): unknown }).toJSON());
+    const value = Object.values(extra)[0]!;
+    // Identity values and scope lists are configuration data: never echoed.
+    if (/TENANT|PRINCIPAL|OWNER|SCOPES/.test(label) && value.length > 1)
+      assert.ok(!body.includes(value), label);
+  }
+  const scopes = (() => {
+    try {
+      resolveConfig({}, { ...MCP_BASE_ENV, FILEVORA_MCP_SCOPES: 'admin' });
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return '';
+  })();
+  assert.equal(scopes, 'FILEVORA_MCP_SCOPES accepts read, write, delivery.');
+  assert.equal(
+    invalidConfigCode(() =>
+      resolveConfig({ mcp: { scopes: ['admin' as 'read'] } }, MCP_BASE_ENV),
+    ),
+    'INVALID_CONFIG',
+  );
+  assert.equal(
+    invalidConfigCode(() =>
+      resolveConfig({ mcp: { unknown: true } as never }, MCP_BASE_ENV),
+    ),
+    'INVALID_CONFIG',
+  );
+});
+
+test('mcp config: resolveMcpConfig resolves without the rest of the config', () => {
+  const resolved = resolveMcpConfig(
+    { mcp: { principal: 'from-flag' } },
+    { FILEVORA_MCP_TENANT: 't1', FILEVORA_MCP_PRINCIPAL: 'from-env' },
+  );
+  assert.equal(resolved.tenant, 't1');
+  assert.equal(resolved.principal, 'from-flag');
+  assert.deepEqual(resolved.scopes, ['read']);
+  assert.equal(
+    invalidConfigCode(() =>
+      resolveMcpConfig({}, { FILEVORA_MCP_MAX_RESULTS: '500' }),
+    ),
+    'INVALID_CONFIG',
+  );
+});
+
+test('mcp config: resolveMcpConfig agrees with resolveConfig', () => {
+  const envs: Array<Record<string, string>> = [
+    {},
+    Object.fromEntries(
+      Object.entries(SAMPLE_ENV_VALUES).filter(([key]) =>
+        key.startsWith('FILEVORA_MCP_'),
+      ),
+    ),
+    { FILEVORA_MAX_FILE_BYTES: '1000', FILEVORA_MCP_MAX_UPLOAD_BYTES: '5000' },
+    { FILEVORA_MCP_SCOPES: 'delivery,write' },
+  ];
+  for (const extra of envs) {
+    const env = { ...MCP_BASE_ENV, ...extra };
+    assert.deepEqual(resolveMcpConfig({}, env), resolveConfig({}, env).mcp);
+    const overlay = { mcp: { tenant: 'flag', scopes: ['write' as const] } };
+    assert.deepEqual(
+      resolveMcpConfig(overlay, env),
+      resolveConfig(overlay, env).mcp,
+    );
+  }
+  // Both refuse a zero file cap instead of resolving a 0-byte upload cap.
+  const zero = { ...MCP_BASE_ENV, FILEVORA_MAX_FILE_BYTES: '0' };
+  assert.equal(
+    invalidConfigCode(() => resolveConfig({}, zero)),
+    'INVALID_CONFIG',
+  );
+  assert.equal(
+    invalidConfigCode(() => resolveMcpConfig({}, zero)),
+    'INVALID_CONFIG',
+  );
 });
 
 test('every manifest env var is in ENV_OPTION_MAP and read by resolveConfig', () => {

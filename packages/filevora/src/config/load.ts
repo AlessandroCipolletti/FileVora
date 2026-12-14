@@ -29,7 +29,36 @@ import {
   envSchema,
   type FilesOptions,
   filesOptionsSchema,
+  MCP_SCOPES,
 } from './schema.js';
+
+/** @experimental An MCP scope (ADR 0038). */
+export type McpConfigScope = (typeof MCP_SCOPES)[number];
+
+/**
+ * @experimental Resolved MCP server settings (ADR 0038). `tenant`, `principal`,
+ * `owner`, and `uploadRoot` stay unset when not configured, so `redactConfig`
+ * shows what was configured; the principal id defaults to `mcp` when the
+ * stdio identity is built.
+ */
+export interface ResolvedMcp {
+  tenant?: string;
+  principal?: string;
+  owner?: string;
+  /** Deduplicated, in the order read, write, delivery. */
+  scopes: McpConfigScope[];
+  maxUrlTtlSeconds: number;
+  /** Empty: same-origin requests only. */
+  allowedOrigins: string[];
+  rateLimitPerMinute: number;
+  limitsOnRedisError: 'allow' | 'deny';
+  uploadRoot?: string;
+  maxResults: number;
+  maxConcurrentOperations: number;
+  maxTextBytes: number;
+  /** Never above `defaults.maxFileBytes`. */
+  maxUploadBytes: number;
+}
 
 export interface ResolvedConfig {
   env: 'development' | 'test' | 'production';
@@ -151,6 +180,8 @@ export interface ResolvedConfig {
   };
   /** @experimental OpenTelemetry settings (ADR 0037). */
   telemetry: ResolvedTelemetry;
+  /** @experimental MCP server settings (ADR 0038). */
+  mcp: ResolvedMcp;
   diagnostics: {
     format: 'structured';
     aiEnabled: boolean;
@@ -463,6 +494,7 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
       : {}),
     ...hlsOptionsFromEnv(e),
     ...telemetryOptionsFromEnv(e),
+    ...mcpOptionsFromEnv(e),
     diagnostics: {
       ...(e.FILEVORA_DIAGNOSTICS_AI_ENABLED !== undefined
         ? { aiEnabled: e.FILEVORA_DIAGNOSTICS_AI_ENABLED }
@@ -609,6 +641,130 @@ function telemetryOptionsFromEnv(
   return Object.keys(set).length === 0 ? {} : { telemetry: set };
 }
 
+const MCP_SCOPES_MESSAGE = 'FILEVORA_MCP_SCOPES accepts read, write, delivery.';
+
+/**
+ * Validates, deduplicates, and orders MCP scopes (read, write, delivery).
+ * Throws `INVALID_CONFIG` with `message` on an unknown scope; the message
+ * never echoes the value.
+ */
+export function normalizeMcpScopes(
+  items: readonly string[],
+  message: string = MCP_SCOPES_MESSAGE,
+): McpConfigScope[] {
+  const known = new Set<string>(MCP_SCOPES);
+  if (items.some((item) => !known.has(item))) {
+    throw fail('INVALID_CONFIG', { message });
+  }
+  return MCP_SCOPES.filter((scope) => items.includes(scope));
+}
+
+/** MCP env vars (experimental, ADR 0038). Messages name the variable and never echo its value. */
+function mcpOptionsFromEnv(e: ParsedEnv): Pick<FilesOptions, 'mcp'> {
+  const scopes = e.FILEVORA_MCP_SCOPES
+    ? splitList(e.FILEVORA_MCP_SCOPES)
+    : undefined;
+  if (scopes && scopes.length === 0) {
+    throw fail('INVALID_CONFIG', { message: MCP_SCOPES_MESSAGE });
+  }
+  const origins = e.FILEVORA_MCP_ALLOWED_ORIGINS
+    ? splitList(e.FILEVORA_MCP_ALLOWED_ORIGINS)
+    : undefined;
+  const values = {
+    tenant: e.FILEVORA_MCP_TENANT,
+    principal: e.FILEVORA_MCP_PRINCIPAL,
+    owner: e.FILEVORA_MCP_OWNER,
+    scopes: scopes ? normalizeMcpScopes(scopes) : undefined,
+    maxUrlTtlSeconds: e.FILEVORA_MCP_MAX_URL_TTL_SECONDS,
+    allowedOrigins: origins && origins.length > 0 ? origins : undefined,
+    rateLimitPerMinute: e.FILEVORA_MCP_RATE_LIMIT_PER_MINUTE,
+    limitsOnRedisError: e.FILEVORA_MCP_LIMITS_ON_REDIS_ERROR,
+    uploadRoot: e.FILEVORA_MCP_UPLOAD_ROOT,
+    maxResults: e.FILEVORA_MCP_MAX_RESULTS,
+    maxConcurrentOperations: e.FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS,
+    maxTextBytes: e.FILEVORA_MCP_MAX_TEXT_BYTES,
+    maxUploadBytes: e.FILEVORA_MCP_MAX_UPLOAD_BYTES,
+  };
+  const set = Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  );
+  return Object.keys(set).length === 0 ? {} : { mcp: set };
+}
+
+const DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+type McpInput = NonNullable<ReturnType<typeof filesOptionsSchema.parse>['mcp']>;
+
+/** Defaults for the MCP settings (ADR 0038): least privilege. */
+function resolveMcp(
+  input: McpInput | undefined,
+  maxFileBytes: number,
+): ResolvedMcp {
+  return {
+    ...(input?.tenant !== undefined ? { tenant: input.tenant } : {}),
+    ...(input?.principal !== undefined ? { principal: input.principal } : {}),
+    ...(input?.owner !== undefined ? { owner: input.owner } : {}),
+    scopes: normalizeMcpScopes(input?.scopes ?? ['read']),
+    maxUrlTtlSeconds: input?.maxUrlTtlSeconds ?? 900,
+    allowedOrigins: [...(input?.allowedOrigins ?? [])],
+    rateLimitPerMinute: input?.rateLimitPerMinute ?? 120,
+    limitsOnRedisError: input?.limitsOnRedisError ?? 'allow',
+    ...(input?.uploadRoot !== undefined
+      ? { uploadRoot: input.uploadRoot }
+      : {}),
+    maxResults: input?.maxResults ?? 50,
+    maxConcurrentOperations: input?.maxConcurrentOperations ?? 2,
+    maxTextBytes: input?.maxTextBytes ?? 65_536,
+    maxUploadBytes: Math.min(
+      input?.maxUploadBytes ?? DEFAULT_MAX_FILE_BYTES,
+      maxFileBytes,
+    ),
+  };
+}
+
+/**
+ * @experimental Resolves only the MCP settings (`mcp` option plus the
+ * `FILEVORA_MCP_*` variables and `FILEVORA_MAX_FILE_BYTES`), without the rest
+ * of the configuration. `filevora mcp` uses it so its identity, scopes, and
+ * limits apply even when the full configuration does not resolve (diagnostic
+ * tools still run then). Throws `INVALID_CONFIG` on an invalid MCP setting.
+ */
+export function resolveMcpConfig(
+  options: FilesOptions = {},
+  env: NodeJS.ProcessEnv = {},
+): ResolvedMcp {
+  const subset: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (
+      typeof value === 'string' &&
+      (key.startsWith('FILEVORA_MCP_') || key === 'FILEVORA_MAX_FILE_BYTES')
+    ) {
+      subset[key] = value;
+    }
+  }
+  const parsedEnv = envSchema.safeParse(subset);
+  if (!parsedEnv.success) throw invalidConfig(parsedEnv.error);
+  const fromEnv = mcpOptionsFromEnv(parsedEnv.data).mcp;
+  const merged = mergeDefined(fromEnv, options.mcp);
+  const mcpSchema = filesOptionsSchema.shape.mcp;
+  const parsed = mcpSchema.safeParse(merged);
+  if (!parsed.success) {
+    throw invalidConfig(parsed.error, ['mcp']);
+  }
+  const maxFileBytes =
+    options.defaults?.maxFileBytes ??
+    parsedEnv.data.FILEVORA_MAX_FILE_BYTES ??
+    DEFAULT_MAX_FILE_BYTES;
+  // Same rule as resolveConfig (`defaults.maxFileBytes` is a positive
+  // integer), so the upload cap never resolves to 0 here while the full
+  // configuration would refuse it.
+  const defaults = filesOptionsSchema.shape.defaults.safeParse({
+    maxFileBytes,
+  });
+  if (!defaults.success) throw invalidConfig(defaults.error, ['defaults']);
+  return resolveMcp(parsed.data, maxFileBytes);
+}
+
 /** HLS env vars (experimental). Messages name the variable and never echo its value. */
 function hlsOptionsFromEnv(e: ParsedEnv): Pick<FilesOptions, 'hls'> {
   if (
@@ -677,7 +833,10 @@ function parseBitrateTable(value: string): Record<string, number> {
 const THUMBNAIL_WIDTH_MESSAGE =
   'FILEVORA_THUMBNAIL_WIDTH and defaults.thumbnailWidth must be 320 or 480.';
 
-function invalidConfig(error: ZodError): ReturnType<typeof fail> {
+function invalidConfig(
+  error: ZodError,
+  prefix: readonly string[] = [],
+): ReturnType<typeof fail> {
   const thumbnail = error.issues.some((issue) =>
     issue.path.some(
       (part) =>
@@ -688,7 +847,7 @@ function invalidConfig(error: ZodError): ReturnType<typeof fail> {
     ...(thumbnail ? { message: THUMBNAIL_WIDTH_MESSAGE } : {}),
     context: {
       issues: error.issues.slice(0, 8).map((issue) => ({
-        path: issue.path.join('.'),
+        path: [...prefix, ...issue.path].join('.'),
         code: issue.code,
         message: issue.message,
       })),
@@ -986,6 +1145,10 @@ export function resolveConfig(
         input.hls?.segmentUrlTtlSeconds ?? DEFAULT_HLS_SEGMENT_URL_TTL_SECONDS,
       bitrates: { ...DEFAULT_HLS_BITRATES, ...(input.hls?.bitrates ?? {}) },
     },
+    mcp: resolveMcp(
+      input.mcp,
+      input.defaults?.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES,
+    ),
     telemetry: {
       enabled: input.telemetry?.enabled ?? true,
       recordIds: input.telemetry?.recordIds ?? true,

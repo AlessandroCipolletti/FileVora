@@ -288,6 +288,20 @@ function envTemplate(databaseUrl?: string): string {
     '# FILEVORA_OTEL_SEGMENT_SPANS=false',
     '# FILEVORA_OTEL_PROPAGATE_WEBHOOKS=false',
     '# FILEVORA_TELEMETRY_SETUP=./otel-setup.mjs',
+    '# MCP server (experimental): identity, scopes, and limits of filevora mcp',
+    '# FILEVORA_MCP_TENANT=your-tenant-id',
+    '# FILEVORA_MCP_PRINCIPAL=mcp',
+    '# FILEVORA_MCP_OWNER=owner-id',
+    '# FILEVORA_MCP_SCOPES=read',
+    '# FILEVORA_MCP_MAX_URL_TTL_SECONDS=900',
+    '# FILEVORA_MCP_ALLOWED_ORIGINS=https://app.example.com',
+    '# FILEVORA_MCP_RATE_LIMIT_PER_MINUTE=120',
+    '# FILEVORA_MCP_LIMITS_ON_REDIS_ERROR=allow',
+    '# FILEVORA_MCP_UPLOAD_ROOT=./mcp-uploads',
+    '# FILEVORA_MCP_MAX_RESULTS=50',
+    '# FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS=2',
+    '# FILEVORA_MCP_MAX_TEXT_BYTES=65536',
+    '# FILEVORA_MCP_MAX_UPLOAD_BYTES=104857600',
   ];
   return `${lines.join('\n')}\n`;
 }

@@ -487,6 +487,89 @@
         }
       }
     },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Experimental MCP server settings (ADR 0030, ADR 0038): stdio identity, scopes, and limits. Not covered by the 1.x semver promise. Tools never take a tenant, owner, or env argument.",
+      "properties": {
+        "tenant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "principal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "delivery"
+            ]
+          }
+        },
+        "maxUrlTtlSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 86400
+        },
+        "allowedOrigins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "rateLimitPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "limitsOnRedisError": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "uploadRoot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maxResults": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "maxConcurrentOperations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "maxTextBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "maxUploadBytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "diagnostics": {
       "type": "object",
       "additionalProperties": false,

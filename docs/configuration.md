@@ -98,6 +98,19 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_OTEL_SEGMENT_SPANS` | `telemetry.segmentSpans` | `false` | `experimental` |
 | `FILEVORA_OTEL_PROPAGATE_WEBHOOKS` | `telemetry.propagateWebhooks` | `false` | `experimental` |
 | `FILEVORA_TELEMETRY_SETUP` | `telemetry.setupModule` | — | `experimental` |
+| `FILEVORA_MCP_TENANT` | `mcp.tenant` | — | `experimental` |
+| `FILEVORA_MCP_PRINCIPAL` | `mcp.principal` | `mcp` | `experimental` |
+| `FILEVORA_MCP_OWNER` | `mcp.owner` | — | `experimental` |
+| `FILEVORA_MCP_SCOPES` | `mcp.scopes` | `read` | `experimental` |
+| `FILEVORA_MCP_MAX_URL_TTL_SECONDS` | `mcp.maxUrlTtlSeconds` | `900` | `experimental` |
+| `FILEVORA_MCP_ALLOWED_ORIGINS` | `mcp.allowedOrigins` | — | `experimental` |
+| `FILEVORA_MCP_RATE_LIMIT_PER_MINUTE` | `mcp.rateLimitPerMinute` | `120` | `experimental` |
+| `FILEVORA_MCP_LIMITS_ON_REDIS_ERROR` | `mcp.limitsOnRedisError` | `allow` | `experimental` |
+| `FILEVORA_MCP_UPLOAD_ROOT` | `mcp.uploadRoot` | — | `experimental` |
+| `FILEVORA_MCP_MAX_RESULTS` | `mcp.maxResults` | `50` | `experimental` |
+| `FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS` | `mcp.maxConcurrentOperations` | `2` | `experimental` |
+| `FILEVORA_MCP_MAX_TEXT_BYTES` | `mcp.maxTextBytes` | `65536` | `experimental` |
+| `FILEVORA_MCP_MAX_UPLOAD_BYTES` | `mcp.maxUploadBytes` | `104857600` | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `diagnostics.aiEnabled` | `false` | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_PROVIDER` | `diagnostics.aiProvider` | — | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_MODEL` | `diagnostics.aiModel` | — | `experimental` |
@@ -176,5 +189,19 @@ These options are passed in TypeScript (`FilesOptions`) and do not have environm
   - `telemetry.segmentSpans` (`FILEVORA_OTEL_SEGMENT_SPANS`, default `false`): create `filevora.delivery.serve` spans for HLS segment and init requests. Segments are always counted in `filevora.delivery.count`; playlists always get spans.
   - `telemetry.propagateWebhooks` (`FILEVORA_OTEL_PROPAGATE_WEBHOOKS`, default `false`): add `traceparent` / `tracestate` headers (never baggage) to webhook requests. The receiver then sees your trace ids. The signature and body are unchanged.
   - `telemetry.setupModule` (`FILEVORA_TELEMETRY_SETUP`, unset by default): a module (path relative to the working directory, absolute path, or `file:` URL; not a package name) that registers the OpenTelemetry SDK in worker processes before Filevora loads. The autospawned worker receives it as `--import` with an absolute `file:` URL; `filevora worker` imports it before the CLI loads (also through `--telemetry-setup`, which wins). The CLI reads only the flag and the variable for this, not `FILEVORA_OTEL_ENABLED` or a `--config` file. Do not also set `NODE_OPTIONS=--import=...` (the SDK would start twice; doctor `DOCTOR_OTEL_DOUBLE_SETUP`). Restart workers after changing it. See [Worker setup](observability.md#worker-setup).
+- **MCP server (experimental)**: options under `mcp` and their `FILEVORA_MCP_*` variables are **experimental** (excluded from the 1.x semver stability promise, [ADR 0030](../adr/0030-experimental-features.md)). They configure `filevora mcp` (stdio) and the MCP HTTP handler. Defaults are least privilege. Identity never comes from a tool argument: over stdio it comes only from these settings or the `filevora mcp` flags, which win over the variables; over HTTP it comes from the host `authenticate` callback. An invalid value makes `filevora mcp` exit 1 with `INVALID_CONFIG`; error messages never echo the value.
+  - `mcp.tenant` (`FILEVORA_MCP_TENANT`, `--tenant`, unset by default): the tenant every stdio data tool acts on. Unset: only diagnostic tools work. 1 to 256 characters, no control characters. `filevora mcp --list-tools --json` reports `tenantConfigured` and never prints the value.
+  - `mcp.principal` (`FILEVORA_MCP_PRINCIPAL`, `--principal`, default `mcp`): the stdio principal id (the actor recorded in events, the `authorize` input). Needs a tenant.
+  - `mcp.owner` (`FILEVORA_MCP_OWNER`, `--owner`, unset by default): owner of files created through stdio MCP (quota owner, default `get_usage` owner). Unset: the service default (the principal id). Needs a tenant.
+  - `mcp.scopes` (`FILEVORA_MCP_SCOPES`, `--scopes`, default `read`): comma list of `read`, `write`, `delivery`. Scopes decide which data tools are registered; an unknown scope is `INVALID_CONFIG`.
+  - `mcp.maxUrlTtlSeconds` (`FILEVORA_MCP_MAX_URL_TTL_SECONDS`, default `900`, 30 to 86400): upper bound for delivery URLs minted through MCP.
+  - `mcp.allowedOrigins` (`FILEVORA_MCP_ALLOWED_ORIGINS`, unset by default): comma list of browser origins the MCP HTTP handler accepts. Unset: same-origin requests only.
+  - `mcp.rateLimitPerMinute` (`FILEVORA_MCP_RATE_LIMIT_PER_MINUTE`, default `120`, 1 to 100000): tool calls and resource reads per principal per minute. HTTP: shared across instances through Redis; stdio: per process.
+  - `mcp.limitsOnRedisError` (`FILEVORA_MCP_LIMITS_ON_REDIS_ERROR`, default `allow`): what the HTTP limits do while Redis is unavailable: `allow` (fail open) or `deny` (fail closed with `RATE_LIMITED`).
+  - `mcp.uploadRoot` (`FILEVORA_MCP_UPLOAD_ROOT`, `--upload-root`, unset by default): the only directory stdio MCP may read local files from. Unset: local-file upload is disabled.
+  - `mcp.maxResults` (`FILEVORA_MCP_MAX_RESULTS`, default `50`, 1 to 100): cap for every `limit` / `maxResults` tool argument.
+  - `mcp.maxConcurrentOperations` (`FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS`, default `2`, 1 to 20): long operations running at once per principal.
+  - `mcp.maxTextBytes` (`FILEVORA_MCP_MAX_TEXT_BYTES`, default `65536`, 1 to 1048576): cap for text bodies returned through MCP.
+  - `mcp.maxUploadBytes` (`FILEVORA_MCP_MAX_UPLOAD_BYTES`, default `104857600`): cap for one local-file upload; never above `defaults.maxFileBytes`.
 - **Delivery access logging**: `delivery.accessLoggingEnabled` (`FILEVORA_ACCESS_LOGGING_ENABLED`, default `false`) is a stable option that emits nothing today; telemetry does not read it. Delivery visibility comes from the experimental `filevora.delivery.serve` spans and `filevora.delivery.*` metrics ([docs/observability.md](observability.md)).
 - **Remote URL import**: `POST /files/from-url` imports an http or https file URL. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or `FILEVORA_MAX_FILE_BYTES`, whichever is smaller). Private addresses are blocked unless `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (redirects can never target private addresses).

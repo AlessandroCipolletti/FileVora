@@ -1,7 +1,13 @@
 import { Console } from 'node:console';
 import { resolveConfig, type ResolvedConfig } from '../config/load.js';
+import type { FilesOptions } from '../config/schema.js';
 import { FILEVORA_VERSION } from '../version.js';
-import { MCP_PROTOCOL_VERSIONS, MCP_SERVER_NAME } from './catalog.js';
+import {
+  MCP_PROTOCOL_VERSIONS,
+  MCP_SERVER_NAME,
+  type McpScope,
+} from './catalog.js';
+import type { McpIdentity } from './identity.js';
 import {
   callMcpTool,
   errorResult,
@@ -23,6 +29,15 @@ export interface ServeMcpOptions {
   env?: NodeJS.ProcessEnv;
   /** Diagnostics sink (default: `process.stderr`). */
   stderr?: (line: string) => void;
+  /**
+   * Identity, scopes, and the `mcp.*` overlay from the CLI flags
+   * (`resolveMcpSetup`). Default: no identity, scope `read`.
+   */
+  setup?: {
+    overlay: FilesOptions;
+    identity: McpIdentity | null;
+    scopes: readonly McpScope[];
+  };
 }
 
 function writeStderr(line: string): void {
@@ -79,17 +94,22 @@ export async function serveMcp(options: ServeMcpOptions = {}): Promise<number> {
     return 1;
   }
   const { sdk } = loaded;
+  const setup = options.setup ?? {
+    overlay: {},
+    identity: null,
+    scopes: ['read'],
+  };
   let config: ResolvedConfig | null = null;
   try {
-    config = resolveConfig({}, env);
+    config = resolveConfig(setup.overlay, env);
   } catch {
     // Diagnostic tools still work with a broken config.
   }
   const runtime: McpRuntime = {
     transport: 'stdio',
     config,
-    identity: null,
-    scopes: [],
+    identity: setup.identity,
+    scopes: setup.scopes,
     stderr,
   };
   const restoreConsole = guardConsole();

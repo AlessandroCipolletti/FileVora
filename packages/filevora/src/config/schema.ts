@@ -18,6 +18,23 @@ const boolString = z
   .enum(['true', 'false', '1', '0'])
   .transform((value) => value === 'true' || value === '1');
 
+/** @experimental MCP scopes (ADR 0038), in their canonical order. */
+export const MCP_SCOPES = ['read', 'write', 'delivery'] as const;
+
+/** Longest accepted MCP tenant, principal, or owner id. */
+export const MCP_IDENTIFIER_MAX = 256;
+/** Control characters are never accepted in an MCP identity value. */
+// eslint-disable-next-line no-control-regex
+export const MCP_IDENTIFIER_FORBIDDEN = /[\u0000-\u001f\u007f]/;
+
+const mcpIdentifier = z
+  .string()
+  .min(1)
+  .max(MCP_IDENTIFIER_MAX)
+  .refine((value) => !MCP_IDENTIFIER_FORBIDDEN.test(value), {
+    message: 'must not contain control characters',
+  });
+
 export const DEFAULT_MIME_TYPES = [
   'image/jpeg',
   'image/png',
@@ -287,6 +304,30 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * @experimental MCP server settings (ADR 0038): the stdio identity
+     * (`tenant`, `principal`, `owner`), granted scopes, and limits. Read by
+     * `filevora mcp` and the MCP HTTP handler only. Not covered by the 1.x
+     * semver promise.
+     */
+    mcp: z
+      .object({
+        tenant: mcpIdentifier.optional(),
+        principal: mcpIdentifier.optional(),
+        owner: mcpIdentifier.optional(),
+        scopes: z.array(z.enum(MCP_SCOPES)).optional(),
+        maxUrlTtlSeconds: z.number().int().min(30).max(86_400).optional(),
+        allowedOrigins: z.array(z.string().min(1)).optional(),
+        rateLimitPerMinute: z.number().int().min(1).max(100_000).optional(),
+        limitsOnRedisError: z.enum(['allow', 'deny']).optional(),
+        uploadRoot: z.string().min(1).optional(),
+        maxResults: z.number().int().min(1).max(100).optional(),
+        maxConcurrentOperations: z.number().int().min(1).max(20).optional(),
+        maxTextBytes: z.number().int().min(1).max(1_048_576).optional(),
+        maxUploadBytes: z.number().int().min(1).optional(),
+      })
+      .strict()
+      .optional(),
     diagnostics: z
       .object({
         aiEnabled: z.boolean().optional(),
@@ -439,6 +480,19 @@ const envShape = {
   FILEVORA_OTEL_SEGMENT_SPANS: boolString.optional(),
   FILEVORA_OTEL_PROPAGATE_WEBHOOKS: boolString.optional(),
   FILEVORA_TELEMETRY_SETUP: z.string().min(1).optional(),
+  FILEVORA_MCP_TENANT: z.string().min(1).optional(),
+  FILEVORA_MCP_PRINCIPAL: z.string().min(1).optional(),
+  FILEVORA_MCP_OWNER: z.string().min(1).optional(),
+  FILEVORA_MCP_SCOPES: z.string().optional(),
+  FILEVORA_MCP_MAX_URL_TTL_SECONDS: byteString.optional(),
+  FILEVORA_MCP_ALLOWED_ORIGINS: z.string().optional(),
+  FILEVORA_MCP_RATE_LIMIT_PER_MINUTE: byteString.optional(),
+  FILEVORA_MCP_LIMITS_ON_REDIS_ERROR: z.enum(['allow', 'deny']).optional(),
+  FILEVORA_MCP_UPLOAD_ROOT: z.string().min(1).optional(),
+  FILEVORA_MCP_MAX_RESULTS: byteString.optional(),
+  FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS: byteString.optional(),
+  FILEVORA_MCP_MAX_TEXT_BYTES: byteString.optional(),
+  FILEVORA_MCP_MAX_UPLOAD_BYTES: byteString.optional(),
   FILEVORA_DIAGNOSTICS_AI_ENABLED: boolString.optional(),
   FILEVORA_DIAGNOSTICS_AI_PROVIDER: z
     .enum(['openai', 'anthropic', 'gemini', 'custom'])
@@ -737,6 +791,71 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_TELEMETRY_SETUP: {
     option: 'telemetry.setupModule',
     default: null,
+    experimental: true,
+  },
+  FILEVORA_MCP_TENANT: {
+    option: 'mcp.tenant',
+    default: null,
+    experimental: true,
+  },
+  FILEVORA_MCP_PRINCIPAL: {
+    option: 'mcp.principal',
+    default: 'mcp',
+    experimental: true,
+  },
+  FILEVORA_MCP_OWNER: {
+    option: 'mcp.owner',
+    default: null,
+    experimental: true,
+  },
+  FILEVORA_MCP_SCOPES: {
+    option: 'mcp.scopes',
+    default: 'read',
+    experimental: true,
+  },
+  FILEVORA_MCP_MAX_URL_TTL_SECONDS: {
+    option: 'mcp.maxUrlTtlSeconds',
+    default: 900,
+    experimental: true,
+  },
+  FILEVORA_MCP_ALLOWED_ORIGINS: {
+    option: 'mcp.allowedOrigins',
+    default: null,
+    experimental: true,
+  },
+  FILEVORA_MCP_RATE_LIMIT_PER_MINUTE: {
+    option: 'mcp.rateLimitPerMinute',
+    default: 120,
+    experimental: true,
+  },
+  FILEVORA_MCP_LIMITS_ON_REDIS_ERROR: {
+    option: 'mcp.limitsOnRedisError',
+    default: 'allow',
+    experimental: true,
+  },
+  FILEVORA_MCP_UPLOAD_ROOT: {
+    option: 'mcp.uploadRoot',
+    default: null,
+    experimental: true,
+  },
+  FILEVORA_MCP_MAX_RESULTS: {
+    option: 'mcp.maxResults',
+    default: 50,
+    experimental: true,
+  },
+  FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS: {
+    option: 'mcp.maxConcurrentOperations',
+    default: 2,
+    experimental: true,
+  },
+  FILEVORA_MCP_MAX_TEXT_BYTES: {
+    option: 'mcp.maxTextBytes',
+    default: 65_536,
+    experimental: true,
+  },
+  FILEVORA_MCP_MAX_UPLOAD_BYTES: {
+    option: 'mcp.maxUploadBytes',
+    default: 104_857_600,
     experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_ENABLED: {

@@ -5,6 +5,8 @@ export const CLI_COMMANDS = [
   'config validate --json',
   'doctor --json',
   'mcp',
+  'mcp --tenant <id> [--principal <id>] [--owner <id>] [--scopes read,write,delivery] [--authorize <module>] [--upload-root <dir>]',
+  'mcp --list-tools [--tenant <id>] [--scopes <list>] --json',
   'migrate',
   'cleanup [--dry-run] [--json]',
   'trash purge-expired [--dry-run] [--json]',

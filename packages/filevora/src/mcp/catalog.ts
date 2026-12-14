@@ -403,12 +403,17 @@ export const MCP_NEVER_EXPOSED: {
 };
 
 /**
- * The catalog entries a server registers. `diag` and `legacy` tools are always
- * selected; a `data` tool needs its scope in `scopes`. A transport filter drops
- * tools that are not served on that transport.
+ * The catalog entries a server registers. `diag` tools are always selected; a
+ * `data` tool needs its scope in `scopes`; a transport filter drops tools that
+ * are not served on that transport. Interim (1.6.0 step 02a, removed in 02b):
+ * the step-01 `legacy` tools, which still read a tenant from their arguments,
+ * are selected only when no server identity is configured (`identity` false),
+ * so a configured tenant never coexists with a model-chosen one.
  */
 export function toolSpecs(filter: {
   mode?: McpToolMode;
+  /** A server-configured (stdio) or authenticated (HTTP) identity is present. */
+  identity?: boolean;
   scopes?: readonly McpScope[];
   transport?: McpTransportKind;
 }): McpToolSpec[] {
@@ -416,6 +421,7 @@ export function toolSpecs(filter: {
     if (filter.mode && spec.mode !== filter.mode) return false;
     if (filter.transport && !spec.transports.includes(filter.transport))
       return false;
+    if (spec.mode === 'legacy') return filter.identity !== true;
     if (spec.mode === 'data')
       return spec.scope !== null && (filter.scopes ?? []).includes(spec.scope);
     return true;

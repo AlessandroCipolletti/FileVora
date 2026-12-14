@@ -30,9 +30,13 @@ export class UnknownMcpToolError extends Error {
   }
 }
 
-/** The catalog entries this runtime registers (scopes and transport applied). */
+/** The catalog entries this runtime registers (identity, scopes, and transport applied). */
 export function selectTools(runtime: McpRuntime): McpToolSpec[] {
-  return toolSpecs({ scopes: runtime.scopes, transport: runtime.transport });
+  return toolSpecs({
+    identity: runtime.identity !== null,
+    scopes: runtime.scopes,
+    transport: runtime.transport,
+  });
 }
 
 /**

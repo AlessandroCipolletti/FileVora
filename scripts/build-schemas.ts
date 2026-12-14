@@ -452,6 +452,16 @@ function describeHlsOperation(
   };
 }
 
+/** An MCP tenant, principal, or owner id: 1 to 256 characters, no control characters. */
+function mcpIdentifierSchema(): Record<string, unknown> {
+  return {
+    type: 'string',
+    minLength: 1,
+    maxLength: 256,
+    pattern: '^[^\\u0000-\\u001f\\u007f]+$',
+  };
+}
+
 export function buildConfigSchema(): Record<string, unknown> {
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -691,6 +701,41 @@ export function buildConfigSchema(): Record<string, unknown> {
           segmentSpans: { type: 'boolean' },
           propagateWebhooks: { type: 'boolean' },
           setupModule: { type: 'string', minLength: 1 },
+        },
+      },
+      mcp: {
+        type: 'object',
+        additionalProperties: false,
+        description:
+          'Experimental MCP server settings (ADR 0030, ADR 0038): stdio identity, scopes, and limits. Not covered by the 1.x semver promise. Tools never take a tenant, owner, or env argument.',
+        properties: {
+          tenant: mcpIdentifierSchema(),
+          principal: mcpIdentifierSchema(),
+          owner: mcpIdentifierSchema(),
+          scopes: {
+            type: 'array',
+            items: { type: 'string', enum: ['read', 'write', 'delivery'] },
+          },
+          maxUrlTtlSeconds: { type: 'integer', minimum: 30, maximum: 86_400 },
+          allowedOrigins: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+          },
+          rateLimitPerMinute: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 100_000,
+          },
+          limitsOnRedisError: { type: 'string', enum: ['allow', 'deny'] },
+          uploadRoot: { type: 'string', minLength: 1 },
+          maxResults: { type: 'integer', minimum: 1, maximum: 100 },
+          maxConcurrentOperations: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 20,
+          },
+          maxTextBytes: { type: 'integer', minimum: 1, maximum: 1_048_576 },
+          maxUploadBytes: { type: 'integer', minimum: 1 },
         },
       },
       diagnostics: {

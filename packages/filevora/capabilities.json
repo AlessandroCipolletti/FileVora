@@ -28,6 +28,8 @@
     "config validate --json",
     "doctor --json",
     "mcp",
+    "mcp --tenant <id> [--principal <id>] [--owner <id>] [--scopes read,write,delivery] [--authorize <module>] [--upload-root <dir>]",
+    "mcp --list-tools [--tenant <id>] [--scopes <list>] --json",
     "migrate",
     "cleanup [--dry-run] [--json]",
     "trash purge-expired [--dry-run] [--json]",
@@ -1679,6 +1681,62 @@
         "type": "string"
       },
       {
+        "key": "mcp.tenant",
+        "type": "string"
+      },
+      {
+        "key": "mcp.principal",
+        "type": "string"
+      },
+      {
+        "key": "mcp.owner",
+        "type": "string"
+      },
+      {
+        "key": "mcp.scopes",
+        "type": "string[]"
+      },
+      {
+        "key": "mcp.maxUrlTtlSeconds",
+        "type": "number"
+      },
+      {
+        "key": "mcp.allowedOrigins",
+        "type": "string[]"
+      },
+      {
+        "key": "mcp.rateLimitPerMinute",
+        "type": "number"
+      },
+      {
+        "key": "mcp.limitsOnRedisError",
+        "type": "string",
+        "enum": [
+          "allow",
+          "deny"
+        ]
+      },
+      {
+        "key": "mcp.uploadRoot",
+        "type": "string"
+      },
+      {
+        "key": "mcp.maxResults",
+        "type": "number"
+      },
+      {
+        "key": "mcp.maxConcurrentOperations",
+        "type": "number"
+      },
+      {
+        "key": "mcp.maxTextBytes",
+        "type": "number"
+      },
+      {
+        "key": "mcp.maxUploadBytes",
+        "type": "number"
+      },
+      {
         "key": "diagnostics.aiEnabled",
         "type": "boolean"
       },
@@ -2226,6 +2284,101 @@
         "option": "defaults.maxFileBytes",
         "type": "string",
         "default": 104857600
+      },
+      {
+        "key": "FILEVORA_MCP_ALLOWED_ORIGINS",
+        "option": "mcp.allowedOrigins",
+        "type": "string",
+        "default": null,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_LIMITS_ON_REDIS_ERROR",
+        "option": "mcp.limitsOnRedisError",
+        "type": "string",
+        "enum": [
+          "allow",
+          "deny"
+        ],
+        "default": "allow",
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS",
+        "option": "mcp.maxConcurrentOperations",
+        "type": "string",
+        "default": 2,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_MAX_RESULTS",
+        "option": "mcp.maxResults",
+        "type": "string",
+        "default": 50,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_MAX_TEXT_BYTES",
+        "option": "mcp.maxTextBytes",
+        "type": "string",
+        "default": 65536,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_MAX_UPLOAD_BYTES",
+        "option": "mcp.maxUploadBytes",
+        "type": "string",
+        "default": 104857600,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_MAX_URL_TTL_SECONDS",
+        "option": "mcp.maxUrlTtlSeconds",
+        "type": "string",
+        "default": 900,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_OWNER",
+        "option": "mcp.owner",
+        "type": "string",
+        "default": null,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_PRINCIPAL",
+        "option": "mcp.principal",
+        "type": "string",
+        "default": "mcp",
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_RATE_LIMIT_PER_MINUTE",
+        "option": "mcp.rateLimitPerMinute",
+        "type": "string",
+        "default": 120,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_SCOPES",
+        "option": "mcp.scopes",
+        "type": "string",
+        "default": "read",
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_TENANT",
+        "option": "mcp.tenant",
+        "type": "string",
+        "default": null,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_MCP_UPLOAD_ROOT",
+        "option": "mcp.uploadRoot",
+        "type": "string",
+        "default": null,
+        "experimental": true
       },
       {
         "key": "FILEVORA_OTEL_ENABLED",

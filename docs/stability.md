@@ -77,6 +77,13 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `telemetry.metricTenantAttribute` (experimental) | `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE` | `false` | No per-tenant metric series (cardinality and cost) without an explicit opt-in. |
 | `telemetry.segmentSpans` (experimental) | `FILEVORA_OTEL_SEGMENT_SPANS` | `false` | No span per HLS segment request; segments are only counted in metrics. |
 | `telemetry.propagateWebhooks` (experimental) | `FILEVORA_OTEL_PROPAGATE_WEBHOOKS` | `false` | Webhook receivers get no trace ids unless the host opts in. |
+| `mcp.scopes` (experimental) | `FILEVORA_MCP_SCOPES` | `'read'` | MCP registers read tools only; write and delivery tools need an explicit grant. |
+| `mcp.tenant` (experimental) | `FILEVORA_MCP_TENANT` | unset | Without a server-configured tenant only diagnostic tools work over stdio; data tools return `MCP_IDENTITY_REQUIRED`. Tools never take a tenant from the model. |
+| `mcp.limitsOnRedisError` (experimental) | `FILEVORA_MCP_LIMITS_ON_REDIS_ERROR` | `'allow'` | MCP HTTP limits fail open while Redis is down; every call is still authenticated, authorized, and scoped. `deny` fails closed. |
+| `mcp.allowedOrigins` (experimental) | `FILEVORA_MCP_ALLOWED_ORIGINS` | unset | The MCP HTTP handler accepts same-origin browser requests only unless origins are listed. |
+| `mcp.uploadRoot` (experimental) | `FILEVORA_MCP_UPLOAD_ROOT` | unset | Local-file upload over stdio MCP is disabled until a root directory is configured. |
+| `mcp.maxUrlTtlSeconds` (experimental) | `FILEVORA_MCP_MAX_URL_TTL_SECONDS` | `900` | Delivery URLs minted through MCP expire within 15 minutes unless the host raises the cap (max 86400 s). |
+| `mcp.rateLimitPerMinute` (experimental) | `FILEVORA_MCP_RATE_LIMIT_PER_MINUTE` | `120` | Bounds a runaway agent: 120 tool calls and resource reads per principal per minute. |
 | `allowRetentionCleanup` (HTTP) | — | `false` | `POST /retention/cleanup` returns `403 FORBIDDEN` unless the host opts in on `createFilesHandler`. |
 | `safety.exif` | `FILEVORA_EXIF_STRIP` | `'gps'` | Strips GPS location metadata from image versions by default. |
 | `remote.allowPrivate` | `FILEVORA_REMOTE_ALLOW_PRIVATE` | `false` | Blocks private, loopback, and cloud metadata IPs on `POST /files/from-url` (SSRF protection). |
