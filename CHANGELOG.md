@@ -2,8 +2,45 @@
 
 ## Unreleased
 
+### Added
+
+- **HLS output (experimental).** Filevora can package an uploaded video as HLS VOD: H.264 High renditions (`libx264`) and AAC-LC audio (one shared audio rendition by default, or `muxed`), fMP4/CMAF segments by default or MPEG-TS, all renditions from one FFmpeg process with keyframes aligned on the segment length. The default ladder is 360p/480p/720p/1080p, named by the short side. Renditions above the source or `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` are dropped, so nothing is upscaled; a source below every rung gets one rendition at its own size. Source metadata and chapters are stripped. A package comes from:
+  - the `video-hls` preset at upload;
+  - the `video.hls` transform operation (`renditions`, `segmentSeconds`, `audio`, `segmentFormat`, `bitrates`), which must be the only operation and accepts only videos;
+  - `reprocessFile(fileId, { preset: 'video-hls' })`, `POST /files/:fileId/reprocess` with `{ "preset": "video-hls" }`, or `filevora reprocess <fileId> --tenant <id> --preset video-hls`, which add a package and keep the file's other versions;
+  - a custom preset with one `video.hls` operation, alone or with `video.poster` / `video.thumbnails` / `video.sprite`.
+
+  The package is version `hls` (mime `application/vnd.apple.mpegurl`, `bytes` = whole package). Its `HlsVersionDetails` (`packageId`, `segmentSeconds`, `segmentFormat`, `audio`, and `renditions` with size, bitrate, and `CODECS`) appear on detailed `FileVersionInfo`, `getDeliveryUrls().versions.hls`, terminal progress snapshots, and webhook bodies (`versions.hls.hls`). Each publish writes a new package: segments upload while FFmpeg encodes, the master playlist last, then one transaction switches the database to it and the previous package is deleted. The cleanup sweep removes packages left by crashed encodes and counts them in the new optional `RetentionReport.hlsPackagesDeleted`.
+
+  Private files are served at `GET|HEAD /content/hls/{token}/…`. The token in the path is scoped to one package and answers 403 after `hls.urlTtlSeconds`, trash or purge, `revokeUrls`, a visibility change, or a new package. Public files use `GET|HEAD /public/{fileId}/hls/…`, and `GET /public/{fileId}/hls` redirects (302) to the master playlist. Playlists are always proxied; segments redirect to a presigned S3 URL by default, or stream with Range support in proxy mode. HLS URLs take no query string. `/content/{token}`, and so `signUrl`, does not serve the `hls` version (403 `DELIVERY_NOT_FOUND`).
+
+  Also new:
+  - SDK: `files.getHlsUrl()`, `files.getHlsInfo()`, `files.openHlsPrivate()`, and `files.openHlsPublic()`; types `HlsVersionDetails`, `HlsUrlResult`, and `HlsInfo`; optional `hls` on `FileVersionInfo`, `DeliveryTarget`, and `ProgressVersion`. `listPresets()` marks HLS presets `experimental: true`.
+  - Jobs: job type `hls`, with progress, cancel, retry, trash/restore handling, and usage accounting.
+  - Config: `hls.*` options and `FILEVORA_HLS_RENDITIONS`, `FILEVORA_HLS_SEGMENT_SECONDS`, `FILEVORA_HLS_SEGMENT_DELIVERY`, `FILEVORA_HLS_URL_TTL_SECONDS`, `FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS`, and `FILEVORA_HLS_BITRATES`.
+  - Error code `HLS_UNSUPPORTED_SOURCE` (422).
+  - CLI `filevora hls inspect <fileId> --tenant <id> [--json]` and `filevora reprocess --preset <name>`; read-only MCP tool `get_hls_info`.
+  - Doctor checks `ffmpeg-hls` (`hls` muxer, fMP4, `libx264`, `aac`, FFmpeg version) and `hls-limits` (estimated encode time of the longest allowed video against `FILEVORA_JOB_TIMEOUT_SECONDS`).
+  - Capability `hlsOutput`. The OpenAPI document and the progress, webhook, and CLI output JSON Schemas include the new routes and fields.
+
+  Requires FFmpeg 4.2 or newer (by feature analysis; 6.1 or newer recommended; tested with 9.1). Package structure and HTTP behaviour are tested; playback in browsers and players is not. The feature is excluded from the 1.x semver promise ([ADR 0036](adr/0036-hls-output.md), [ADR 0030](adr/0030-experimental-features.md)). See [docs/hls.md](docs/hls.md) and [docs/agents/hls.md](docs/agents/hls.md). Encode times are in [docs/benchmarks/hls.md](docs/benchmarks/hls.md), measured on one Apple M5 Max laptop with synthetic content; no CI runner was measured.
+- **Batched object deletion.** Permanent delete, purge, retention cleanup, transform with `replace: true`, chunked-upload part cleanup, and HLS package replacement delete with S3 `DeleteObjects`: up to 1,000 keys per request, failures reported per key. The optional `StorageDriver.deleteObjects(keys)` returns `StorageBatchDeleteResult` (`{ deleted, errors }`). A custom driver without it, or an S3-compatible store that answers `DeleteObjects` with 501, gets `deleteObject` calls key by key at bounded concurrency. The S3 emulator behind `filevora/testing` supports `DeleteObjects`. See [docs/reference/adapter-contracts.md](docs/reference/adapter-contracts.md).
+
+### Changed
+
+- **New nullable column `filevora_asset_versions.metadata_json`, read whenever file versions load, with or without HLS.** Auto-migrate (the default) adds it at startup. With `FILEVORA_AUTO_MIGRATE=false`, run `filevora migrate` before deploying this release.
+- **Storage failures while deleting chunked-upload parts (on upload completion and abort) or the previous versions of a transform with `replace: true` now fail with `STORAGE_UNAVAILABLE`** (503, retryable) instead of the raw storage SDK error, which the HTTP adapter answered with a generic fallback.
+- **Files can now become `partially_ready` from the worker.** When an `hls` job fails or is cancelled and the file still has other ready versions (or a previous package), the file is `partially_ready`; otherwise it is `failed`. Before this release no worker path wrote `partially_ready`.
+- **`listJobs` can return job type `hls`.** It applies to uploads, `process()`, transforms, reprocesses, and restores of HLS-only presets. The upload's job keeps the id `preset_{fileId}`. Job types are plain strings; hosts that switch on `type` need a default branch ([docs/jobs.md](docs/jobs.md)).
+- **`createNextHandlers` (`filevora/next`) also returns `HEAD`** (the same handler).
+- **The S3 emulator behind `filevora/testing` honours `Range`** (206/416). It stores the uploaded `Content-Type`, returns it on GET and HEAD, and applies `response-content-type` on presigned GETs.
+
 ### Fixed
 
+- **Cancelling a running processing job no longer records it as failed.** `cancelJob` now writes the cancelled job row and file state in one transaction before it stops the runner, and a worker failure that follows never overwrites a `cancelled` row. So a cancel no longer produces `processing.failed` or `job.failed`. `cancelJob` no longer throws when BullMQ reports the running job as locked by its worker.
+- **Named video presets record their FFmpeg process**, so `cancelJob` can stop them. This covers `video-480p`, `video-720p`, `video-1080p`, and custom presets with `video.resize`, `video.crop`, or `video.trim`. Before this release their encode ran to the end after a cancel.
+- **`filevora reprocess` flags.** `--help` now lists `--all-versions` (rebuild ready versions), which the CLI has accepted since 1.3.0; `--only-failed` stays the default. Passing both flags, omitting the file id, or giving `--tenant` without a value now exits 2 with a usage message (before, `--tenant` could be taken as the file id and the request failed later with exit 1).
+- **`filevora doctor` cannot hang on a stuck binary.** The `ffmpeg` and `ffprobe` checks and the FFmpeg encoder probe (also used by the worker) time out after 10 seconds.
 - **`process(fileId, {}, ctx)` runs the preset again, as documented, and no longer leaves a file `queued` forever.** It reused the upload's per-file preset job id. Once that job had finished, BullMQ (which keeps finished ids for a day) dropped the new job, yet the file was marked `queued`. A finished upload job now gets a new run under its own job id; a still queued or running upload job is joined and returned. `process()` and `reprocessFile()` mark the file `queued` before the job is enqueued (and put the old state back if enqueueing fails), so a fast worker's final state is never overwritten by a late `queued`.
 - **`describeFile()` on media that is still finishing its later versions is no longer lost.** The retrigger was left to the worker, whose last description check could already have passed. It now queues at once when the optimized version exists. A retrigger right after a description finished is no longer dropped because the finished job was still completing in BullMQ (it waits up to 5 seconds for that job to leave BullMQ).
 - **`runWorker({ once })` / `filevora worker --once` returns on an empty queue.** The retention scheduler's next run (always delayed) counted as pending work, so a bounded run waited up to `retention.cleanupIntervalMinutes`.
@@ -12,6 +49,9 @@
 
 ### Tests
 
+- HLS: ladder and config validation, FFmpeg arguments, and package structure parsed with `m3u8-parser` and probed with `ffprobe` (aligned segment boundaries, stripped metadata, TS and silent sources). Also covered: atomic publish and concurrent publishes on SQLite, PostgreSQL, and MySQL; the stale-package sweep; every delivery route (tokens, revocation, redirect and proxy, Range, HEAD, cache headers); job type `hls` with cancel and retry in sync and queue mode; doctor checks, `hls inspect` output against its JSON Schema, and MCP `get_hls_info`.
+- Batched deletion against the S3 emulator and MinIO, including per-key failures, the prefix guard, and the per-key fallback.
+- Cancelling a running `video-720p` preset job ends `cancelled`, not `failed`.
 - `process()` joining a live upload preset job and re-running a finished one, a bounded worker run returning on a queue that holds only the retention schedule, a pre-aborted worker run returning, the orphan sweep keeping objects of unknown age, and the embedded worker child exiting after its parent is killed.
 - Timing-dependent tests (remote URL import, FFmpeg runner lookup, HLS publish polling, description retrigger) no longer depend on how fast the machine is.
 
