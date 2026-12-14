@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-14
+
 ### Upgrade from 1.4
 
 Nothing is required: no database migration, no new required configuration, and no change to routes, responses, events, webhook bodies or signatures, error codes, or existing defaults. Everything under **Added** is experimental and inactive until the host registers an OpenTelemetry SDK. What a host may notice without opting in:
