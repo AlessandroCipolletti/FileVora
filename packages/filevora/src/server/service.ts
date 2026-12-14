@@ -85,6 +85,7 @@ import {
   removeProcessingJob,
   stopRunner,
 } from '../queue/processing-queue.js';
+import { readJobTraceLink } from '../queue/telemetry-links.js';
 import { assertTransformFits } from '../transform/schema.js';
 import { readHlsMetadata } from '../hls/metadata.js';
 import {
@@ -6272,6 +6273,8 @@ export class FileService {
     }).catch(() => undefined);
     if (this.config.processing.mode === 'sync') {
       try {
+        // Inline: the job span is a child of the caller's span, no enqueue
+        // span and no carrier (ADR 0037 D7).
         await executeProcessingJob(
           sql,
           {
@@ -6285,6 +6288,7 @@ export class FileService {
             },
             opts: { attempts: input.maxAttempts },
             attemptsMade: 0,
+            source: 'sync',
           },
           this.config,
         );
@@ -6303,6 +6307,11 @@ export class FileService {
       }
       return;
     }
+    const tel = this.tel;
+    const links =
+      tel.active && input.retryOf
+        ? await this.retryLinks(input.retryOf)
+        : undefined;
     await enqueueProcessingJob({
       env: this.config.env,
       redisUrl: this.config.queue.redisUrl,
@@ -6315,8 +6324,30 @@ export class FileService {
       backoffMs: this.config.queue.backoffBaseMs,
       scope: queueScope(this.config),
       failedRetentionDays: this.config.jobs.failedRetentionDays,
+      telemetryConfig: this.config,
+      ...(links ? { links } : {}),
     });
     this.ensureWorker();
+  }
+
+  /**
+   * Retry link (ADR 0037 D7): the failed attempt's `traceparent`, stored by
+   * the worker when that attempt's span was sampled. None when it is missing.
+   */
+  private async retryLinks(
+    retryOf: string,
+  ): Promise<Array<Record<string, string>> | undefined> {
+    const traceparent = await readJobTraceLink(
+      {
+        env: this.config.env,
+        redisUrl: this.config.queue.redisUrl,
+        scope: queueScope(this.config),
+      },
+      retryOf,
+    );
+    return traceparent
+      ? [{ traceparent, 'filevora.link.type': 'retry_of' }]
+      : undefined;
   }
 
   private async mapSession(row: SessionRow): Promise<Upload> {

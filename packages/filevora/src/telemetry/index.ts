@@ -76,6 +76,12 @@ export interface TelemetrySpanOptions {
    * (a long-poll re-query is traced only when it returned events, D13).
    */
   startTime?: number;
+  /**
+   * `'always'`: any error ends the span with status ERROR, even a 4xx-class
+   * `FileSdkError` (D15: a failed job attempt is an error). `CANCELLED` stays
+   * UNSET with `filevora.outcome = cancelled`.
+   */
+  errorStatus?: 'always';
 }
 
 export interface Telemetry {
@@ -112,8 +118,17 @@ export interface Telemetry {
   setAttributes(attrs: AttrInput): void;
   /** Add a span event to the active Filevora span. */
   spanEvent(name: TelemetrySpanEventName, attrs: AttrInput): void;
-  /** W3C carrier for the active span, or `undefined` when there is nothing to carry. */
+  /**
+   * W3C carrier (`traceparent`, optional `tracestate`; never `baggage` or
+   * vendor headers) for the active span, or `undefined` when there is nothing
+   * to carry.
+   */
   injectCarrier(): Record<string, string> | undefined;
+  /**
+   * W3C `traceparent` of the active span whatever propagator is registered,
+   * or `undefined` (stored for retry links, D7).
+   */
+  traceparent(): string | undefined;
   /** Metrics (step 05). No-ops until then. */
   count(metric: TelemetryMetricName, value: number, attrs: AttrInput): void;
   record(metric: TelemetryMetricName, value: number, attrs: AttrInput): void;
@@ -171,6 +186,7 @@ export const NOOP_TELEMETRY: Telemetry = Object.freeze({
   setAttributes: noop,
   spanEvent: noop,
   injectCarrier: () => undefined,
+  traceparent: () => undefined,
   count: noop,
   record: noop,
   observeQueueDepth: () => noop,
@@ -179,6 +195,8 @@ export const NOOP_TELEMETRY: Telemetry = Object.freeze({
 const SPAN_NAMES = new Set<string>(TELEMETRY_SPANS.map((span) => span.name));
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+/** W3C limit for `tracestate` (512 characters); longer values are dropped. */
+const MAX_TRACESTATE = 512;
 
 function spanKind(api: OtelApi, kind: SpanKindName | undefined) {
   switch (kind) {
@@ -265,6 +283,11 @@ class RecordingSpan implements TelemetrySpan {
    * span is never reused as the operation span and ignores later writes.
    */
   private done = false;
+  /**
+   * `filevora.error.code` set explicitly before the error reached `fail`
+   * (a job failure rethrown as a plain `Error('CODE: message')`).
+   */
+  private explicitCode: string | undefined;
 
   constructor(span: Span, owner: OtelTelemetry) {
     this.span = span;
@@ -286,6 +309,8 @@ class RecordingSpan implements TelemetrySpan {
       spanAttributes(attrs, this.owner.settings, this.owner.env),
     );
     if (values && Object.keys(values).length > 0) {
+      const code = values['filevora.error.code'];
+      if (typeof code === 'string') this.explicitCode = code;
       safe(() => this.span.setAttributes(values));
     }
   }
@@ -300,7 +325,14 @@ class RecordingSpan implements TelemetrySpan {
 
   fail(error: unknown, options?: { forceError?: boolean }): void {
     if (!this.recording) return;
-    const code = errorCode(error);
+    const code = isFileSdkError(error)
+      ? String(error.code)
+      : (this.explicitCode ?? errorCode(error));
+    if (code === 'CANCELLED' && options?.forceError) {
+      // A cancelled job is not a failure (D15).
+      this.set({ 'filevora.outcome': 'cancelled' });
+      return;
+    }
     const clientError =
       isFileSdkError(error) && error.httpStatus < 500 && !options?.forceError;
     this.set({
@@ -416,6 +448,9 @@ class OtelTelemetry implements Telemetry {
       ),
     );
     if (!span) return untraced();
+    // A new trace (a queued job) does not inherit the caller's Filevora
+    // context either: no operation or serve span to reuse.
+    const base = opts?.root ? api.ROOT_CONTEXT : parent;
 
     const wrapped = new RecordingSpan(span, this);
     if (wrapped.recording) {
@@ -429,7 +464,7 @@ class OtelTelemetry implements Telemetry {
     }
     const ctx = safe(() => {
       let next = api.trace
-        .setSpan(parent, span)
+        .setSpan(base, span)
         .setValue(this.keys.telemetry, this)
         .setValue(this.keys.span, wrapped);
       if (role) next = next.setValue(this.keys[role], wrapped);
@@ -438,7 +473,12 @@ class OtelTelemetry implements Telemetry {
     try {
       return await runWith(api, ctx, () => fn(wrapped));
     } catch (error) {
-      safe(() => wrapped.fail(error));
+      safe(() =>
+        wrapped.fail(
+          error,
+          opts?.errorStatus === 'always' ? { forceError: true } : undefined,
+        ),
+      );
       throw error;
     } finally {
       wrapped.end();
@@ -573,20 +613,35 @@ class OtelTelemetry implements Telemetry {
     const api = this.api;
     return safe(() => {
       const ctx = api.context.active();
+      const injected: Record<string, string> = {};
+      safe(() => api.propagation.inject(ctx, injected));
+      // W3C trace context only. A registered propagator can add `baggage`
+      // (the NodeSDK default does) or vendor headers: the carrier is stored
+      // in Redis job data, so it keeps `traceparent` and `tracestate` and
+      // nothing else (ADR 0037 D6).
       const carrier: Record<string, string> = {};
-      safe(() => api.propagation.inject(ctx, carrier));
-      if (Object.keys(carrier).length > 0) return carrier;
       const spanContext = api.trace.getSpanContext(ctx);
-      if (!spanContext || !api.isSpanContextValid(spanContext)) {
-        return undefined;
-      }
-      const flags = (spanContext.traceFlags & 0xff)
-        .toString(16)
-        .padStart(2, '0');
-      carrier.traceparent = `00-${spanContext.traceId}-${spanContext.spanId}-${flags}`;
-      const state = safe(() => spanContext.traceState?.serialize());
-      if (state) carrier.tracestate = state;
+      const header =
+        (typeof injected.traceparent === 'string' &&
+          TRACEPARENT.test(injected.traceparent) &&
+          injected.traceparent) ||
+        (spanContext && w3cTraceparent(api, spanContext));
+      if (!header) return undefined;
+      carrier.traceparent = header;
+      const state =
+        typeof injected.tracestate === 'string'
+          ? injected.tracestate
+          : safe(() => spanContext?.traceState?.serialize());
+      if (state && state.length <= MAX_TRACESTATE) carrier.tracestate = state;
       return carrier;
+    });
+  }
+
+  traceparent(): string | undefined {
+    const api = this.api;
+    return safe(() => {
+      const spanContext = api.trace.getSpanContext(api.context.active());
+      return spanContext ? w3cTraceparent(api, spanContext) : undefined;
     });
   }
 
@@ -595,6 +650,15 @@ class OtelTelemetry implements Telemetry {
   observeQueueDepth(): () => void {
     return noop;
   }
+}
+
+function w3cTraceparent(
+  api: OtelApi,
+  spanContext: SpanContext,
+): string | undefined {
+  if (!api.isSpanContextValid(spanContext)) return undefined;
+  const flags = (spanContext.traceFlags & 0xff).toString(16).padStart(2, '0');
+  return `00-${spanContext.traceId}-${spanContext.spanId}-${flags}`;
 }
 
 const handles = new WeakMap<object, Telemetry>();

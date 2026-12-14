@@ -48,7 +48,16 @@ import { JOB_SCHEMA_VERSION } from '../version.js';
 import { postWebhook, type WebhookEventName } from '../webhooks/deliver.js';
 import { redactString } from '../redact.js';
 import { runCleanup } from '../retention/cleanup.js';
-import { telemetryFor } from '../telemetry/index.js';
+import { fileKindOf } from '../telemetry/attributes.js';
+import {
+  type TelemetryLink,
+  type TelemetrySpan,
+  telemetryFor,
+} from '../telemetry/index.js';
+import {
+  flushJobTraceLinks,
+  rememberJobTraceLink,
+} from '../queue/telemetry-links.js';
 import { mergePdfBuffers, splitPdfBuffer } from '../processors/pdf-tools.js';
 import { openStorage, readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
@@ -173,6 +182,8 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
   const stop = async () => {
     clearInterval(beat);
     await worker.close();
+    // Retry-link writes are fire-and-forget; give them a bounded moment.
+    await flushJobTraceLinks();
     await sql.close();
   };
   try {
@@ -236,6 +247,16 @@ export interface RunnableJob {
   attemptsMade?: number;
   /** BullMQ stall count; included so SQL attempts match public getJob. */
   stalledCounter?: number;
+  /**
+   * `queue`: taken from BullMQ, the job span starts a new trace linked to the
+   * enqueue span. `sync`: run inline by `dispatchJob`, the job span is a child
+   * of the caller's span (ADR 0037 D7). Defaults to `sync`.
+   */
+  source?: 'queue' | 'sync';
+  /** BullMQ enqueue time (epoch ms). */
+  enqueuedAt?: number;
+  /** BullMQ start time of this attempt (epoch ms). */
+  startedAt?: number;
 }
 
 /** Run one processing job on an open metadata connection. Sync tests use this instead of BullMQ. */
@@ -244,16 +265,22 @@ export function executeProcessingJob(
   job: RunnableJob,
   config: ResolvedConfig,
 ): Promise<Record<string, unknown>> {
-  return executeJob(sql, job, config);
+  return executeJob(sql, { ...job, source: job.source ?? 'sync' }, config);
 }
 
 function runnableFromBull(job: Job<ProcessingJobData>): RunnableJob {
   return {
     ...(job.id ? { id: job.id } : {}),
+    // Copied whole: `data.telemetry` (the trace carrier) stays on it.
     data: job.data,
     opts: { ...(job.opts.attempts ? { attempts: job.opts.attempts } : {}) },
     attemptsMade: job.attemptsMade,
     stalledCounter: job.stalledCounter,
+    source: 'queue',
+    ...(typeof job.timestamp === 'number' ? { enqueuedAt: job.timestamp } : {}),
+    ...(typeof job.processedOn === 'number'
+      ? { startedAt: job.processedOn }
+      : {}),
   };
 }
 
@@ -261,7 +288,164 @@ function attemptCount(job: RunnableJob): number {
   return (job.attemptsMade ?? 0) + (job.stalledCounter ?? 0) + 1;
 }
 
+/** Job types whose payload `preset` names a preset (recorded on the job span). */
+const PRESET_JOB_TYPES = new Set(['preset', 'recipe', 'transform', 'hls']);
+const MAX_JOB_LINKS = 8;
+
+/**
+ * Links for a queued job's span from the untrusted job data: the enqueue span
+ * and, for a retry, the failed attempt. Malformed entries are skipped.
+ */
+function jobLinks(value: unknown): TelemetryLink[] | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { carrier, links } = value as { carrier?: unknown; links?: unknown };
+  const out: TelemetryLink[] = [];
+  const traceCarrier = (entry: unknown): Record<string, string> | null => {
+    if (!entry || typeof entry !== 'object') return null;
+    const { traceparent, tracestate } = entry as Record<string, unknown>;
+    if (typeof traceparent !== 'string') return null;
+    return {
+      traceparent,
+      ...(typeof tracestate === 'string' ? { tracestate } : {}),
+    };
+  };
+  const enqueue = traceCarrier(carrier);
+  if (enqueue) out.push({ carrier: enqueue, type: 'enqueue' });
+  if (Array.isArray(links)) {
+    for (const entry of links.slice(0, MAX_JOB_LINKS)) {
+      const linked = traceCarrier(entry);
+      const type = (entry as Record<string, unknown> | null)?.[
+        'filevora.link.type'
+      ];
+      if (linked && (type === 'enqueue' || type === 'retry_of')) {
+        out.push({ carrier: linked, type });
+      }
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function jobSpanAttributes(
+  job: RunnableJob,
+  config: ResolvedConfig,
+  queued: boolean,
+) {
+  const data = job.data;
+  const preset = PRESET_JOB_TYPES.has(data.type)
+    ? data.payload?.preset
+    : undefined;
+  return {
+    // Messaging attributes only for a job that went through BullMQ.
+    ...(queued
+      ? {
+          'messaging.system': 'bullmq',
+          'messaging.operation.type': 'process',
+          'messaging.operation.name': 'process',
+          'messaging.destination.name': processingQueueName(
+            config.env,
+            queueScope(config),
+          ),
+          'messaging.message.id': job.id,
+        }
+      : {}),
+    'filevora.job.id': job.id,
+    'filevora.job.type': data.type,
+    'filevora.file.id': data.fileId,
+    'filevora.tenant.id': data.tenantId,
+    'filevora.job.attempt': attemptCount(job),
+    // Never payload values: only a preset name that passes the name rule.
+    'filevora.preset': typeof preset === 'string' ? preset : undefined,
+  } as const;
+}
+
+/** A finished job that did no work because it was cancelled or its file was trashed. */
+function cancelledResult(result: Record<string, unknown>): boolean {
+  return (
+    result.cancelled === true ||
+    (result.skipped === true && result.reason === 'trashed')
+  );
+}
+
+/**
+ * Run one job attempt inside `filevora.job.process` (CONSUMER, ADR 0037 D7).
+ * Queued jobs start a new trace linked to the enqueue span (and to the failed
+ * attempt for a retry); sync jobs are children of the caller's span. With
+ * telemetry off this is a direct call.
+ */
 async function executeJob(
+  sql: Sql,
+  job: RunnableJob,
+  config: ResolvedConfig,
+  retention: { retentionCleanup?: RetentionCleanupFn } = {},
+): Promise<Record<string, unknown>> {
+  const tel = telemetryFor(config);
+  if (!tel.active) return executeJobBody(sql, job, config, retention);
+  const queued = job.source === 'queue';
+  return tel.span(
+    'filevora.job.process',
+    () => jobSpanAttributes(job, config, queued),
+    (span) => tracedJobBody(sql, job, config, retention, span, queued),
+    {
+      kind: 'consumer',
+      root: queued,
+      ...(queued ? { links: jobLinks(job.data.telemetry) } : {}),
+      errorStatus: 'always',
+    },
+  );
+}
+
+async function tracedJobBody(
+  sql: Sql,
+  job: RunnableJob,
+  config: ResolvedConfig,
+  retention: { retentionCleanup?: RetentionCleanupFn },
+  span: TelemetrySpan,
+  queued: boolean,
+): Promise<Record<string, unknown>> {
+  try {
+    const result = await executeJobBody(sql, job, config, retention);
+    span.set({
+      'filevora.outcome': cancelledResult(result) ? 'cancelled' : 'succeeded',
+    });
+    return result;
+  } catch (error) {
+    // Same rule BullMQ applies: an UnrecoverableError or the last attempt
+    // ends the job. Sync mode never retries.
+    const terminal =
+      !queued ||
+      (error instanceof Error && error.name === 'UnrecoverableError') ||
+      attemptCount(job) >= (job.opts.attempts ?? 1);
+    span.set({
+      'filevora.job.terminal': terminal,
+      'filevora.outcome': terminal ? 'failed' : 'retried',
+    });
+    // Fire-and-forget: the failure reaches BullMQ without waiting on Redis.
+    if (queued && job.id && span.recording)
+      rememberFailedAttempt(config, job.id);
+    throw error;
+  }
+}
+
+/** Store the failed attempt's `traceparent` for a later retry link (D7). */
+function rememberFailedAttempt(config: ResolvedConfig, jobId: string): void {
+  const traceparent = telemetryFor(config).traceparent();
+  // Sampled spans only: an unsampled span is never exported, so a link to it
+  // would point nowhere.
+  const flags = Number.parseInt(traceparent?.slice(-2) ?? '', 16);
+  if (!traceparent || !(flags & 1)) return;
+  rememberJobTraceLink(
+    {
+      env: config.env,
+      redisUrl: config.queue.redisUrl,
+      scope: queueScope(config),
+      failedRetentionDays: config.jobs.failedRetentionDays,
+    },
+    jobId,
+    traceparent,
+  );
+}
+
+async function executeJobBody(
   sql: Sql,
   job: RunnableJob,
   config: ResolvedConfig,
@@ -407,6 +591,11 @@ async function executeJobInner(
           const terminal = unrecoverable || made >= (job.opts.attempts ?? 1);
           const raw =
             error instanceof Error ? error.message : 'Webhook delivery failed.';
+          telemetryFor(config).setAttributes({
+            'filevora.error.code': isFileSdkError(error)
+              ? error.code
+              : 'WEBHOOK_DELIVERY_FAILED',
+          });
           await touchJobRow(sql, jobId, {
             state: terminal ? 'failed' : 'queued',
             attempts: made,
@@ -469,6 +658,9 @@ async function executeJobInner(
       [data.fileId],
     );
     if (!file) throw fail('NOT_FOUND');
+    telemetryFor(config).setAttributes({
+      'filevora.file.kind': fileKindOf(file.detected_mime),
+    });
     // Trash cancels queue jobs; skip any race where the worker already claimed work.
     if (file.trashed_at) {
       return { skipped: true, reason: 'trashed' };
@@ -889,6 +1081,11 @@ async function executeJobInner(
     if (data.type === 'describe') {
       // Description failures are recorded by runAssetDescription; anything
       // that escapes it fails the job row but never the file's processing.
+      telemetryFor(config).setAttributes({
+        'filevora.error.code': isFileSdkError(error)
+          ? error.code
+          : 'DESCRIPTION_FAILED',
+      });
       if (jobId) {
         await touchJobRow(sql, jobId, {
           state: 'failed',
@@ -936,6 +1133,9 @@ async function handleJobFailure(
   const sdk = isFileSdkError(error)
     ? error
     : fail('FFMPEG_FAILED', { message: 'The job failed.' });
+  // The rethrown error below is a plain Error: the job span takes its
+  // `error.type` from this code (never the message).
+  telemetryFor(config).setAttributes({ 'filevora.error.code': sdk.code });
   const attempts = job.opts.attempts ?? 1;
   const made = attemptCount(job);
   const terminal = !sdk.retryable || made >= attempts;

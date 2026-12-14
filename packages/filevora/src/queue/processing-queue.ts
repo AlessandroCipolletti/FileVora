@@ -4,6 +4,8 @@ import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { fail, isFileSdkError } from '../errors/error.js';
 import { estimateRemainingMs } from '../progress/estimate.js';
+import { currentTelemetry, telemetryFor } from '../telemetry/index.js';
+import type { ResolvedTelemetry } from '../telemetry/types.js';
 import type { ProcessingJobData } from './job-data.js';
 
 export const PROCESSING_QUEUE = 'filevora-processing';
@@ -155,6 +157,14 @@ export async function enqueueProcessingJob(input: {
    * The host DB (`filevora_jobs`) keeps durable history (ADR 0035).
    */
   failedRetentionDays?: number;
+  /** Extra span links for the job span (a retry's failed attempt, ADR 0037 D7). */
+  links?: Array<Record<string, string>>;
+  /**
+   * Resolved config whose telemetry handle traces the enqueue (structural, so
+   * these declarations never reach the telemetry facade). Defaults to the
+   * handle carried by the active context.
+   */
+  telemetryConfig?: { env: string; telemetry: ResolvedTelemetry };
 }): Promise<string> {
   const data: ProcessingJobData = {
     fileId: input.fileId,
@@ -167,10 +177,53 @@ export async function enqueueProcessingJob(input: {
     env: input.env,
     redisUrl: input.redisUrl,
   });
-  const queue = await processingQueue(
-    url,
-    processingQueueName(input.env, input.scope),
+  const queueName = processingQueueName(input.env, input.scope);
+  const queue = await processingQueue(url, queueName);
+  const tel = input.telemetryConfig
+    ? telemetryFor(input.telemetryConfig)
+    : currentTelemetry();
+  // Telemetry off: the job data is exactly the pre-1.5.0 shape.
+  if (!tel.active) return addProcessingJob(queue, input, data);
+  return tel.span(
+    'filevora.job.enqueue',
+    () => ({
+      'messaging.system': 'bullmq',
+      'messaging.operation.type': 'send',
+      'messaging.operation.name': 'add',
+      'messaging.destination.name': queueName,
+      'messaging.message.id': input.id,
+      'filevora.job.id': input.id,
+      'filevora.job.type': input.type,
+      'filevora.file.id': input.fileId,
+      'filevora.tenant.id': input.tenantId,
+    }),
+    (span) => {
+      // Only the W3C trace context: never ids, attrs, or payload values.
+      const carrier = span.recording ? tel.injectCarrier() : undefined;
+      const links = input.links?.length ? input.links : undefined;
+      if (carrier || links) {
+        data.telemetry = {
+          ...(carrier ? { carrier } : {}),
+          ...(links ? { links } : {}),
+        };
+      }
+      return addProcessingJob(queue, input, data);
+    },
+    { kind: 'producer' },
   );
+}
+
+async function addProcessingJob(
+  queue: Queue<ProcessingJobData>,
+  input: {
+    id: string;
+    type: string;
+    maxAttempts: number;
+    backoffMs: number;
+    failedRetentionDays?: number;
+  },
+  data: ProcessingJobData,
+): Promise<string> {
   let current: Awaited<ReturnType<typeof queue.getJob>>;
   try {
     current = await queue.getJob(input.id);

@@ -4,7 +4,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import { context, ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
+import {
+  context,
+  propagation,
+  ROOT_CONTEXT,
+  SpanKind,
+  trace,
+} from '@opentelemetry/api';
+import {
+  CompositePropagator,
+  W3CBaggagePropagator,
+  W3CTraceContextPropagator,
+} from '@opentelemetry/core';
 import { redactConfig, resolveConfig } from '../dist/config/load.js';
 import { ENV_OPTION_MAP } from '../dist/config/schema.js';
 import { ERROR_CATALOG } from '../dist/errors/catalog.js';
@@ -545,6 +556,100 @@ describe('fail() rules (D15)', () => {
     assert.equal(dump.includes('secret path'), false);
     assert.equal(dump.includes('y.png'), false);
   });
+
+  test("errorStatus 'always': a thrown 4xx is ERROR, a plain error takes the code set before it", async () => {
+    const handle = handleWith({ tracerProvider: tracing.provider });
+    await assert.rejects(
+      handle.span(
+        'filevora.job.process',
+        {},
+        () => {
+          throw fail('NOT_FOUND');
+        },
+        { errorStatus: 'always' },
+      ),
+    );
+    await assert.rejects(
+      handle.span(
+        'filevora.job.process',
+        {},
+        (span) => {
+          span.set({ 'filevora.error.code': 'FFMPEG_NOT_FOUND' });
+          throw new Error('FFMPEG_NOT_FOUND: /secret/bin/ffmpeg missing');
+        },
+        { errorStatus: 'always' },
+      ),
+    );
+    const [notFound, wrapped] = tracing.spans();
+    assert.ok(notFound && wrapped);
+    assert.equal(notFound.status.code, 2);
+    assert.equal(notFound.attributes['error.type'], 'NOT_FOUND');
+    assert.equal(wrapped.status.code, 2);
+    assert.equal(wrapped.attributes['error.type'], 'FFMPEG_NOT_FOUND');
+    const exception = wrapped.events.find(
+      (event) => event.name === 'exception',
+    );
+    assert.equal(
+      exception?.attributes?.['exception.message'],
+      ERROR_CATALOG.FFMPEG_NOT_FOUND.message,
+    );
+    assert.equal(JSON.stringify(wrapped.events).includes('/secret'), false);
+  });
+
+  test("errorStatus 'always': CANCELLED stays UNSET with outcome cancelled", async () => {
+    const handle = handleWith({ tracerProvider: tracing.provider });
+    await assert.rejects(
+      handle.span(
+        'filevora.job.process',
+        {},
+        () => {
+          throw fail('CANCELLED');
+        },
+        { errorStatus: 'always' },
+      ),
+    );
+    const [span] = tracing.spans();
+    assert.ok(span);
+    assert.equal(span.status.code, 0);
+    assert.equal(span.attributes['filevora.outcome'], 'cancelled');
+    assert.equal(span.attributes['error.type'], undefined);
+    assert.equal(span.events.length, 0);
+  });
+
+  test('a root span starts a new trace and does not inherit the operation span', async () => {
+    const handle = handleWith({ tracerProvider: tracing.provider });
+    let traceparent: string | undefined;
+    await handle.operation('upload.complete', {}, async () => {
+      await handle.span(
+        'filevora.job.process',
+        {},
+        async () => {
+          traceparent = handle.traceparent();
+          // No operation span to reuse inside a new trace: a new one starts.
+          await handle.operation('file.read', {}, () => undefined);
+        },
+        { kind: 'consumer', root: true },
+      );
+    });
+    const op = tracing
+      .spans()
+      .find((span) => span.name === 'filevora.upload.complete');
+    const job = tracing
+      .spans()
+      .find((span) => span.name === 'filevora.job.process');
+    const read = tracing
+      .spans()
+      .find((span) => span.name === 'filevora.file.read');
+    assert.ok(op && job && read);
+    assert.equal(job.parentSpanContext, undefined);
+    assert.notEqual(job.spanContext().traceId, op.spanContext().traceId);
+    assert.equal(read.parentSpanContext?.spanId, job.spanContext().spanId);
+    assert.equal(
+      traceparent,
+      `00-${job.spanContext().traceId}-${job.spanContext().spanId}-01`,
+    );
+    assert.equal(NOOP_TELEMETRY.traceparent(), undefined);
+  });
 });
 
 describe('attribute filter', () => {
@@ -748,6 +853,46 @@ describe('carriers and links', () => {
     assert.equal(link.traceId, traceId);
     assert.equal(link.spanId, spanId);
     assert.equal(link.traceFlags, 1);
+  });
+
+  test('injectCarrier keeps W3C trace context only: no baggage, no vendor headers', async () => {
+    propagation.setGlobalPropagator(
+      new CompositePropagator({
+        propagators: [
+          new W3CTraceContextPropagator(),
+          new W3CBaggagePropagator(),
+          {
+            inject: (_ctx, carrier, setter) =>
+              setter.set(carrier, 'x-vendor-trace', 'vendor'),
+            extract: (ctx) => ctx,
+            fields: () => ['x-vendor-trace'],
+          },
+        ],
+      }),
+    );
+    try {
+      const handle = handleWith({ tracerProvider: tracing.provider });
+      const baggage = propagation.createBaggage({
+        'user.email': { value: 'someone@example.com' },
+      });
+      let carrier: Record<string, string> | undefined;
+      await context.with(
+        propagation.setBaggage(context.active(), baggage),
+        () =>
+          handle.span('filevora.job.enqueue', {}, () => {
+            carrier = handle.injectCarrier();
+          }),
+      );
+      const [span] = tracing.spans();
+      assert.ok(span && carrier);
+      assert.deepEqual(Object.keys(carrier), ['traceparent']);
+      assert.equal(
+        carrier.traceparent,
+        `00-${span.spanContext().traceId}-${span.spanContext().spanId}-01`,
+      );
+    } finally {
+      propagation.disable();
+    }
   });
 
   test('outside a span there is nothing to carry', () => {

@@ -125,6 +125,9 @@ importers:
       '@opentelemetry/context-async-hooks':
         specifier: ^3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core':
+        specifier: ^3.1.2
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-metrics':
         specifier: ^3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)

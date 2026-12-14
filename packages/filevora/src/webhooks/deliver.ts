@@ -94,6 +94,9 @@ export async function enqueueWebhookJob(input: {
       descriptor: safeJobDescriptor('webhook', payload),
     }).catch(() => undefined);
   }
+  // Telemetry (ADR 0037): no handle passed on purpose. Runs in the context of
+  // the request or job that recorded the event (`currentTelemetry()`), so the
+  // webhook job's span links back to it through its enqueue span.
   await enqueueProcessingJob({
     env: input.config.env,
     redisUrl: input.config.queue.redisUrl,

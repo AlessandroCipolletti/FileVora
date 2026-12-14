@@ -118,6 +118,9 @@ export async function enqueueAssetDescription(
     requestedBy: options.requestedBy,
     descriptor: safeJobDescriptor('describe', payload),
   }).catch(() => undefined);
+  // Telemetry (ADR 0037): no handle passed on purpose. Called from a request
+  // or from a job span, so `currentTelemetry()` gives the enqueue span that
+  // parent and the description job's span links back to it.
   await enqueueProcessingJob({
     ...target,
     id: jobId,
