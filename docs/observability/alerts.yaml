@@ -1,0 +1,99 @@
+# Prometheus alerting rules for Filevora metrics (experimental, ADR 0037).
+#
+# Metric and label names assume the default OTLP -> Prometheus translation
+# (UnderscoreEscapingWithSuffixes in the Prometheus OTLP receiver and in the
+# OpenTelemetry Collector `prometheus` exporter): dots become underscores, the
+# unit `s` adds `_seconds`, `By` adds `_bytes`, counters add `_total`, and
+# annotation units such as `{job}` add nothing. See
+# docs/observability.md#dashboards-and-alerts before changing them.
+#
+# Thresholds are starting points. Values marked PLACEHOLDER depend on your
+# traffic: tune them before routing these alerts to a pager. Ratio alerts also
+# require a minimum volume (`and ... >= N`), so 0/0 never fires and one failure
+# on a quiet instance does not page. The rules aggregate across every `job`; add
+# `job` to the `by (...)` clauses when one Prometheus scrapes several Filevora
+# deployments. Every `expr` is a single line (docs tests check the metric and
+# label names against the catalog). Check the file with
+# `promtool check rules docs/observability/alerts.yaml` after editing it.
+groups:
+  - name: filevora
+    rules:
+      - alert: FilevoraJobFailureRatioHigh
+        # Terminal outcomes only (`retried` attempts are not failures yet); `lost`
+        # comes from reconciliation. PLACEHOLDER minimum volume: 5 jobs in 15m.
+        expr: sum by (filevora_job_type) (rate(filevora_job_count_total{filevora_outcome=~"failed|lost"}[15m])) / sum by (filevora_job_type) (rate(filevora_job_count_total{filevora_outcome=~"succeeded|failed|cancelled|lost"}[15m])) > 0.05 and sum by (filevora_job_type) (increase(filevora_job_count_total{filevora_outcome=~"succeeded|failed|cancelled|lost"}[15m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'More than 5% of {{ $labels.filevora_job_type }} jobs failed or were lost over 15 minutes.'
+          description: 'Ratio {{ $value | humanizePercentage }}. Group the failures by filevora_error_code in the dashboard (Job failures by type and error code).'
+          runbook_url: https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/observability.md#filevorajobfailureratiohigh
+
+      - alert: FilevoraQueueBacklog
+        # PLACEHOLDER: 100 waiting jobs. Pick a value your workers clear within a few minutes.
+        expr: max(filevora_queue_depth{filevora_queue_state="waiting"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'More than 100 Filevora jobs have been waiting for 10 minutes.'
+          description: 'Waiting jobs: {{ $value }}. Uses max because every worker reports the same queue.'
+          runbook_url: https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/observability.md#filevoraqueuebacklog
+
+      - alert: FilevoraJobWaitHigh
+        # Observed when an attempt starts: a fully stalled queue records no wait and
+        # is caught by FilevoraQueueBacklog instead.
+        expr: histogram_quantile(0.95, sum by (le, filevora_job_type) (rate(filevora_job_wait_seconds_bucket[15m]))) > 300
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'p95 queue wait of {{ $labels.filevora_job_type }} jobs is above 5 minutes.'
+          description: 'p95 wait {{ $value | humanizeDuration }}. Retry backoff is included in the wait.'
+          runbook_url: https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/observability.md#filevorajobwaithigh
+
+      - alert: FilevoraStorageErrorRatioHigh
+        # PLACEHOLDER minimum volume: 100 S3 calls in 10m, so a single error on a quiet
+        # instance does not page.
+        expr: sum(rate(filevora_storage_operation_duration_seconds_count{filevora_outcome="error"}[10m])) / sum(rate(filevora_storage_operation_duration_seconds_count[10m])) > 0.01 and sum(increase(filevora_storage_operation_duration_seconds_count[10m])) >= 100
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'More than 1% of Filevora S3 calls failed over 10 minutes.'
+          description: 'Error ratio {{ $value | humanizePercentage }}. The dashboard splits it by filevora_storage_operation.'
+          runbook_url: https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/observability.md#filevorastorageerrorratiohigh
+
+      - alert: FilevoraWebhookFailureRatioHigh
+        # PLACEHOLDER minimum volume: 10 deliveries in 15m.
+        expr: sum(rate(filevora_webhook_delivery_count_total{filevora_outcome="failed"}[15m])) / sum(rate(filevora_webhook_delivery_count_total[15m])) > 0.1 and sum(increase(filevora_webhook_delivery_count_total[15m])) >= 10
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'More than 10% of Filevora webhook deliveries failed over 15 minutes.'
+          description: 'Failure ratio {{ $value | humanizePercentage }}. Blocked targets and network errors have no status class.'
+          runbook_url: https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/observability.md#filevorawebhookfailureratiohigh
+
+      - alert: FilevoraQuotaRejectionsSpike
+        # Informational. PLACEHOLDER: at least 10 rejections and 3x the daily average rate.
+        expr: sum by (filevora_quota_source) (rate(filevora_quota_rejections_total[15m])) > 3 * sum by (filevora_quota_source) (rate(filevora_quota_rejections_total[1d])) and sum by (filevora_quota_source) (increase(filevora_quota_rejections_total[15m])) >= 10
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: 'Quota rejections ({{ $labels.filevora_quota_source }}) are more than 3x the daily average.'
+          description: 'Usually users at their limit, not an outage. Check which tenants are affected in your own usage data.'
+          runbook_url: https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/observability.md#filevoraquotarejectionsspike
+
+      - alert: FilevoraDelivery5xxRatioHigh
+        # PLACEHOLDER minimum volume: 100 requests in 10m.
+        expr: sum(rate(filevora_delivery_count_total{filevora_status_class="5xx"}[10m])) / sum(rate(filevora_delivery_count_total[10m])) > 0.01 and sum(increase(filevora_delivery_count_total[10m])) >= 100
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'More than 1% of Filevora delivery requests returned 5xx over 10 minutes.'
+          description: '5xx ratio {{ $value | humanizePercentage }}. The dashboard splits it by filevora_delivery_kind.'
+          runbook_url: https://github.com/AlessandroCipolletti/Filevora/blob/master/docs/observability.md#filevoradelivery5xxratiohigh

@@ -54,7 +54,8 @@ Only when the host runs OpenTelemetry (**experimental**, [docs/agents/observabil
 - Sampling: parent-based ratio for requests; a higher ratio in workers, whose job spans start new traces ([Sampling](../observability.md#sampling)).
 - Privacy flags are a decision, not a default change: `FILEVORA_OTEL_RECORD_TENANT` and `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE` stay `false` unless the user accepts tenant ids in traces and the metric cost; `FILEVORA_OTEL_PROPAGATE_WEBHOOKS` stays `false` unless receivers should see trace ids.
 - Dashboards aggregate `filevora.queue.depth` with `max`, exclude `filevora.processing.step="s3"` when summing processing time, and expect one `delayed` job (the retention scheduler).
-- Alert at least on the job failure ratio (`filevora.job.count` with `filevora.outcome="failed"`), waiting queue depth growth, webhook failures (`filevora.webhook.delivery.count`), quota rejections, and delivery 5xx (`filevora.delivery.count`).
+- Alert at least on the job failure ratio (`filevora.job.count` with `filevora.outcome` `failed` or `lost`), waiting queue depth growth, webhook failures (`filevora.webhook.delivery.count`), quota rejections, and delivery 5xx (`filevora.delivery.count`). Ready-made: [Grafana dashboard](../observability/grafana-dashboard.json) and [Prometheus alert rules](../observability/alerts.yaml) (default OTLP → Prometheus names, thresholds marked `PLACEHOLDER` to tune; [details](../observability.md#dashboards-and-alerts)).
+- Overhead is measured in [docs/benchmarks/observability.md](../benchmarks/observability.md); size nothing extra for the API without an SDK.
 
 ## Upload safety, retention, trash, and webhooks
 

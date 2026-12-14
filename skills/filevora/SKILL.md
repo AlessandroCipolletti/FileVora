@@ -79,6 +79,24 @@ Tell the user HLS output is experimental before wiring it in. Full agent guide: 
 - Never cache the master URL past `expiresAt`; refresh it and on a fatal 403.
 - Never download or bundle FFmpeg. If `doctor` reports `ffmpeg-hls` as `warn`, report what is missing.
 
+## Observability (experimental)
+
+Propose it only when the host already runs OpenTelemetry (`@opentelemetry/sdk-node`, `instrumentation.ts`, `@vercel/otel`, an `--import ./otel-setup.mjs`) or the user asks for traces or metrics; say it is experimental first. Full agent guide: [docs/agents/observability.md](../../docs/agents/observability.md).
+
+1. Install the peer `@opentelemetry/api` next to `filevora`. The SDK and exporters stay in the host's bootstrap; if the host has none, ask the user which backend they use before adding one.
+2. Host: register the SDK before the app loads (`node --import ./otel-setup.mjs`, Next.js `instrumentation.ts`).
+3. Workers: `filevora worker --telemetry-setup ./otel-setup.mjs`, or `FILEVORA_TELEMETRY_SETUP` (also the autospawned child), or `NODE_OPTIONS=--import=...`; exactly one.
+4. Add the redaction span processor for the host's HTTP, undici/fetch, AWS SDK, and Redis instrumentation ([example](../../docs/observability.md#redacting-the-hosts-own-instrumentation)).
+5. Check `filevora doctor` (`otel-api`, `otel-providers`, `otel-worker-setup` pass).
+6. Offer the [Grafana dashboard](../../docs/observability/grafana-dashboard.json) and [alert rules](../../docs/observability/alerts.yaml); they assume the default OTLP → Prometheus names ([details](../../docs/observability.md#dashboards-and-alerts)). Overhead numbers: [benchmark](../../docs/benchmarks/observability.md).
+
+Never:
+
+- Never enable `metricTenantAttribute` or `recordTenant` (`FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE`, `FILEVORA_OTEL_RECORD_TENANT`) without the user's decision.
+- Never add exporters, processors, or providers inside Filevora options; they belong in the host setup module.
+- Never put tokens, signed URLs, object keys, filenames, or webhook URLs into custom span attributes.
+- Never assume a trace continues across the queue without the worker setup; check `otel-worker-setup`.
+
 ## References
 
 - [Tenant mapping and authentication](references/tenant-auth.md)
@@ -93,6 +111,6 @@ Tell the user HLS output is experimental before wiring it in. Full agent guide: 
 - [Jobs (agent)](../../docs/agents/jobs.md) · [full guide](../../docs/jobs.md)
 - [Event log (agent)](../../docs/agents/events.md) · [full guide](../../docs/events.md)
 - [HLS output, experimental (agent)](../../docs/agents/hls.md) · [full guide](../../docs/hls.md) · [benchmark](../../docs/benchmarks/hls.md)
-- [Observability, experimental (agent)](../../docs/agents/observability.md) · [full guide](../../docs/observability.md) · [catalog](../../docs/reference/telemetry.md)
+- [Observability, experimental (agent)](../../docs/agents/observability.md) · [full guide](../../docs/observability.md) · [catalog](../../docs/reference/telemetry.md) · [dashboard and alerts](../../docs/observability.md#dashboards-and-alerts) · [benchmark](../../docs/benchmarks/observability.md)
 - [Stability policy](../../docs/stability.md)
 - [Migrating to 1.0](../../docs/migrating-to-1.0.md)

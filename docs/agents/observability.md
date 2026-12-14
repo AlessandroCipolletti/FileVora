@@ -23,6 +23,7 @@
 4. If the host enables HTTP, undici/fetch, AWS SDK, or Redis instrumentation, add the redaction: [docs/observability.md#redacting-the-hosts-own-instrumentation](../observability.md#redacting-the-hosts-own-instrumentation). This is mandatory: generic HTTP instrumentation records `/content/{token}` paths, and outgoing spans record object keys and webhook URLs.
 5. Keep the privacy defaults unless the user decides otherwise: `FILEVORA_OTEL_RECORD_IDS=true`, `FILEVORA_OTEL_RECORD_TENANT=false`, `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE=false`, `FILEVORA_OTEL_SEGMENT_SPANS=false`, `FILEVORA_OTEL_PROPAGATE_WEBHOOKS=false`.
 6. Verify (below).
+7. Dashboards and alerts, if the user runs Prometheus or Grafana: import [docs/observability/grafana-dashboard.json](../observability/grafana-dashboard.json) and load [docs/observability/alerts.yaml](../observability/alerts.yaml). Both assume the default OTLP → Prometheus translation (`filevora_upload_count_total`, `filevora_job_duration_seconds_bucket`); with another translation strategy adjust the names ([details](../observability.md#dashboards-and-alerts)). Tune the `PLACEHOLDER` thresholds with the user.
 
 ## Verify
 

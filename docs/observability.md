@@ -14,6 +14,7 @@ Short agent version: [docs/agents/observability.md](agents/observability.md). Ge
 - [Trace model](#trace-model)
 - [Spans](#spans)
 - [Metrics](#metrics)
+- [Dashboards and alerts](#dashboards-and-alerts)
 - [Privacy](#privacy)
 - [Redacting the host's own instrumentation](#redacting-the-hosts-own-instrumentation)
 - [Cardinality and cost](#cardinality-and-cost)
@@ -305,7 +306,7 @@ Notes:
 
 ## Metrics
 
-All metrics use UCUM units and explicit histogram bucket advice; hosts can override buckets with Views or use exponential histograms. Prometheus-style names depend on your exporter or collector (dots become underscores and unit suffixes are added, for example `filevora_job_duration_seconds`).
+All metrics use UCUM units and explicit histogram bucket advice; hosts can override buckets with Views or use exponential histograms. Prometheus-style names depend on your exporter or collector (dots become underscores and unit suffixes are added, for example `filevora_job_duration_seconds`; see [Dashboards and alerts](#dashboards-and-alerts)).
 
 | Metric | Instrument | Unit | Attributes | Meaning |
 | --- | --- | --- | --- | --- |
@@ -334,6 +335,68 @@ Read these before building dashboards and alerts:
 - **Bucket boundaries.** Durations (`upload.duration`, `job.duration`, `job.wait`, `processing.step.duration`): 5 ms to 4 h (`0.005 … 14400` s). Storage: 1 ms to 60 s. Upload size: 1 KiB to 10 GiB. Attempts: 1, 2, 3, 4, 5, 10, 20. The exact lists are in `filevora manifest --json` (`catalog.telemetry.metrics[].buckets`).
 - **Tenant.** `filevora.tenant.id` appears on metric points only with `metricTenantAttribute` ([Cardinality](#cardinality-and-cost)), on upload, quota, job, trash, and event metrics. Delivery, storage, step, webhook, and queue metrics never have it.
 - **No ids.** File ids, job ids, user or owner ids, event ids, and route parameters are never metric attributes.
+
+## Dashboards and alerts
+
+Two ready-made files, built only from the metrics above (experimental, like the metrics they read):
+
+- [docs/observability/grafana-dashboard.json](observability/grafana-dashboard.json): a Grafana dashboard (schema 39, import it under **Dashboards → New → Import**). Variables: `datasource` (any Prometheus-compatible source: Prometheus, Mimir, Thanos, Grafana Cloud), `job`, and `instance`. Rows: uploads, jobs and queue, processing and storage, delivery, webhooks/quotas/trash/events, and a collapsed **Tenant (requires metricTenantAttribute)** row that stays empty unless you turned that flag on.
+- [docs/observability/alerts.yaml](observability/alerts.yaml): Prometheus alerting rules (one `filevora` group): job failure ratio, waiting queue depth, p95 job wait, storage error ratio, webhook failure ratio, quota rejection spikes (informational), and delivery 5xx ratio. Thresholds marked `PLACEHOLDER` depend on your traffic. Each rule has a `summary` and a `runbook_url` pointing to [Alert runbooks](#alert-runbooks).
+
+Neither file is in the npm package; copy them from the repository at the tag of the Filevora version you run. Tests check every metric and label name in both files against the catalog, check that every catalog metric has a panel, and check that no query uses a file, job, or user id.
+
+### Prometheus names
+
+The files assume the **default OTLP → Prometheus translation**, `UnderscoreEscapingWithSuffixes`. It is the default `otlp.translation_strategy` of Prometheus's own OTLP receiver (`--web.enable-otlp-receiver`) and the default `translation_strategy` of the OpenTelemetry Collector `prometheus` exporter; the Collector `prometheusremotewrite` exporter does the same with `add_metric_suffixes: true` (its default):
+
+- Dots and other characters Prometheus does not allow become `_`, in metric names and in attribute (label) names: `filevora.upload.mode` → `filevora_upload_mode`.
+- The UCUM unit becomes a suffix unless the name already ends with it: `s` → `_seconds`, `By` → `_bytes`. Annotation units in braces (`{upload}`, `{job}`, `{request}`) add nothing.
+- Counters get `_total`; histograms are exposed as `_bucket`, `_sum`, and `_count`; the gauge keeps its name.
+- `service.name` (with `service.namespace/` in front when set) becomes the `job` label, and `service.instance.id` becomes `instance`.
+- When Prometheus *scrapes* the Collector `prometheus` exporter, set `honor_labels: true` on that scrape job; otherwise Prometheus replaces `job` and `instance` with the Collector's own and keeps the originals as `exported_job` and `exported_instance`, and the dashboard's `job` variable lists only the Collector. Pushing through the OTLP receiver or remote write has no such rewrite.
+
+| Catalog metric | Prometheus series |
+| --- | --- |
+| `filevora.upload.count` (counter, `{upload}`) | `filevora_upload_count_total` |
+| `filevora.upload.size` (histogram, `By`) | `filevora_upload_size_bytes_bucket` (`_sum`, `_count`) |
+| `filevora.job.duration` (histogram, `s`) | `filevora_job_duration_seconds_bucket` |
+| `filevora.job.attempts` (histogram, `{attempt}`) | `filevora_job_attempts_bucket` |
+| `filevora.queue.depth` (gauge, `{job}`) | `filevora_queue_depth` |
+| `filevora.delivery.bytes` (counter, `By`) | `filevora_delivery_bytes_total` |
+
+If your pipeline uses another strategy, adjust the queries: `UnderscoreEscapingWithoutSuffixes` (or `add_metric_suffixes: false`) drops `_total`, `_seconds`, and `_bytes`; `NoUTF8EscapingWithSuffixes` and `NoTranslation` keep the dots (`{"filevora.upload.count_total"}` style UTF-8 selectors). A Collector `namespace` option adds a prefix. Exponential (native) histograms configured through Views have no `_bucket` series: use `histogram_quantile` on the native histogram instead.
+
+How the panels follow the [notes above](#metrics): queue depth is `max by (filevora_queue_state)`, never a sum; processing step panels filter `filevora_processing_step!="s3"` (S3 time is in the storage panels); delivery panels show HTTP requests only. Ratio alerts also need a minimum volume (`and sum(increase(...)) >= N`, a placeholder), so a quiet instance does not page on one failure. Before shipping edited rules, run `promtool check rules docs/observability/alerts.yaml`.
+
+### Alert runbooks
+
+#### FilevoraJobFailureRatioHigh
+
+More than 5% of terminal job outcomes of one `filevora.job.type` are `failed` or `lost` over 15 minutes (at least 5 jobs; `retried` attempts do not count). Open the "Job failures by type and error code" panel and look up the `filevora_error_code` in the error pages (`docs/errors/<CODE>.md`); `lost` jobs carry `TIMEOUT` or `NOT_FOUND` from reconciliation (a worker died or Redis lost the job). `filevora doctor` finds missing FFmpeg or pdftoppm on workers; `filevora jobs list --tenant <id> --state failed` shows the jobs. Fix the cause, then retry them (`filevora jobs retry --failed --tenant <id>` or `--all-tenants`, optionally `--error-code <CODE> --dry-run` first, or `files.retryJobs`, [docs/jobs.md](jobs.md)). With traces, filter `filevora.job.process` spans by `filevora.outcome=failed`.
+
+#### FilevoraQueueBacklog
+
+The `waiting` queue has stayed above the threshold for 10 minutes: workers are down, too few, or stuck on long jobs. Check that workers run (`filevora doctor` → Redis, `otel-worker-setup`), compare `filevora.job.duration` with the arrival rate, and scale workers or `FILEVORA_WORKER_CONCURRENCY`. One `delayed` job is normal (the retention scheduler).
+
+#### FilevoraJobWaitHigh
+
+p95 time between enqueue and start of an attempt is above 5 minutes. Same causes as the backlog alert; retry backoff counts as wait, so many `retried` outcomes in "Job throughput" also raise it.
+
+#### FilevoraStorageErrorRatioHigh
+
+More than 1% of S3 calls failed over 10 minutes. Check the storage endpoint, credentials, and bucket (`filevora doctor` → S3) and the "Storage error ratio by operation" panel. Uploads and delivery fail with `STORAGE_UNAVAILABLE` while this lasts.
+
+#### FilevoraWebhookFailureRatioHigh
+
+More than 10% of webhook POSTs failed over 15 minutes. Failures without a status class are blocked targets or network errors; `4xx`/`5xx` come from the receiver. Fix the receiver, then replay the missed events (`filevora events replay`, [docs/reference/cli.md](reference/cli.md)). Doctor reports recent webhook delivery failures.
+
+#### FilevoraQuotaRejectionsSpike
+
+Informational: quota rejections are at least 3x their daily average. Usually tenants at their limit after a usage burst or a policy change (`quota_source="policy"`), or a configured quota that is too low (`"config"`). Check your quota policy and `files.getUsage`.
+
+#### FilevoraDelivery5xxRatioHigh
+
+More than 1% of delivery requests returned 5xx over 10 minutes. Usually storage (see the storage alert) or the database. Check "Delivery requests by kind and status class" for the affected kind, and the host's own HTTP server logs.
 
 ## Privacy
 
@@ -494,6 +557,16 @@ Filevora's `filevora.delivery.serve` spans then become root spans (still without
 - **SDK registered:** the cost of your SDK and exporter for the spans and points listed above. Export is asynchronous and never blocks a request or a job; a failing exporter never fails one.
 
 These modes are covered by tests that run every flow without the API (resolution blocked), with the API and no SDK, and with throwing providers, propagators, processors, and exporters, and compare the results with a telemetry-off baseline.
+
+Measured on the maintainer's machine (Apple M5 Max, Node 26, indicative; [docs/benchmarks/observability.md](benchmarks/observability.md), script `scripts/bench-telemetry.ts`):
+
+| Mode | Per span | Per metric call site | Upload and delivery throughput |
+| --- | ---: | ---: | --- |
+| API not installed | ≈ 87 ns (same as a bare `await`) | ≈ 4 ns | baseline |
+| API, no SDK | ≈ 0.46 µs (+0.38 µs) | ≈ 20 ns | −2 to −3% (within noise) |
+| SDK, 10% sampling, no-op exporters | ≈ 1.2 µs | ≈ 0.36 µs | −4% uploads, −6.5% deliveries on an in-memory harness |
+
+**Bound:** with the API installed and no SDK, Filevora adds less than 0.5 µs per span and keeps request throughput within ±3% of a host without the API. A CI test fails above 20 µs per call (a loose guard against gross regressions that holds on loaded CI runners, not the measured value).
 
 ## Configuration
 

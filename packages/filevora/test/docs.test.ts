@@ -413,6 +413,10 @@ test('every experimental feature in capabilities.json is explicitly labeled expe
           file: 'adr/0037-observability-opentelemetry.md',
           re: /^# ADR 0037: Experimental OpenTelemetry observability/m,
         },
+        {
+          file: 'docs/benchmarks/observability.md',
+          re: /^# Observability overhead benchmark \(experimental\)/m,
+        },
       ],
     },
   };
