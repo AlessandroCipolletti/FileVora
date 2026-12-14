@@ -10,7 +10,7 @@
 | Short clips (< ~1 min), downloads, one playable MP4 | Keep `web-optimized` / `video-720p` / `media-library`; HLS adds cost for nothing |
 | Poster or scrubbing thumbnails too | Custom preset combining `video.hls` with `video.poster` / `video.sprite`, or a second transform; scrubbing = `sprites` (`sprite-vtt`) |
 
-Needs FFmpeg ≥ 4.2 (6.1+ recommended) with `hls` muxer + fMP4, `libx264`, `aac` on the worker. Check `npx filevora doctor --json` (`ffmpeg-hls`, `hls-limits`).
+Needs FFmpeg ≥ 4.2 (6.1+ recommended) with `hls` muxer + fMP4, `libx264`, `aac` on the worker. Check `npx filevora doctor --json` (`ffmpeg-hls`, `hls-limits`, `hls-schema`). With `FILEVORA_AUTO_MIGRATE=false`, run `npx filevora migrate` first: HLS needs the 1.4.0 column `filevora_asset_versions.metadata_json`.
 
 ## Exact calls
 

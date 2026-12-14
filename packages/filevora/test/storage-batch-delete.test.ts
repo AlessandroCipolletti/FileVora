@@ -304,6 +304,40 @@ test('a refused DeleteObjects request reports every key, redacted, without throw
   }
 });
 
+test('a custom driver whose deleteObjects throws gets every key reported, redacted', async () => {
+  let calls = 0;
+  const driver = {
+    async deleteObjects() {
+      calls += 1;
+      throw new Error('batch refused for AKIAABCDEFGHIJKLMNOP');
+    },
+    async deleteObject() {
+      throw new Error('deleteObject must not be called after deleteObjects');
+    },
+  } as unknown as StorageDriver;
+  const result = await deleteKeys(driver, [
+    't/a.bin',
+    't/b.bin',
+    't/a.bin',
+    '',
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(result.deleted, 0);
+  assert.deepEqual(
+    result.errors.map((error) => error.key),
+    ['t/a.bin', 't/b.bin'],
+  );
+  for (const error of result.errors) {
+    assert.equal(error.code, 'STORAGE_UNAVAILABLE');
+    assert.doesNotMatch(error.message, /AKIAABCDEFGHIJKLMNOP/);
+  }
+  assert.deepEqual(await deleteKeys(driver, ['', '']), {
+    deleted: 0,
+    errors: [],
+  });
+  assert.equal(calls, 1, 'no request for an empty key list');
+});
+
 test('a failed part delete makes abortUpload throw STORAGE_UNAVAILABLE and a retry succeeds', async () => {
   let refuse = true;
   const emulator = await startS3Emulator({

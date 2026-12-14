@@ -69,6 +69,13 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `GET` | `/health` | `health` | `none` | `stable` |
 <!-- routes:end -->
 
+## HLS route notes (experimental)
+
+- Both HLS routes also answer `HEAD`. `GET /public/:fileId/hls` (no sub-path) answers `302 Location: hls/master.m3u8` when the public file has a ready package.
+- `:hlsPath` is an allowlist (`master.m3u8`, `{rendition}/index.m3u8`, `{rendition}/init_N.mp4`, `{rendition}/seg_NNNNN.m4s|.ts`). Any other path and any query string answer `403 DELIVERY_NOT_FOUND`.
+- Segments answer `302` to a presigned storage URL (`hls.segmentDelivery: 'redirect'`, default) or stream with `Range` support (`'proxy'`). `/content/:token` never serves the `hls` version.
+- Headers, token rules, and error codes: [docs/hls.md](../hls.md#delivery).
+
 ## Trash query notes
 
 - `DELETE /files/:fileId?permanent=true` forces permanent delete (legal erasure) even when `trash.enabled` is true. Default DELETE stays permanent while `trash.enabled` is false.

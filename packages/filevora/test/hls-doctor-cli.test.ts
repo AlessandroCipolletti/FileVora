@@ -20,6 +20,8 @@ import { runCli } from '../dist/cli/main.js';
 import type { FilesOptions } from '../dist/config/schema.js';
 import { runDoctor } from '../dist/diagnostics/doctor.js';
 import { handleMcpMessage } from '../dist/mcp/stdio.js';
+import { migrate } from '../dist/metadata/migrate.js';
+import { openPostgres } from '../dist/metadata/postgres-sql.js';
 import { probeFfmpegHlsSupport } from '../dist/processors/ffmpeg.js';
 import type { Files } from '../dist/server/index.js';
 import { startS3Emulator } from '../dist/storage/s3-emulator.js';
@@ -142,7 +144,9 @@ async function doctorWith(
   try {
     return await runDoctor({
       env: 'test',
-      database: { url: `sqlite://${path.join(dir, 'meta.sqlite')}` },
+      database: overrides.database ?? {
+        url: `sqlite://${path.join(dir, 'meta.sqlite')}`,
+      },
       storage: {
         s3: {
           endpoint: emulator.url,
@@ -329,6 +333,38 @@ test('13 doctor ffmpeg-hls passes with full support and warns on gaps (fake FFmp
   assert.equal(check(none, 'ffmpeg-hls'), undefined);
 });
 
+test(
+  'doctor gives up on an ffmpeg that never answers',
+  { timeout: 60_000 },
+  async () => {
+    // `-version` hangs; `exec` lets the 10 s spawn timeout kill the sleep itself.
+    const dir = mkdtempSync(path.join(root, 'hang-'));
+    const script = path.join(dir, 'ffmpeg');
+    writeFileSync(
+      script,
+      [
+        '#!/bin/sh',
+        'case "$*" in',
+        '  *-version*) exec sleep 120 ;;',
+        'esac',
+        'exit 0',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(script, 0o755);
+    const started = Date.now();
+    const report = await doctorWith({ processing: { ffmpegPath: script } });
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 30_000, `doctor returned after ${elapsed} ms`);
+    const ffmpeg = check(report, 'ffmpeg');
+    assert.equal(ffmpeg?.status, 'fail', JSON.stringify(ffmpeg));
+    assert.equal(ffmpeg?.code, 'DOCTOR_FFMPEG_MISSING');
+    assert.equal(ffmpeg?.required, false);
+    // Without a working ffmpeg the HLS probe is skipped, not hung on.
+    assert.equal(check(report, 'ffmpeg-hls'), undefined);
+  },
+);
+
 test('doctor ffmpeg-hls passes with the real FFmpeg', async (t) => {
   if (!available) {
     t.skip('ffmpeg and ffprobe are not available');
@@ -387,6 +423,54 @@ test('13 doctor hls-limits warns when the job timeout is too short for the ladde
   const pass = check(defaults, 'hls-limits');
   assert.equal(pass?.status, 'pass');
   assert.equal(pass?.code, 'OK');
+});
+
+test('doctor hls-schema warns until filevora migrate adds metadata_json', async (t) => {
+  // SQLite: the doctor migrates, so the column is always there.
+  const sqlite = check(await doctorWith({}), 'hls-schema');
+  assert.equal(sqlite?.status, 'pass', JSON.stringify(sqlite));
+  assert.equal(sqlite?.code, 'OK');
+
+  const url = process.env.FILEVORA_POSTGRES_URL;
+  if (!url) {
+    t.skip('FILEVORA_POSTGRES_URL is not set');
+    return;
+  }
+  // A 1.3 schema: migrated, minus the 1.4.0 column, and no auto-migrate.
+  const schema = `filevora_doctor_hls_${Date.now()}_${process.pid}`;
+  const setup = await openPostgres(url, schema);
+  try {
+    await migrate(setup, 'postgres');
+    await setup.exec(
+      'ALTER TABLE filevora_asset_versions DROP COLUMN metadata_json',
+    );
+  } finally {
+    await setup.close();
+  }
+  try {
+    const old = await doctorWith({
+      database: { url, schema, autoMigrate: false },
+    });
+    assert.equal(check(old, 'metadata')?.status, 'pass');
+    const warn = check(old, 'hls-schema');
+    assert.equal(warn?.status, 'warn', JSON.stringify(warn));
+    assert.equal(warn?.required, false);
+    assert.equal(warn?.code, 'DOCTOR_HLS_SCHEMA');
+    assert.match(warn?.message ?? '', /metadata_json is missing/);
+    assert.match(warn?.explanation ?? '', /INVALID_CONFIG/);
+    assert.match(warn?.fix ?? '', /filevora migrate/);
+    assert.doesNotMatch(JSON.stringify(old), /filevora:filevora@/);
+
+    const migrated = await doctorWith({ database: { url, schema } });
+    assert.equal(check(migrated, 'hls-schema')?.status, 'pass');
+  } finally {
+    const cleanup = await openPostgres(url, 'public');
+    try {
+      await cleanup.exec(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    } finally {
+      await cleanup.close();
+    }
+  }
 });
 
 test('reprocess and hls inspect reject bad arguments before opening anything', async () => {

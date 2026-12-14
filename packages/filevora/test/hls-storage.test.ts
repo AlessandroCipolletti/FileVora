@@ -698,6 +698,40 @@ test(
 );
 
 test(
+  'a failed master upload removes the new package and keeps the old one',
+  SLOW,
+  async (t) => {
+    if (skipWithoutFfmpeg(t)) return;
+    const h = await harness();
+    try {
+      const file = await uploadVideo(h, media.land);
+      const first = await publish(h, file);
+      const before = await hlsRows(h, file.id);
+      // Every segment and media playlist uploads; the master (written last) fails.
+      const failing = spyStorage(h.storage, (input) => {
+        if (input.key.endsWith('/master.m3u8')) {
+          throw new Error('simulated S3 outage');
+        }
+      });
+      await assert.rejects(
+        publish(h, file, { storage: failing.storage, uploadPollMs: 50 }),
+        hasCode('STORAGE_UNAVAILABLE'),
+      );
+      assert.ok(failing.puts.some((put) => isSegment(put.key)));
+      assert.equal(
+        failing.puts.at(-1)?.key.endsWith('/master.m3u8'),
+        true,
+        'the master is the last object written',
+      );
+      assert.deepEqual(await packagesOf(h, file), [first.packageId]);
+      assert.deepEqual(await hlsRows(h, file.id), before);
+    } finally {
+      await h.close();
+    }
+  },
+);
+
+test(
   'cancelling removes the new package and keeps the old one',
   SLOW,
   async (t) => {

@@ -52,7 +52,7 @@ Check with:
 npx filevora doctor --json
 ```
 
-`ffmpeg-hls` warns (`DOCTOR_FFMPEG_HLS`) when the muxer, fMP4, `libx264`, `aac`, or the version is missing. `hls-limits` warns (`DOCTOR_HLS_LIMITS`) when a video as long as `FILEVORA_VIDEO_MAX_DURATION_SECONDS` probably cannot be encoded within `FILEVORA_JOB_TIMEOUT_SECONDS`. Details: [docs/agents/doctor.md](agents/doctor.md).
+`ffmpeg-hls` warns (`DOCTOR_FFMPEG_HLS`) when the muxer, fMP4, `libx264`, `aac`, or the version is missing. `hls-limits` warns (`DOCTOR_HLS_LIMITS`) when a video as long as `FILEVORA_VIDEO_MAX_DURATION_SECONDS` probably cannot be encoded within `FILEVORA_JOB_TIMEOUT_SECONDS`. `hls-schema` warns (`DOCTOR_HLS_SCHEMA`) when `filevora_asset_versions.metadata_json` is missing because `filevora migrate` has not run with `FILEVORA_AUTO_MIGRATE=false`. Details: [docs/agents/doctor.md](agents/doctor.md).
 
 ## Enable it
 

@@ -6,6 +6,7 @@ import { isFileSdkError } from '../errors/error.js';
 import { openBackend } from '../metadata/backend.js';
 import { migrate } from '../metadata/migrate.js';
 import { openSqlite } from '../metadata/sqlite.js';
+import { hasVersionMetadataColumn } from '../metadata/version-columns.js';
 import { assertWebhookUrl } from '../webhooks/target.js';
 import {
   HLS_MIN_FFMPEG_VERSION,
@@ -180,6 +181,7 @@ export async function runDoctor(
       const sql = openSqlite(config.database.filename);
       await migrate(sql, 'sqlite');
       await sql.get('SELECT COUNT(*) AS n FROM filevora_assets');
+      const hlsColumn = await hasVersionMetadataColumn(sql);
       await sql.close();
       checks.push(
         described({
@@ -192,6 +194,7 @@ export async function runDoctor(
           fix: 'No change is required.',
         }),
       );
+      checks.push(hlsSchemaCheck(hlsColumn));
     } catch {
       checks.push(
         described({
@@ -211,8 +214,13 @@ export async function runDoctor(
   ) {
     try {
       const sql = await openBackend(config);
-      await sql.get('SELECT COUNT(*) AS n FROM filevora_assets');
-      await sql.close();
+      let hlsColumn: boolean;
+      try {
+        await sql.get('SELECT COUNT(*) AS n FROM filevora_assets');
+        hlsColumn = await hasVersionMetadataColumn(sql);
+      } finally {
+        await sql.close();
+      }
       checks.push(
         described({
           id: 'metadata',
@@ -224,6 +232,7 @@ export async function runDoctor(
           fix: 'No change is required.',
         }),
       );
+      checks.push(hlsSchemaCheck(hlsColumn));
     } catch {
       checks.push(
         described({
@@ -492,6 +501,30 @@ function binaryCheck(
       ? `${command} answered ${args.join(' ')}.`
       : `${command} is required for media jobs.`,
     fix: found ? 'No change is required.' : fix,
+  });
+}
+
+/**
+ * Experimental HLS output stores its package details in
+ * `filevora_asset_versions.metadata_json` (added in 1.4.0). With
+ * `FILEVORA_AUTO_MIGRATE=false` the column is missing until `filevora migrate`
+ * runs: everything else works, HLS publishes fail with `INVALID_CONFIG`.
+ */
+function hlsSchemaCheck(present: boolean): DoctorCheck {
+  return described({
+    id: 'hls-schema',
+    status: present ? 'pass' : 'warn',
+    required: false,
+    message: present
+      ? 'filevora_asset_versions.metadata_json exists (needed by experimental HLS output).'
+      : 'filevora_asset_versions.metadata_json is missing: the 1.4.0 migration has not run.',
+    code: present ? 'OK' : 'DOCTOR_HLS_SCHEMA',
+    explanation: present
+      ? 'The database has the 1.4.0 schema.'
+      : 'With FILEVORA_AUTO_MIGRATE=false the 1.4.0 column is added only by `filevora migrate`. Uploads, reads, and delivery keep working; HLS publishes fail with INVALID_CONFIG until the migration runs.',
+    fix: present
+      ? 'No change is required.'
+      : 'Run npx filevora migrate (it migrates even with FILEVORA_AUTO_MIGRATE=false).',
   });
 }
 
