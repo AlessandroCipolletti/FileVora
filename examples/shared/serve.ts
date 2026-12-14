@@ -42,6 +42,8 @@ export interface HttpExampleOptions {
   check: boolean;
   /** Releases Filevora (and any test harness) when the example stops. */
   close: () => Promise<void>;
+  /** Extra `--check` step run against the bound origin after the upload smoke test. */
+  extraCheck?: (origin: string) => Promise<void>;
 }
 
 /**
@@ -57,6 +59,7 @@ export async function runHttpExample(
     const port = await listen(options.server, 0);
     try {
       await smokeUpload(`http://127.0.0.1:${port}`, SMOKE_IDENTITY);
+      await options.extraCheck?.(`http://127.0.0.1:${port}`);
     } finally {
       await closeServer(options.server).catch(() => undefined);
       await options.close();

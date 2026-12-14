@@ -273,6 +273,7 @@ export function buildManifest(hand: ManifestHand): Record<string, unknown> {
     'filevora/types': 'types/index.ts',
     'filevora/testing': 'testing/index.ts',
     'filevora/manifest': 'manifest/index.ts',
+    'filevora/mcp': 'mcp/index.ts',
   };
   const exportsCatalog = imports
     .filter((name) => entryByExport[name])

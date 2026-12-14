@@ -10,7 +10,11 @@ pnpm --filter express-minimal exec node --experimental-strip-types server.ts --c
 node --experimental-strip-types examples/express-minimal/server.ts --check
 ```
 
-`--check` starts Express on an ephemeral port, uploads a PNG through `/api/files`, waits for processing, fetches the original, and prints `{"ok":true,"recipe":"express-minimal"}`.
+`--check` starts Express on an ephemeral port, uploads a PNG through `/api/files`, waits for processing, fetches the original, lists the MCP tools at `POST /mcp` with the official MCP client, and prints `{"ok":true,"recipe":"express-minimal"}`.
+
+## MCP endpoint (experimental)
+
+`POST /mcp` mounts `createFilesMcpHandler` from `filevora/mcp` with the same `authenticate`, `authorize`, and `policy` callbacks as the files handler (read scope). It needs the optional peer `@modelcontextprotocol/server`. Mount it before any body parser on that path.
 
 ## Run the server
 

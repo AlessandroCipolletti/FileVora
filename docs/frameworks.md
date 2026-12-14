@@ -78,6 +78,8 @@ await fastify.register(fastifyPlugin(handler));
 hono.all('/*', honoHandler(handler));
 ```
 
+The handler reads the raw request body. Mount `expressMiddleware` before `express.json()` or any other body parser on its path; a body a parser already read is refused with `INVALID_CONFIG` (passed to `next`). `fastifyPlugin` replaces Fastify's body parsers inside its own plugin context (register it with `register`, not through `fastify-plugin`), so the rest of the app keeps its parsers.
+
 ## Browser client
 
 `filevora/client` has no Node builtins and no React.

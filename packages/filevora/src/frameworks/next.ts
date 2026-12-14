@@ -1,4 +1,5 @@
 import { createFilesHandler, type FilesHandlerOptions } from '../http/index.js';
+import { createFilesMcpHandler, type McpHandlerOptions } from '../mcp/http.js';
 import type { Files, RequestContext } from '../server/index.js';
 
 type NextHandler = (request: Request) => Promise<Response> | Response;
@@ -21,6 +22,22 @@ export function createNextHandlers(
     PATCH: route,
     DELETE: route,
   };
+}
+
+/**
+ * @experimental (ADR 0038) App Router handlers for the MCP endpoint. Mount
+ * them from `app/api/mcp/route.ts` with `export const runtime = 'nodejs'`
+ * (the MCP SDK is Node-oriented). `GET` and `DELETE` answer 405: the endpoint
+ * is stateless. Creating them loads the optional MCP SDK
+ * peer (`INVALID_CONFIG` with the install hint when it is missing); importing
+ * `filevora/next` does not.
+ */
+export function createNextMcpHandlers(
+  options: McpHandlerOptions,
+): Record<'GET' | 'POST' | 'DELETE', NextHandler> {
+  const handle = createFilesMcpHandler(options);
+  const route: NextHandler = (request) => handle(request);
+  return { GET: route, POST: route, DELETE: route };
 }
 
 /**

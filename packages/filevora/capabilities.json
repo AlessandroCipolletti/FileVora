@@ -15,6 +15,7 @@
     "filevora/hono",
     "filevora/http",
     "filevora/manifest",
+    "filevora/mcp",
     "filevora/next",
     "filevora/react",
     "filevora/server",
@@ -230,6 +231,21 @@
           "ManifestHand",
           "buildManifest",
           "readManifest"
+        ]
+      },
+      {
+        "module": "filevora/mcp",
+        "symbols": [
+          "MCP_TOOL_NAMES",
+          "McpAuthorizeInput",
+          "McpHandlerOptions",
+          "McpHttpAuthorizeInput",
+          "McpHttpHandler",
+          "McpLimits",
+          "McpProtectedResourceOptions",
+          "McpScope",
+          "McpToolDescriptor",
+          "createFilesMcpHandler"
         ]
       },
       {

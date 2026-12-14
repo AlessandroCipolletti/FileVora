@@ -1,9 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createFilesHandler, handleNodeRequest } from '../http/index.js';
+import { handleNodeRequest } from '../http/index.js';
 
-type FilesHandler = ReturnType<typeof createFilesHandler>;
+/**
+ * Any fetch-style handler: the one `createFilesHandler` returns, or the MCP
+ * endpoint from `createFilesMcpHandler` (`filevora/mcp`).
+ */
+type FilesHandler = (request: Request) => Promise<Response>;
 
-/** Express middleware. The handler is the same one `createFilesHandler` returns. */
+/**
+ * Express middleware for a `createFilesHandler` or `createFilesMcpHandler`
+ * handler. Mount it before any body parser on that path: the handler reads
+ * the raw request body itself.
+ */
 export function expressMiddleware(handler: FilesHandler) {
   return (
     req: IncomingMessage,

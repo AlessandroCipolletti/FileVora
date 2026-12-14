@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createFilesHandler, handleNodeRequest } from '../http/index.js';
+import { handleNodeRequest } from '../http/index.js';
 
-type FilesHandler = ReturnType<typeof createFilesHandler>;
+/**
+ * Any fetch-style handler: the one `createFilesHandler` returns, or the MCP
+ * endpoint from `createFilesMcpHandler` (`filevora/mcp`).
+ */
+type FilesHandler = (request: Request) => Promise<Response>;
 
 interface FastifyLike {
   all(
@@ -11,14 +15,47 @@ interface FastifyLike {
       reply: { raw: ServerResponse; hijack: () => void },
     ) => Promise<void>,
   ): void;
+  removeAllContentTypeParsers?: () => void;
+  addContentTypeParser?: (
+    contentType: string,
+    parser: (
+      request: unknown,
+      payload: unknown,
+      done: (error: Error | null, body?: unknown) => void,
+    ) => void,
+  ) => void;
 }
 
-/** Fastify plugin. Call `reply.hijack()` so Fastify does not write a second body. */
+/**
+ * Fastify plugin. Call `reply.hijack()` so Fastify does not write a second body.
+ * Inside the plugin's (encapsulated) context Fastify's body parsers are
+ * replaced by a catch-all that leaves the request stream unread, so the
+ * handler gets the raw body (JSON included). Register it with
+ * `app.register(...)`, not wrapped in `fastify-plugin`, so the parsers of the
+ * rest of the app stay as they are.
+ */
 export function fastifyPlugin(handler: FilesHandler) {
   return async function filevoraPlugin(app: FastifyLike) {
+    if (
+      typeof app.removeAllContentTypeParsers === 'function' &&
+      typeof app.addContentTypeParser === 'function'
+    ) {
+      app.removeAllContentTypeParsers();
+      app.addContentTypeParser('*', (_request, _payload, done) => done(null));
+    }
     app.all('/*', async (request, reply) => {
       reply.hijack();
-      await handleNodeRequest(handler, request.raw, reply.raw);
+      try {
+        await handleNodeRequest(handler, request.raw, reply.raw);
+      } catch (error) {
+        // A hijacked reply is never answered by Fastify: end it here, then let
+        // Fastify log the error.
+        if (!reply.raw.headersSent) {
+          reply.raw.statusCode = 500;
+          reply.raw.end();
+        }
+        throw error;
+      }
     });
   };
 }

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { fail } from '../errors/error.js';
 
 /**
  * Adapt a Node HTTP request to the Web handler returned by `createFilesHandler`.
@@ -21,6 +22,14 @@ export async function handleNodeRequest(
   const method = req.method ?? 'GET';
   const init: RequestInit & { duplex?: 'half' } = { method, headers };
   if (method !== 'GET' && method !== 'HEAD') {
+    // A body parser mounted earlier (express.json(), a Fastify content-type
+    // parser) already consumed the stream: the handler would see an empty or
+    // partial body. Fail with the fix instead of a misleading 400.
+    if (req.readableDidRead)
+      throw fail('INVALID_CONFIG', {
+        message:
+          'The request body was already read before Filevora got it. Mount the Filevora handler before any body parser (express.json(), express.urlencoded(), a Fastify content-type parser) on its path.',
+      });
     init.body = Readable.toWeb(req) as ReadableStream;
     init.duplex = 'half';
   }

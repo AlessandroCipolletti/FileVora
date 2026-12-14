@@ -159,10 +159,17 @@ test('public type declarations never reach @modelcontextprotocol/*', () => {
     }
   }
   assert.ok(seen.size > 10);
-  assert.ok(
-    ![...seen].some((file) => /[\\/]mcp[\\/]/.test(file)),
-    'no public declaration reaches dist/mcp',
-  );
+  // `filevora/mcp` (step 05) is public; its declarations use Filevora types
+  // only and never reach the SDK loader or the SDK-typed server builder.
+  const reachedMcp = [...seen]
+    .filter((file) => /[\\/]mcp[\\/]/.test(file))
+    .map((file) => path.basename(file));
+  assert.ok(reachedMcp.includes('index.d.ts'), 'filevora/mcp is public');
+  for (const internal of ['sdk.d.ts', 'server.d.ts', 'stdio.d.ts'])
+    assert.ok(
+      !reachedMcp.includes(internal),
+      `a public declaration reaches dist/mcp/${internal}`,
+    );
   // Of all declarations, only the internal loader names the SDK.
   const declarations = globSync('**/*.d.ts', {
     cwd: path.join(PACKAGE_ROOT, 'dist'),

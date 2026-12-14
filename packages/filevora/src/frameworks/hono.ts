@@ -1,6 +1,8 @@
-import { createFilesHandler } from '../http/index.js';
-
-type FilesHandler = ReturnType<typeof createFilesHandler>;
+/**
+ * Any fetch-style handler: the one `createFilesHandler` returns, or the MCP
+ * endpoint from `createFilesMcpHandler` (`filevora/mcp`).
+ */
+type FilesHandler = (request: Request) => Promise<Response>;
 
 interface HonoContext {
   req: { raw: Request };
