@@ -45,6 +45,12 @@ export interface McpToolSpec {
   transports: readonly McpTransportKind[];
   /** Counts toward `maxConcurrentOperations` (step 06). */
   long?: boolean;
+  /**
+   * Registered only when the operator configured an upload root
+   * (`upload_local_file`, stdio only, D18): `toolSpecs` drops it unless
+   * `uploadRoot: true` is passed.
+   */
+  requiresUploadRoot?: boolean;
   annotations: McpToolAnnotations;
   inputSchema: JsonSchemaObject;
   outputSchema?: JsonSchemaObject;
@@ -1304,6 +1310,54 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'upload_local_file',
+    title: 'Upload a file from the upload root',
+    description: `[Experimental] Upload one regular file from the server's upload root into the configured tenant (files.createUpload, writePart, completeUpload). Needs scope write; registered only on stdio when the operator started the server with --upload-root or FILEVORA_MCP_UPLOAD_ROOT. Excluded from the 1.0 semver stability promise. path is relative to the upload root (POSIX separators). Refused with FORBIDDEN (one message for every reason): absolute paths, .. segments, backslashes, control characters, the root itself, directories, devices, FIFOs, sockets, files with more than one hard link, symbolic links that leave the root, hidden files and directories (any segment starting with a dot, such as .env or .git), and key or credential files (id_rsa, id_ecdsa, id_ed25519, id_dsa and suffixed variants except *.pub, *.pem, *.key, *.p12, *.pfx, *.p8, *.ppk, *.jks, *.keystore, *.kdbx, *.kdb, credentials, credentials.*, *_accessKeys.csv; case-insensitive). A missing file answers FILE_NOT_FOUND; an empty file answers INVALID_CONFIG; a file that changes or cannot be read while it is uploaded answers UPLOAD_SIZE_MISMATCH and nothing is stored; a file over mcp.maxUploadBytes (FILEVORA_MCP_MAX_UPLOAD_BYTES, default 100 MiB, never above the server's maxFileBytes) answers FILE_TOO_LARGE before anything is stored. The type is detected from the bytes (UNSUPPORTED_MIME when it is not an allowed type; use create_text_file for plain text). Optional name (default: the last path segment), visibility (public requires FILEVORA_ALLOW_PUBLIC_FILES), preset, and attrs. Reports progress in bytes when the client asked for it; cancelling the call aborts the upload. Returns { file: FileSummary, bytes }. Every call creates a new file. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'upload.create',
+    experimental: true,
+    transports: STDIO_ONLY,
+    long: true,
+    requiresUploadRoot: true,
+    // Additive (a new file per call), not idempotent, closed world (reads
+    // the server's own upload root; nothing leaves for a third party).
+    annotations: WRITE,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 1024,
+          description:
+            "Relative to the server's upload root. Absolute paths, `..`, and symlinks that leave the root are refused. Limits: the server narrows but cannot fully close a symlink race by someone who can write inside the upload root; only put files there that you would hand to the model.",
+        },
+        name: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 256,
+          description:
+            'Display name of the stored file (default: the last segment of path).',
+        },
+        visibility: VISIBILITY,
+        preset: PRESET,
+        attrs: ATTRS,
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        file: FILE_SUMMARY,
+        bytes: { type: 'integer' },
+      },
+      required: ['file', 'bytes'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 /** Tools and operations that are never exposed over MCP, in any scope or mode (master plan rule 0.5). */
@@ -1344,15 +1398,20 @@ export const MCP_NEVER_EXPOSED: {
  * `data` tool needs its scope in `scopes`; a transport filter drops tools that
  * are not served on that transport. Identity does not change the list: without
  * one, `data` tools stay listed and answer `MCP_IDENTITY_REQUIRED` (D5).
+ * `upload_local_file` also needs `uploadRoot: true` (an operator-configured
+ * upload root); it is never served over HTTP.
  */
 export function toolSpecs(filter: {
   mode?: McpToolMode;
   scopes?: readonly McpScope[];
   transport?: McpTransportKind;
+  uploadRoot?: boolean;
 }): McpToolSpec[] {
   return MCP_TOOL_SPECS.filter((spec) => {
     if (filter.mode && spec.mode !== filter.mode) return false;
     if (filter.transport && !spec.transports.includes(filter.transport))
+      return false;
+    if (spec.requiresUploadRoot === true && filter.uploadRoot !== true)
       return false;
     if (spec.mode === 'data')
       return spec.scope !== null && (filter.scopes ?? []).includes(spec.scope);

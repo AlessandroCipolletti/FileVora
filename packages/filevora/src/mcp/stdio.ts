@@ -31,7 +31,12 @@ import {
 } from './resources.js';
 import { loadSupportedMcpSdk } from './sdk.js';
 import { buildMcpServer } from './server.js';
-import type { McpAuthorize, McpPolicy, McpRuntime } from './types.js';
+import type {
+  McpAuthorize,
+  McpPolicy,
+  McpRuntime,
+  McpUploadRoot,
+} from './types.js';
 
 /**
  * `filevora mcp`: MCP over stdio on the official SDK (ADR 0038, D2). Newline-
@@ -55,6 +60,8 @@ export interface ServeMcpOptions {
     /** From `--authorize <module>`; default: allow (scopes gate). */
     authorize?: McpAuthorize;
     policy?: McpPolicy;
+    /** Resolved `--upload-root`; registers `upload_local_file` (D18). */
+    uploadRoot?: McpUploadRoot;
   };
 }
 
@@ -154,6 +161,7 @@ export async function serveMcp(options: ServeMcpOptions = {}): Promise<number> {
     scopes: setup.scopes,
     authorize: setup.authorize ?? allowAll,
     ...(setup.policy ? { policy: setup.policy } : {}),
+    ...(setup.uploadRoot ? { uploadRoot: setup.uploadRoot } : {}),
     stderr,
   };
   const restoreConsole = guardConsole();

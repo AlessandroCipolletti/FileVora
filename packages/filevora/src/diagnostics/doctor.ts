@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
-import { basename } from 'node:path';
+import { basename, parse as parsePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type ResolvedConfig,
@@ -1517,7 +1517,10 @@ function mcpUploadRootCheck(
   }
   let directory: boolean;
   try {
-    directory = statSync(mcp.uploadRoot).isDirectory();
+    // Same rule as `filevora mcp` at startup: an existing directory that is
+    // not the file system root.
+    const real = realpathSync(mcp.uploadRoot);
+    directory = statSync(real).isDirectory() && parsePath(real).root !== real;
   } catch {
     directory = false;
   }
@@ -1526,10 +1529,11 @@ function mcpUploadRootCheck(
       id: 'mcp-upload-root',
       status: 'fail',
       required: false,
-      message: 'FILEVORA_MCP_UPLOAD_ROOT is not an existing directory',
+      message:
+        'FILEVORA_MCP_UPLOAD_ROOT is not an existing directory (or is the file system root)',
       code: 'DOCTOR_MCP_UPLOAD_ROOT',
       explanation: `${MCP_EXPERIMENTAL} upload_local_file is registered only when the upload root names an existing directory.`,
-      fix: 'Point FILEVORA_MCP_UPLOAD_ROOT (or --upload-root) at an existing directory, or unset it.',
+      fix: 'Point FILEVORA_MCP_UPLOAD_ROOT (or --upload-root) at an existing directory other than the file system root, or unset it.',
     });
   }
   return described({

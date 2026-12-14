@@ -7,6 +7,7 @@ import { deliveryHandlers } from './tools/delivery.js';
 import { diagnosticHandlers } from './tools/diagnostics.js';
 import { readHandlers } from './tools/read.js';
 import { errorDetailsOf } from './tools/shared.js';
+import { uploadLocalHandlers } from './tools/upload-local.js';
 import { writeHandlers } from './tools/write.js';
 import type {
   McpCallContext,
@@ -31,6 +32,7 @@ const DATA_HANDLERS: Readonly<Record<string, McpDataToolHandler>> = {
   ...readHandlers,
   ...writeHandlers,
   ...deliveryHandlers,
+  ...uploadLocalHandlers,
 };
 
 /** Thrown by `callMcpTool` for a name the runtime does not serve. */
@@ -43,9 +45,17 @@ export class UnknownMcpToolError extends Error {
   }
 }
 
-/** The catalog entries this runtime registers (scopes and transport applied). */
+/**
+ * The catalog entries this runtime registers (scopes and transport applied;
+ * `upload_local_file` only on stdio with a resolved upload root).
+ */
 export function selectTools(runtime: McpRuntime): McpToolSpec[] {
-  return toolSpecs({ scopes: runtime.scopes, transport: runtime.transport });
+  return toolSpecs({
+    scopes: runtime.scopes,
+    transport: runtime.transport,
+    uploadRoot:
+      runtime.transport === 'stdio' && runtime.uploadRoot !== undefined,
+  });
 }
 
 /** Default stdio `authorize`: allow (the granted scopes already gate the tools). */

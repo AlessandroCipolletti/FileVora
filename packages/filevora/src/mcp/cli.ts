@@ -15,6 +15,7 @@ import {
   parseScopes,
   resolveStdioIdentity,
 } from './identity.js';
+import type { McpUploadRoot } from './types.js';
 
 /**
  * `filevora mcp` argument handling (ADR 0038). SDK-free: `--help` and
@@ -116,6 +117,11 @@ export interface McpSetup {
   mcp: ResolvedMcp;
   identity: McpIdentity | null;
   scopes: McpScope[];
+  /**
+   * The resolved upload root (`--upload-root` / `FILEVORA_MCP_UPLOAD_ROOT`);
+   * set by `runMcpCommand`, which refuses a root that is not a directory.
+   */
+  uploadRoot?: McpUploadRoot;
 }
 
 /**
@@ -162,6 +168,7 @@ export function listTools(setup: McpSetup, json: boolean): string {
   const specs = toolSpecs({
     scopes: setup.scopes,
     transport: 'stdio',
+    uploadRoot: setup.uploadRoot !== undefined,
   });
   if (!json) {
     return specs
@@ -227,6 +234,12 @@ export async function runMcpCommand(
     return 0;
   }
   const setup = resolveMcpSetup(flags, env);
+  // Fail fast (both modes): a configured upload root must be a directory.
+  // The path comes only from the operator, never from a tool call.
+  if (setup.mcp.uploadRoot !== undefined) {
+    const { resolveUploadRoot } = await import('./tools/upload-local.js');
+    setup.uploadRoot = await resolveUploadRoot(setup.mcp.uploadRoot);
+  }
   // The module path comes only from the operator's flag, never from a tool call.
   // Loaded for --list-tools too, so a bad module is refused in both modes.
   const hooks =

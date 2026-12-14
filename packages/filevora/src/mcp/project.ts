@@ -470,7 +470,8 @@ export type McpWriteKind =
   | 'trash_file'
   | 'restore_file'
   | 'retry_job'
-  | 'describe_file';
+  | 'describe_file'
+  | 'upload_local_file';
 
 const WRITE_SENTENCE: Record<McpWriteKind, string> = {
   create_text_file: 'Created 1 text file.',
@@ -481,6 +482,7 @@ const WRITE_SENTENCE: Record<McpWriteKind, string> = {
   restore_file: 'Restored 1 file from trash.',
   retry_job: 'Queued 1 retry job.',
   describe_file: 'Ran the description of 1 file.',
+  upload_local_file: 'Uploaded 1 file from the upload root.',
 };
 
 /**

@@ -38,6 +38,16 @@ export type McpPolicy = (input: {
   request?: Request;
 }) => UploadPolicy | Promise<UploadPolicy>;
 
+/**
+ * The directory `upload_local_file` may read from: its `realpath` and the
+ * device/inode it had when the server started (a replaced root is refused).
+ */
+export interface McpUploadRoot {
+  real: string;
+  dev: number;
+  ino: number;
+}
+
 export interface McpRuntime {
   transport: McpTransportKind;
   /** The server's own resolved config; `null` when it does not resolve (diagnostics still work). */
@@ -63,6 +73,12 @@ export interface McpRuntime {
    * `http://localhost` fallback). The HTTP transport (step 05) passes the request.
    */
   deliveryBaseUrl?: (request?: Request) => string | undefined;
+  /**
+   * The resolved upload root of `upload_local_file` (stdio only, D18). Set
+   * only by `filevora mcp --upload-root` / `FILEVORA_MCP_UPLOAD_ROOT`; when
+   * absent the tool is not registered. Never revealed to the model.
+   */
+  uploadRoot?: McpUploadRoot;
   /** Lazily created from `config` on the first `data` call; closed by the owner of the runtime. */
   files?: Files;
   /** Diagnostics sink. Never stdout on stdio. */
