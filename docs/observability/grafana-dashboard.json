@@ -998,6 +998,116 @@
       ]
     },
     {
+      "id": 29,
+      "type": "row",
+      "title": "MCP (experimental)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 85
+      },
+      "panels": []
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "MCP tool calls by outcome",
+      "description": "filevora.mcp.tool.calls by tool, transport, and outcome (tool calls and resource reads).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 86
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (filevora_mcp_tool, filevora_mcp_transport, filevora_outcome) (rate(filevora_mcp_tool_calls_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{filevora_mcp_tool}} {{filevora_mcp_transport}} {{filevora_outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "type": "timeseries",
+      "title": "MCP errors and limits",
+      "description": "filevora.mcp.tool.calls failures by error code (RATE_LIMITED, FORBIDDEN, ...) and filevora.mcp.limit.unavailable (limit decisions taken without Redis).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 86
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (filevora_error_code) (rate(filevora_mcp_tool_calls_total{job=~\"$job\", instance=~\"$instance\", filevora_outcome=\"error\"}[$__rate_interval]))",
+          "legendFormat": "{{filevora_error_code}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (filevora_mcp_limit, filevora_mcp_limit_decision) (rate(filevora_mcp_limit_unavailable_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "limit store unavailable: {{filevora_mcp_limit}} {{filevora_mcp_limit_decision}}"
+        }
+      ]
+    },
+    {
       "id": 28,
       "type": "row",
       "title": "Tenant (requires metricTenantAttribute)",
@@ -1006,7 +1116,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 85
+        "y": 94
       },
       "panels": [
         {
@@ -1022,7 +1132,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 86
+            "y": 95
           },
           "fieldConfig": {
             "defaults": {
@@ -1066,7 +1176,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 86
+            "y": 95
           },
           "fieldConfig": {
             "defaults": {
@@ -1110,7 +1220,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 94
+            "y": 103
           },
           "fieldConfig": {
             "defaults": {

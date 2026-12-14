@@ -12,7 +12,14 @@ import type {
   McpToolMode,
   McpTransportKind,
 } from './catalog.js';
-import { type McpLimits, noopLimiter } from './limits.js';
+import { telemetryFor } from '../telemetry/index.js';
+import {
+  createMemoryLimiter,
+  createRedisLimiter,
+  type McpLimiter,
+  type McpLimits,
+  resolveMcpLimits,
+} from './limits.js';
 import { requireMcpSdk } from './sdk.js';
 import { buildMcpServer } from './server.js';
 import type { McpAuthorizeInput, McpRuntime } from './types.js';
@@ -111,7 +118,15 @@ export interface McpHandlerOptions {
    * handler sets no read timeout: rely on the server's (Node `requestTimeout`).
    */
   maxBodyBytes?: number;
-  /** Limit overrides (enforced from step 06). */
+  /**
+   * Overrides of `mcp.rateLimitPerMinute`, `mcp.maxConcurrentOperations`,
+   * `mcp.maxResults`, and `mcp.limitsOnRedisError`. The budgets are per
+   * principal (tenant + principal id from `authenticate`) and shared by every
+   * handler instance through Redis (`REDIS_URL` of `files`). Over a budget, a
+   * tool call answers the tool error `RATE_LIMITED` (HTTP 200, the MCP way)
+   * with `retryAfterSeconds`. While Redis is unavailable the limits are not
+   * enforced (`allow`, default) or every call is refused (`deny`).
+   */
   limits?: McpLimits;
 }
 
@@ -362,6 +377,36 @@ function batchAllowed(request: Request, bytes: Uint8Array): boolean {
 }
 
 /**
+ * The handler's limiter (D16): Redis-shared on `config.queue.redisUrl` (one
+ * lazily created connection, closed by `close()`), in memory when the files
+ * instance has no Redis URL. Decisions taken without Redis count in
+ * `filevora.mcp.limit.unavailable` and print one warning per circuit opening
+ * (no URL, no key).
+ */
+function handlerLimiter(
+  files: Files,
+  limits: ReturnType<typeof resolveMcpLimits>,
+): McpLimiter {
+  const url = files.config?.queue?.redisUrl;
+  if (!url) return createMemoryLimiter(limits);
+  return createRedisLimiter({
+    url,
+    limits,
+    onDegraded: (kind, decision) => {
+      if (!files.config) return;
+      const tel = telemetryFor(files.config);
+      if (!tel.metering) return;
+      tel.count('filevora.mcp.limit.unavailable', 1, {
+        'filevora.mcp.limit': kind,
+        'filevora.mcp.limit.decision': decision,
+        'filevora.mcp.transport': 'http',
+      });
+    },
+    warn: (line) => process.stderr.write(line),
+  });
+}
+
+/**
  * @experimental (ADR 0038) Creates the Streamable HTTP MCP endpoint. Every
  * request: well-known metadata (no auth) → Host check → Origin check →
  * `POST` only → body cap → `authenticate` (401 without a principal) →
@@ -498,6 +543,11 @@ export function createFilesMcpHandler(
     addFrom(resourceMetadataUrl);
   }
 
+  const limits = resolveMcpLimits(
+    files.config?.mcp,
+    options.limits,
+    'createFilesMcpHandler limits',
+  );
   const sdk = requireMcpSdk();
   /** Per-request state, keyed by the `authInfo` object the SDK hands to the factory unchanged. */
   const states = new WeakMap<object, HttpState>();
@@ -520,7 +570,7 @@ export function createFilesMcpHandler(
       logger: { warn: silent },
     },
   );
-  const limiter = noopLimiter();
+  const limiter = handlerLimiter(files, limits);
   let closed = false;
 
   const unauthorized = (requestId: string): Response =>
@@ -658,7 +708,8 @@ export function createFilesMcpHandler(
           'Bad Request: JSON-RPC batches are not supported by this protocol revision',
           requestId,
         );
-      // 8. Limits: step 06 (per tool call, through the handler's limiter).
+      // 8. Limits are counted per tool call / resource read by the registry,
+      //    through this handler's limiter (D16).
       // 9. Delegate with a per-request runtime bound to this principal.
       const runtime: McpRuntime = {
         transport: 'http',
@@ -684,6 +735,8 @@ export function createFilesMcpHandler(
             }
           : {}),
         files,
+        limits,
+        limiter,
         // HTTP never writes request data to stderr.
         stderr: silent,
       };

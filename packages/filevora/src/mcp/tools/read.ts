@@ -66,9 +66,10 @@ function pageLimit(
   return Math.max(1, Math.min(requested, maxResults(ctx)));
 }
 
-/** `mcp.maxResults` of the server configuration (D16). */
+/** `mcp.maxResults` of the runtime limits (handler `limits`), else the server configuration (D16). */
 function maxResults(ctx: McpDataContext): number {
   return (
+    ctx.runtime.limits?.maxResults ??
     ctx.runtime.config?.mcp.maxResults ??
     (ctx.files.config as { mcp?: { maxResults?: number } } | undefined)?.mcp
       ?.maxResults ??

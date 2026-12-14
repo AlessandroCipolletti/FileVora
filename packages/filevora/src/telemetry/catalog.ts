@@ -4,7 +4,23 @@
  * the manifest and the docs are generated from this file.
  */
 
+import { MCP_TOOL_SPECS } from '../mcp/catalog.js';
 import { FILEVORA_VERSION } from '../version.js';
+
+/**
+ * `filevora.mcp.tool` values: every catalog tool name plus the resource kinds
+ * (a closed list, so the attribute is cardinality-safe on metrics).
+ */
+export const MCP_TELEMETRY_RESOURCE_KINDS = [
+  'resource.file',
+  'resource.text',
+  'resource.list',
+  'resource.static',
+] as const;
+const MCP_TELEMETRY_TOOLS: readonly string[] = [
+  ...MCP_TOOL_SPECS.map((spec) => spec.name),
+  ...MCP_TELEMETRY_RESOURCE_KINDS,
+];
 
 /** Instrumentation scope. No schema URL in 1.5.0 (ADR 0037). */
 export const TELEMETRY_SCOPE = {
@@ -319,6 +335,20 @@ const OTHER_SPANS = [
       ...ERROR_ATTRIBUTES,
     ],
   },
+  {
+    name: 'filevora.mcp.tool',
+    kind: 'internal',
+    description:
+      'One MCP tool call or resource read (stdio or HTTP). Service operation spans nest under it. Never records arguments, URLs, paths, names, or content.',
+    attributes: [
+      'filevora.mcp.tool',
+      'filevora.mcp.scope',
+      'filevora.mcp.transport',
+      'filevora.outcome',
+      'filevora.tenant.id',
+      ...ERROR_ATTRIBUTES,
+    ],
+  },
 ] as const satisfies readonly SpanSpec[];
 
 export type TelemetrySpanName =
@@ -507,6 +537,31 @@ const TELEMETRY_METRIC_LIST = [
     unit: '{event}',
     description: 'Event-log rows written.',
     attributes: ['filevora.event.type'],
+  },
+  {
+    name: 'filevora.mcp.tool.calls',
+    instrument: 'counter',
+    unit: '{call}',
+    description:
+      'MCP tool calls and resource reads by tool, transport, and outcome; error code on failures (including RATE_LIMITED and FORBIDDEN).',
+    attributes: [
+      'filevora.mcp.tool',
+      'filevora.mcp.transport',
+      'filevora.outcome',
+      'filevora.error.code',
+    ],
+  },
+  {
+    name: 'filevora.mcp.limit.unavailable',
+    instrument: 'counter',
+    unit: '{decision}',
+    description:
+      'MCP limit decisions taken without the Redis limit store (timeout, error, or open circuit), by limit kind and the decision applied (allow = fail-open, deny = fail-closed).',
+    attributes: [
+      'filevora.mcp.limit',
+      'filevora.mcp.limit.decision',
+      'filevora.mcp.transport',
+    ],
   },
 ] as const;
 
@@ -853,6 +908,49 @@ const TELEMETRY_ATTRIBUTE_LIST = [
     metrics: true,
     values: ['user', 'retention', 'expired'],
     description: 'Why the trash operation ran.',
+  },
+  {
+    key: 'filevora.mcp.tool',
+    type: 'string',
+    spans: true,
+    metrics: true,
+    values: MCP_TELEMETRY_TOOLS,
+    description:
+      'MCP tool name from the tool catalog, or the resource kind (`resource.file`, `resource.text`, `resource.list`, `resource.static`).',
+  },
+  {
+    key: 'filevora.mcp.scope',
+    type: 'string',
+    spans: true,
+    metrics: false,
+    values: ['read', 'write', 'delivery', 'none'],
+    description:
+      'Scope the MCP tool needs (`none` for diagnostic tools and static resources).',
+  },
+  {
+    key: 'filevora.mcp.transport',
+    type: 'string',
+    spans: true,
+    metrics: true,
+    values: ['stdio', 'http'],
+    description: 'MCP transport.',
+  },
+  {
+    key: 'filevora.mcp.limit',
+    type: 'string',
+    spans: false,
+    metrics: true,
+    values: ['rate', 'concurrency'],
+    description: 'MCP limit kind.',
+  },
+  {
+    key: 'filevora.mcp.limit.decision',
+    type: 'string',
+    spans: false,
+    metrics: true,
+    values: ['allow', 'deny'],
+    description:
+      'Decision applied without the limit store (`allow` = fail-open, `deny` = fail-closed).',
   },
   {
     key: 'server.address',

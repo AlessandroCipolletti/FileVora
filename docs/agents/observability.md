@@ -43,6 +43,7 @@ node --import ./otel-setup.mjs ./node_modules/filevora/bin/filevora.js doctor --
 - No ids on metrics. Tenant id on spans only with `FILEVORA_OTEL_RECORD_TENANT=true`, on metrics only with `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE=true`.
 - `FILEVORA_OTEL_SEGMENT_SPANS=true` adds a span per HLS segment request. Segments are always counted in metrics.
 - `FILEVORA_OTEL_PROPAGATE_WEBHOOKS=true` sends `traceparent` to webhook receivers (third parties see trace ids).
+- MCP (1.6.0, experimental): one `filevora.mcp.tool` span per tool call or resource read (tool name, scope, transport, outcome, error code; never arguments, results, URLs, paths, or names), counters `filevora.mcp.tool.calls` and `filevora.mcp.limit.unavailable` (HTTP limit decisions taken without Redis: limits were not enforced, or calls were refused with `deny`).
 - No logs, no database query spans (use the host's `pg` / `mysql2` instrumentation), no spans for custom `StorageDriver`s.
 
 ## Never

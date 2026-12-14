@@ -3,6 +3,7 @@ import { createId, nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { FilevoraEvent } from '../types/index.js';
 import { fail } from '../errors/error.js';
+import { currentEventOrigin } from './origin.js';
 
 /** ADR 0035: pollers only see rows older than this settle window. */
 export const EVENT_SETTLE_WINDOW_MS = 2_000;
@@ -85,6 +86,10 @@ export async function insertEventRow(
   const id = input.id ?? createId('evt');
   const createdAt = input.createdAt ?? nowIso();
   const payload = stripUrlsFromPayload(input.payload);
+  // D13: a write made through MCP says so on the stored row (the clone only;
+  // webhook bodies are built from the caller's object and stay unchanged).
+  const via = currentEventOrigin();
+  if (via !== undefined && payload.via === undefined) payload.via = via;
   await sql.run(
     `INSERT INTO filevora_events
       (id, tenant_id, file_id, type, schema_version, payload_json, actor, created_at)

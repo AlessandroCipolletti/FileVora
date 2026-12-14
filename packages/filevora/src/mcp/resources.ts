@@ -12,8 +12,10 @@ import {
   type McpResourceSpec,
   resourceSpecs,
 } from './catalog.js';
+import { takeOrThrow, tracedMcpCall } from './guard.js';
 import { projectFileDetail } from './project.js';
 import { authorizeOrThrow, runtimeFiles, runtimeSecrets } from './registry.js';
+import { errorDetailsOf } from './tools/shared.js';
 import type { McpCallContext, McpRuntime } from './types.js';
 
 /**
@@ -162,7 +164,9 @@ function mcpLimit(
     runtime.files?.config as
       { mcp?: { maxResults?: number; maxTextBytes?: number } } | undefined
   )?.mcp?.[key];
-  return runtime.config?.mcp[key] ?? fromFiles ?? fallback;
+  const override =
+    key === 'maxResults' ? runtime.limits?.maxResults : undefined;
+  return override ?? runtime.config?.mcp[key] ?? fromFiles ?? fallback;
 }
 
 /** The identity of a file resource call; without one the resource does not exist for the caller. */
@@ -364,7 +368,16 @@ function readStaticResource(
  * a server without file resources, an empty cursor, or one longer than 1024
  * characters (the `cursor` bound of the list tools) is invalid.
  */
-export async function listResources(
+export function listResources(
+  ctx: McpCallContext,
+  cursor: string | undefined,
+): Promise<McpResourceListResult> {
+  return guardedResourceCall(ctx, 'resource.list', () =>
+    listResourcesPage(ctx, cursor),
+  );
+}
+
+async function listResourcesPage(
   ctx: McpCallContext,
   cursor: string | undefined,
 ): Promise<McpResourceListResult> {
@@ -449,7 +462,38 @@ export function listResourceTemplates(runtime: McpRuntime): Array<{
  * test shim both call this (the SDK's own template matcher is not used, so an
  * unmatched URI gets the same sanitized not-found error as an unknown id).
  */
-export async function readResource(
+export function readResource(
+  uri: string,
+  ctx: McpCallContext,
+): Promise<McpResourceReadResult> {
+  const label = FILE_URI.test(uri)
+    ? 'resource.file'
+    : FILE_TEXT_URI.test(uri)
+      ? 'resource.text'
+      : 'resource.static';
+  return guardedResourceCall(ctx, label, () => readResourceByUri(uri, ctx));
+}
+
+/**
+ * One resource request inside the `filevora.mcp.tool` span, counted against
+ * the per-minute budget first (D16: resource reads count like tool calls;
+ * before `authorize`). Over the budget → `RATE_LIMITED` (a JSON-RPC error,
+ * see `resourceErrorPayload`).
+ */
+function guardedResourceCall<T>(
+  ctx: McpCallContext,
+  label:
+    'resource.list' | 'resource.file' | 'resource.text' | 'resource.static',
+  fn: () => Promise<T>,
+): Promise<T> {
+  const scope = label === 'resource.static' ? 'none' : 'read';
+  return tracedMcpCall(ctx.runtime, label, scope, async () => {
+    await takeOrThrow(ctx.runtime);
+    return fn();
+  });
+}
+
+async function readResourceByUri(
   uri: string,
   ctx: McpCallContext,
 ): Promise<McpResourceReadResult> {
@@ -503,6 +547,7 @@ export function resourceErrorPayload(
   const clean = (message: string) =>
     scrubSecretValues(redactSecrets(message), runtimeSecrets(runtime));
   if (isFileSdkError(error)) {
+    const details = errorDetailsOf(error);
     const code =
       error.code === 'FORBIDDEN'
         ? INVALID_REQUEST
@@ -512,7 +557,8 @@ export function resourceErrorPayload(
     return {
       code,
       message: clean(`${error.code}: ${error.message}`),
-      data: { code: error.code, retryable: error.retryable },
+      // RATE_LIMITED adds { limit, retryAfterSeconds }.
+      data: { code: error.code, retryable: error.retryable, ...details },
     };
   }
   return {

@@ -2882,6 +2882,14 @@
         "fix": "Raise the tenant quota or delete unneeded files."
       },
       {
+        "code": "RATE_LIMITED",
+        "httpStatus": 429,
+        "category": "quota",
+        "retryable": true,
+        "cause": "An MCP client exceeded FILEVORA_MCP_RATE_LIMIT_PER_MINUTE or FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS for its principal (HTTP, shared across all instances through Redis) or process (stdio), or the limit store was unavailable with FILEVORA_MCP_LIMITS_ON_REDIS_ERROR=deny.",
+        "fix": "Wait retryAfterSeconds, then retry; reduce tool-call loops."
+      },
+      {
         "code": "FILE_TOO_LARGE",
         "httpStatus": 413,
         "category": "upload",
@@ -4434,6 +4442,20 @@
             "filevora.error.code",
             "error.type"
           ]
+        },
+        {
+          "name": "filevora.mcp.tool",
+          "kind": "internal",
+          "description": "One MCP tool call or resource read (stdio or HTTP). Service operation spans nest under it. Never records arguments, URLs, paths, names, or content.",
+          "attributes": [
+            "filevora.mcp.tool",
+            "filevora.mcp.scope",
+            "filevora.mcp.transport",
+            "filevora.outcome",
+            "filevora.tenant.id",
+            "filevora.error.code",
+            "error.type"
+          ]
         }
       ],
       "spanEvents": [
@@ -4729,6 +4751,29 @@
           "description": "Event-log rows written.",
           "attributes": [
             "filevora.event.type"
+          ]
+        },
+        {
+          "name": "filevora.mcp.tool.calls",
+          "instrument": "counter",
+          "unit": "{call}",
+          "description": "MCP tool calls and resource reads by tool, transport, and outcome; error code on failures (including RATE_LIMITED and FORBIDDEN).",
+          "attributes": [
+            "filevora.mcp.tool",
+            "filevora.mcp.transport",
+            "filevora.outcome",
+            "filevora.error.code"
+          ]
+        },
+        {
+          "name": "filevora.mcp.limit.unavailable",
+          "instrument": "counter",
+          "unit": "{decision}",
+          "description": "MCP limit decisions taken without the Redis limit store (timeout, error, or open circuit), by limit kind and the decision applied (allow = fail-open, deny = fail-closed).",
+          "attributes": [
+            "filevora.mcp.limit",
+            "filevora.mcp.limit.decision",
+            "filevora.mcp.transport"
           ]
         }
       ],
@@ -5085,6 +5130,91 @@
             "expired"
           ],
           "description": "Why the trash operation ran."
+        },
+        {
+          "key": "filevora.mcp.tool",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "manifest_lookup",
+            "validate_config",
+            "doctor",
+            "validate_list_query",
+            "descriptions_status",
+            "list_files",
+            "get_file",
+            "semantic_search_files",
+            "describe_file",
+            "get_usage",
+            "list_jobs",
+            "get_job",
+            "list_events",
+            "retry_job",
+            "get_hls_info",
+            "create_text_file",
+            "set_tags",
+            "set_attrs",
+            "set_visibility",
+            "trash_file",
+            "restore_file",
+            "import_from_url",
+            "reprocess_file",
+            "get_delivery_url",
+            "get_hls_url",
+            "upload_local_file",
+            "resource.file",
+            "resource.text",
+            "resource.list",
+            "resource.static"
+          ],
+          "description": "MCP tool name from the tool catalog, or the resource kind (`resource.file`, `resource.text`, `resource.list`, `resource.static`)."
+        },
+        {
+          "key": "filevora.mcp.scope",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "values": [
+            "read",
+            "write",
+            "delivery",
+            "none"
+          ],
+          "description": "Scope the MCP tool needs (`none` for diagnostic tools and static resources)."
+        },
+        {
+          "key": "filevora.mcp.transport",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "stdio",
+            "http"
+          ],
+          "description": "MCP transport."
+        },
+        {
+          "key": "filevora.mcp.limit",
+          "type": "string",
+          "spans": false,
+          "metrics": true,
+          "values": [
+            "rate",
+            "concurrency"
+          ],
+          "description": "MCP limit kind."
+        },
+        {
+          "key": "filevora.mcp.limit.decision",
+          "type": "string",
+          "spans": false,
+          "metrics": true,
+          "values": [
+            "allow",
+            "deny"
+          ],
+          "description": "Decision applied without the limit store (`allow` = fail-open, `deny` = fail-closed)."
         },
         {
           "key": "server.address",

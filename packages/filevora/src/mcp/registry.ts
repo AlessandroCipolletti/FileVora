@@ -1,8 +1,16 @@
 import { fail, isFileSdkError } from '../errors/error.js';
+import { runWithEventOrigin } from '../events/origin.js';
 import { redactSecrets, scrubDeep, secretValues } from '../redact.js';
 import { FileService } from '../server/service.js';
 import type { FileOperation, UploadPolicy } from '../types/index.js';
 import { type McpToolSpec, toolSpecs } from './catalog.js';
+import {
+  acquireOrThrow,
+  type McpCallOutcome,
+  takeOrThrow,
+  tracedMcpCall,
+} from './guard.js';
+import type { McpLease } from './limits.js';
 import { deliveryHandlers } from './tools/delivery.js';
 import { diagnosticHandlers } from './tools/diagnostics.js';
 import { readHandlers } from './tools/read.js';
@@ -194,21 +202,18 @@ export function runtimeFiles(runtime: McpRuntime): FileService {
  * Runs one tool. Order: unknown name (throws `UnknownMcpToolError`), input
  * validation (removed `tenantId`/`ownerId`/`env` arguments get the 1.6.0
  * hint), the identity rule (`data` tools without an identity answer
- * `MCP_IDENTITY_REQUIRED` and open no service), `authorize` (deny, throw, or
- * non-`true` → `FORBIDDEN`; a client cancel ends a slow hook with
- * `CANCELLED`), `policy`, then the handler. Handler errors become an
- * `isError` result (`errorResult`); every result is scrubbed of the server's
- * secret values (`scrubResult`).
+ * `MCP_IDENTITY_REQUIRED` and open no service), the per-minute budget
+ * (`RATE_LIMITED`; before `authorize`, so a looping agent cannot hammer the
+ * host hook), `authorize` (deny, throw, or non-`true` → `FORBIDDEN`; a client
+ * cancel ends a slow hook with `CANCELLED`), `policy`, a concurrency slot for
+ * long operations (`long` tools and any `wait: true`; released in `finally`),
+ * then the handler, inside the `mcp` event origin (stored event rows get
+ * `payload.via = 'mcp'`). Diagnostic tools count against the budget too.
+ * Handler errors become an `isError` result (`errorResult`); every result is
+ * scrubbed of the server's secret values (`scrubResult`). The whole call is
+ * one `filevora.mcp.tool` span and one `filevora.mcp.tool.calls` point.
  */
 export async function callMcpTool(
-  name: string,
-  args: Record<string, unknown>,
-  ctx: McpCallContext,
-): Promise<McpToolResult> {
-  return scrubResult(await runTool(name, args, ctx), ctx.runtime);
-}
-
-async function runTool(
   name: string,
   args: Record<string, unknown>,
   ctx: McpCallContext,
@@ -218,18 +223,39 @@ async function runTool(
   const handler =
     spec?.mode === 'data' ? DATA_HANDLERS[name] : DIAG_HANDLERS[name];
   if (!spec || !handler) throw new UnknownMcpToolError(name);
+  return tracedMcpCall(runtime, spec.name, spec.scope ?? 'none', (outcome) =>
+    runTool(spec, handler, args, ctx, outcome).then((result) =>
+      scrubResult(result, runtime),
+    ),
+  );
+}
+
+async function runTool(
+  spec: McpToolSpec,
+  handler: McpToolHandler | McpDataToolHandler,
+  args: Record<string, unknown>,
+  ctx: McpCallContext,
+  outcome: McpCallOutcome,
+): Promise<McpToolResult> {
+  const { runtime } = ctx;
+  const name = spec.name;
   const problem = validateMcpArguments(spec.inputSchema, args);
   if (problem !== null) {
+    outcome.failed = true;
     return {
       content: [{ type: 'text', text: invalidArgumentsMessage(name, problem) }],
       isError: true,
     };
   }
+  let lease: McpLease | undefined;
   try {
-    if (spec.mode !== 'data')
+    if (spec.mode !== 'data') {
+      await takeOrThrow(runtime);
       return await (handler as McpToolHandler)(args, ctx);
+    }
     const identity = runtime.identity;
     if (!identity) throw fail('MCP_IDENTITY_REQUIRED');
+    await takeOrThrow(runtime);
     await authorizeOrThrow(
       runtime,
       identity,
@@ -240,22 +266,36 @@ async function runTool(
     const policy = await policyFor(runtime, identity, ctx.signal);
     if (ctx.signal.aborted) throw fail('CANCELLED');
     const files = runtimeFiles(runtime);
-    return await (handler as McpDataToolHandler)(args, {
-      ...ctx,
-      identity,
-      files,
-      request: {
-        principal: identity.principal,
-        ...(identity.ownerId !== undefined
-          ? { ownerId: identity.ownerId }
-          : {}),
-        ...(policy ? { policy } : {}),
-      },
-      authorizeExtra: (operation) =>
-        authorizeOrThrow(runtime, identity, operation, name, ctx.signal),
-    });
+    if (
+      spec.long === true ||
+      (Object.hasOwn(args, 'wait') && args.wait === true)
+    ) {
+      lease = await acquireOrThrow(runtime);
+      if (ctx.signal.aborted) throw fail('CANCELLED');
+    }
+    return await runWithEventOrigin('mcp', () =>
+      (handler as McpDataToolHandler)(args, {
+        ...ctx,
+        identity,
+        files,
+        request: {
+          principal: identity.principal,
+          ...(identity.ownerId !== undefined
+            ? { ownerId: identity.ownerId }
+            : {}),
+          ...(policy ? { policy } : {}),
+        },
+        authorizeExtra: (operation) =>
+          authorizeOrThrow(runtime, identity, operation, name, ctx.signal),
+      }),
+    );
   } catch (error) {
+    outcome.failed = true;
+    outcome.error = error;
     return errorResult(error);
+  } finally {
+    // Never throws; a lease that cannot be released expires by itself.
+    await lease?.release();
   }
 }
 

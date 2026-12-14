@@ -14,6 +14,7 @@ Short agent version: [docs/agents/observability.md](agents/observability.md). Ge
 - [Trace model](#trace-model)
 - [Spans](#spans)
 - [Metrics](#metrics)
+- [MCP](#mcp)
 - [Dashboards and alerts](#dashboards-and-alerts)
 - [Privacy](#privacy)
 - [Redacting the host's own instrumentation](#redacting-the-hosts-own-instrumentation)
@@ -295,6 +296,7 @@ Every span name, its kind, and its attributes are listed in the generated [catal
 | `filevora.storage.<operation>` | client | Every S3 call of the built-in driver (`put`, `get`, `get_range`, `head`, `delete`, `delete_batch`, `list`, `multipart_*`). `get` ends at the first byte; the body stream is never wrapped. Local presigning opens no span. |
 | `filevora.ai.describe`, `filevora.ai.embed` | client | Gemini calls: `gen_ai.request.model`, token counts when Gemini returns them, never content. |
 | `filevora.webhook.deliver` | client | One webhook POST: event type and status, never the URL or host. |
+| `filevora.mcp.tool` | internal | One MCP tool call or resource read, stdio or HTTP ([MCP](#mcp)). |
 | `filevora.db.migrate`, `.retention.sweep`, `.trash.purge_expired`, `.jobs.reconcile`, `.usage.compute` | internal | Maintenance work. `db.migrate` is one span per database open or `migrate()` call, not per statement; the startup migration is a child of the first operation that opens the database. |
 
 Notes:
@@ -326,6 +328,8 @@ All metrics use UCUM units and explicit histogram bucket advice; hosts can overr
 | `filevora.quota.rejections` | counter | `{rejection}` | `filevora.upload.mode`, `filevora.quota.source` | Requests rejected by a quota (`policy` or `config`); `transform` covers merge, split, and transform, also when the worker rejects the output. |
 | `filevora.trash.operations` | counter | `{operation}` | `filevora.trash.operation`, `filevora.trash.reason` | `trash`, `restore`, `purge`, `empty` by reason (`user`, `retention`, `expired`). Repeats that change nothing are not counted; permanent `delete()` is not a trash operation. |
 | `filevora.events.written` | counter | `{event}` | `filevora.event.type` | Event-log rows written. |
+| `filevora.mcp.tool.calls` | counter | `{call}` | `filevora.mcp.tool`, `filevora.mcp.transport`, `filevora.outcome`, `filevora.error.code` | MCP tool calls and resource reads ([MCP](#mcp)). |
+| `filevora.mcp.limit.unavailable` | counter | `{decision}` | `filevora.mcp.limit`, `filevora.mcp.limit.decision`, `filevora.mcp.transport` | MCP limit decisions taken without Redis ([MCP](#mcp)). |
 
 Read these before building dashboards and alerts:
 
@@ -336,11 +340,19 @@ Read these before building dashboards and alerts:
 - **Tenant.** `filevora.tenant.id` appears on metric points only with `metricTenantAttribute` ([Cardinality](#cardinality-and-cost)), on upload, quota, job, trash, and event metrics. Delivery, storage, step, webhook, and queue metrics never have it.
 - **No ids.** File ids, job ids, user or owner ids, event ids, and route parameters are never metric attributes.
 
+## MCP
+
+The MCP server (`filevora mcp` and `createFilesMcpHandler`, experimental, 1.6.0) records:
+
+- **Span `filevora.mcp.tool`** for every tool call and resource read. Attributes: `filevora.mcp.tool` (the catalog tool name, or `resource.file`, `resource.text`, `resource.list`, `resource.static`), `filevora.mcp.scope` (`read`, `write`, `delivery`, `none`), `filevora.mcp.transport` (`stdio`, `http`), `filevora.outcome` (`success`, `error`), the error code on failures, and `filevora.tenant.id` with `recordTenant`. The service spans of the call (`filevora.file.list`, `filevora.file.trash`, ...) are its children. Tool arguments, results, URLs (also signed delivery links), file paths, names, and the principal are never recorded. The MCP SDK's own OpenTelemetry instrumentation stays off.
+- **Counter `filevora.mcp.tool.calls`** by tool, transport, and outcome, with the error code on failures: `RATE_LIMITED` (a [limit](errors/RATE_LIMITED.md) was hit), `FORBIDDEN` (the host `authorize` callback denied), `CANCELLED` (the client cancelled or disconnected), `_OTHER` (errors outside the catalog). Tool names are a closed list, so the attribute is safe for metrics. Calls the MCP SDK rejects at input validation (unknown or removed arguments, wrong types) are answered before Filevora's dispatcher, on stdio and HTTP alike: they open no span, are not counted, and do not use the rate budget.
+- **Counter `filevora.mcp.limit.unavailable`** (HTTP only) for every limit decision taken while Redis did not answer within 250 ms, or during the 5 s that follow such a failure, by limit kind (`rate`, `concurrency`) and decision (`allow` with the default fail-open `FILEVORA_MCP_LIMITS_ON_REDIS_ERROR`, `deny` otherwise). Any increase means limits were not enforced (or calls were refused): check Redis.
+
 ## Dashboards and alerts
 
 Two ready-made files, built only from the metrics above (experimental, like the metrics they read):
 
-- [docs/observability/grafana-dashboard.json](observability/grafana-dashboard.json): a Grafana dashboard (schema 39, import it under **Dashboards → New → Import**). Variables: `datasource` (any Prometheus-compatible source: Prometheus, Mimir, Thanos, Grafana Cloud), `job`, and `instance`. Rows: uploads, jobs and queue, processing and storage, delivery, webhooks/quotas/trash/events, and a collapsed **Tenant (requires metricTenantAttribute)** row that stays empty unless you turned that flag on.
+- [docs/observability/grafana-dashboard.json](observability/grafana-dashboard.json): a Grafana dashboard (schema 39, import it under **Dashboards → New → Import**). Variables: `datasource` (any Prometheus-compatible source: Prometheus, Mimir, Thanos, Grafana Cloud), `job`, and `instance`. Rows: uploads, jobs and queue, processing and storage, delivery, webhooks/quotas/trash/events, MCP, and a collapsed **Tenant (requires metricTenantAttribute)** row that stays empty unless you turned that flag on.
 - [docs/observability/alerts.yaml](observability/alerts.yaml): Prometheus alerting rules (one `filevora` group): job failure ratio, waiting queue depth, p95 job wait, storage error ratio, webhook failure ratio, quota rejection spikes (informational), and delivery 5xx ratio. Thresholds marked `PLACEHOLDER` depend on your traffic. Each rule has a `summary` and a `runbook_url` pointing to [Alert runbooks](#alert-runbooks).
 
 Neither file is in the npm package; copy them from the repository at the tag of the Filevora version you run. Tests check every metric and label name in both files against the catalog, check that every catalog metric has a panel, and check that no query uses a file, job, or user id.

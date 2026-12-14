@@ -42,6 +42,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`PROCESSING_TIMEOUT`](../errors/PROCESSING_TIMEOUT.md) | 504 | yes |
 | [`PROCESSOR_UNAVAILABLE`](../errors/PROCESSOR_UNAVAILABLE.md) | 501 | no |
 | [`QUOTA_EXCEEDED`](../errors/QUOTA_EXCEEDED.md) | 429 | no |
+| [`RATE_LIMITED`](../errors/RATE_LIMITED.md) | 429 | yes |
 | [`REMOTE_URL_BLOCKED`](../errors/REMOTE_URL_BLOCKED.md) | 400 | no |
 | [`REMOTE_URL_CREDENTIALS`](../errors/REMOTE_URL_CREDENTIALS.md) | 400 | no |
 | [`REMOTE_URL_HOST`](../errors/REMOTE_URL_HOST.md) | 400 | no |

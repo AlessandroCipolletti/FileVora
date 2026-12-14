@@ -4,6 +4,7 @@ import type { Files } from '../server/index.js';
 import type { FileOperation, Principal, UploadPolicy } from '../types/index.js';
 import type { McpScope, McpTransportKind } from './catalog.js';
 import type { McpIdentity } from './identity.js';
+import type { McpLimiter, ResolvedMcpLimits } from './limits.js';
 
 /**
  * SDK-free types shared by the MCP registry, the tool handlers, and the
@@ -81,6 +82,14 @@ export interface McpRuntime {
   uploadRoot?: McpUploadRoot;
   /** Lazily created from `config` on the first `data` call; closed by the owner of the runtime. */
   files?: Files;
+  /**
+   * Rate and concurrency limits (D16): in memory on stdio (per process),
+   * Redis-shared over HTTP (per principal across instances). Absent: no limits
+   * (the test shim). Owned and closed by the transport.
+   */
+  limiter?: McpLimiter;
+  /** Effective limits (`maxResults` overrides `config.mcp.maxResults`). */
+  limits?: ResolvedMcpLimits;
   /** Diagnostics sink. Never stdout on stdio. */
   stderr: (line: string) => void;
 }

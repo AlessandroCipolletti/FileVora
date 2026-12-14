@@ -1,7 +1,10 @@
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/client';
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { loadSupportedMcpSdk } from '../dist/mcp/sdk.js';
 import { buildMcpServer } from '../dist/mcp/server.js';
@@ -196,4 +199,30 @@ export async function schemaIssues(
   return 'issues' in verdict && verdict.issues
     ? verdict.issues.map((issue) => issue.message)
     : [];
+}
+
+/**
+ * An official `Client` talking to an MCP HTTP handler in process: the
+ * transport's `fetch` calls `handler` directly (no socket), with a bearer
+ * `token` for the handler's `authenticate`. The caller closes it.
+ */
+export async function connectHttpHandler(
+  handler: (request: Request) => Promise<Response>,
+  token: string,
+): Promise<{ client: Client; close(): Promise<void> }> {
+  const transport = new StreamableHTTPClientTransport(
+    new URL('http://localhost/mcp'),
+    {
+      requestInit: { headers: { authorization: `Bearer ${token}` } },
+      fetch: (url, init) => handler(new Request(url, init)),
+    },
+  );
+  const client = new Client({ name: 'filevora-http-test', version: '0' });
+  await client.connect(transport);
+  return {
+    client,
+    close: async () => {
+      await client.close().catch(() => undefined);
+    },
+  };
 }

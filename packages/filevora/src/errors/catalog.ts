@@ -150,6 +150,26 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  RATE_LIMITED: {
+    httpStatus: 429,
+    category: 'quota',
+    retryable: true,
+    message: 'Too many requests. Slow down and retry later.',
+    resolution: resolution(
+      'docs/errors/RATE_LIMITED.md',
+      'An MCP client exceeded FILEVORA_MCP_RATE_LIMIT_PER_MINUTE or FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS for its principal (HTTP, shared across all instances through Redis) or process (stdio), or the limit store was unavailable with FILEVORA_MCP_LIMITS_ON_REDIS_ERROR=deny.',
+      [
+        action(
+          'wait_and_retry',
+          'Wait retryAfterSeconds, then retry; reduce tool-call loops.',
+        ),
+        action(
+          'raise_limit',
+          'Raise FILEVORA_MCP_RATE_LIMIT_PER_MINUTE or limits.rateLimitPerMinute if the host can afford the load.',
+        ),
+      ],
+    ),
+  },
   FILE_TOO_LARGE: {
     httpStatus: 413,
     category: 'upload',

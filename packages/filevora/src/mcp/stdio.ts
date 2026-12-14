@@ -1,5 +1,5 @@
 import { Console } from 'node:console';
-import { resolveConfig } from '../config/load.js';
+import { resolveConfig, resolveMcpConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import { isFileSdkError } from '../errors/error.js';
 import {
@@ -16,6 +16,11 @@ import {
   type McpScope,
 } from './catalog.js';
 import type { McpIdentity } from './identity.js';
+import {
+  createMemoryLimiter,
+  type ResolvedMcpLimits,
+  resolveMcpLimits,
+} from './limits.js';
 import {
   allowAll,
   callMcpTool,
@@ -88,6 +93,23 @@ function resolveServerConfig(
   }
 }
 
+/**
+ * The stdio limits (D16, per process): `mcp.*` of the server config, or of
+ * the MCP section alone when the full config does not resolve.
+ */
+function stdioLimits(
+  config: McpRuntime['config'],
+  overlay: FilesOptions,
+  env: NodeJS.ProcessEnv,
+): ResolvedMcpLimits {
+  if (config) return resolveMcpLimits(config.mcp);
+  try {
+    return resolveMcpLimits(resolveMcpConfig(overlay, env));
+  } catch {
+    return resolveMcpLimits(null);
+  }
+}
+
 function writeStderr(line: string): void {
   process.stderr.write(line);
 }
@@ -152,9 +174,13 @@ export async function serveMcp(options: ServeMcpOptions = {}): Promise<number> {
     identity: null,
     scopes: ['read'],
   };
+  const resolved = resolveServerConfig(setup.overlay, env);
+  const limits = stdioLimits(resolved.config, setup.overlay, env);
   const runtime: McpRuntime = {
     transport: 'stdio',
-    ...resolveServerConfig(setup.overlay, env),
+    ...resolved,
+    limits,
+    limiter: createMemoryLimiter(limits),
     options: setup.overlay,
     env,
     identity: setup.identity,
@@ -193,6 +219,7 @@ export async function serveMcp(options: ServeMcpOptions = {}): Promise<number> {
     process.off('SIGTERM', stop);
     // The one `Files` of this process (created on the first data call).
     await runtime.files?.close().catch(() => undefined);
+    await runtime.limiter?.close();
     restoreConsole();
   }
   return 0;
