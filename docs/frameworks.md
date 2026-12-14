@@ -74,11 +74,11 @@ const handler = createFilesHandler({
 });
 
 expressApp.use('/api/files', expressMiddleware(handler));
-await fastify.register(fastifyPlugin(handler));
+await fastify.register(fastifyPlugin(handler), { prefix: '/api/files' });
 hono.all('/*', honoHandler(handler));
 ```
 
-The handler reads the raw request body. Mount `expressMiddleware` before `express.json()` or any other body parser on its path; a body a parser already read is refused with `INVALID_CONFIG` (passed to `next`). `fastifyPlugin` replaces Fastify's body parsers inside its own plugin context (register it with `register`, not through `fastify-plugin`), so the rest of the app keeps its parsers.
+The handler reads the raw request body. Mount `expressMiddleware` before `express.json()` or any other body parser on its path; a body a parser already read is refused with `INVALID_CONFIG` (passed to `next`). `fastifyPlugin` replaces Fastify's body parsers inside its own plugin context, so the rest of the app keeps its parsers. Register it with `register`, not through `fastify-plugin`: wrapped, the catch-all parser replaces the parsers of the whole app and its JSON routes get no `request.body`. The plugin routes `/` and `/*` of its context; give it a `prefix` (the handler's `basePath`, or `/mcp` for the MCP handler) so the rest of the app's 404s stay Fastify's. Fastify keeps the full URL on the raw request, so `basePath` still matches under a prefix. A handler that throws gets a 500 and the error is logged by Fastify.
 
 ## Browser client
 

@@ -7,7 +7,7 @@ Filevora ships headless HTTP adapters and optional React hooks. It does not ship
 Create one `files = createFiles(...)` instance and one `handler = createFilesHandler({ files, basePath: '/api/files', health: true, authenticate, authorize, policy })`:
 
 - **Express** (`filevora/express`): `app.use('/api/files', expressMiddleware(handler))`
-- **Fastify** (`filevora/fastify`): `await fastify.register(fastifyPlugin(handler))`
+- **Fastify** (`filevora/fastify`): `await fastify.register(fastifyPlugin(handler), { prefix: '/api/files' })` (plain `register`, not wrapped in `fastify-plugin`)
 - **Hono** (`filevora/hono`): `hono.all('/*', honoHandler(handler))`
 - **Next.js App Router** (`filevora/next`): export `{ GET, HEAD, POST, PUT, PATCH, DELETE } = createNextHandlers({ files, basePath: '/api/files', health: true, authenticate, authorize, policy })` from `app/api/files/[[...path]]/route.ts`. Server Actions can use `uploadFormFile`.
 - **NestJS**: mount `createFilesHandler` inside a controller using `handleNodeRequest(handler, req, res)` from `filevora/http` (no separate `@filevora/nest` package is needed).

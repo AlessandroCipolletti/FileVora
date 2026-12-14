@@ -43,7 +43,16 @@ export function fastifyPlugin(handler: FilesHandler) {
       app.removeAllContentTypeParsers();
       app.addContentTypeParser('*', (_request, _payload, done) => done(null));
     }
-    app.all('/*', async (request, reply) => {
+    // `/*` does not match the bare prefix (`register(..., { prefix: '/mcp' })`
+    // routes `/mcp/*` only), and MCP clients POST to exactly `/mcp`: `/`
+    // covers it.
+    app.all('/', route);
+    app.all('/*', route);
+
+    async function route(
+      request: { raw: IncomingMessage },
+      reply: { raw: ServerResponse; hijack: () => void },
+    ): Promise<void> {
       reply.hijack();
       try {
         await handleNodeRequest(handler, request.raw, reply.raw);
@@ -56,6 +65,6 @@ export function fastifyPlugin(handler: FilesHandler) {
         }
         throw error;
       }
-    });
+    }
   };
 }

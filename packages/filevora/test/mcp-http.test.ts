@@ -1577,7 +1577,7 @@ test(
         assert.equal(errors.length, 1);
         assert.equal((errors[0] as { code?: string }).code, 'INVALID_CONFIG');
         assert.match(String((errors[0] as Error).message), /body parser/);
-        assert.deepEqual(calls, ['remove', 'add *', 'all']);
+        assert.deepEqual(calls, ['remove', 'add *', 'all', 'all']);
         const payload = {
           read: () => assert.fail('the parser must not read the payload'),
           on: () => assert.fail('the parser must not read the payload'),
