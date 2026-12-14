@@ -34,6 +34,17 @@ export type { AttrInput } from './attributes.js';
 
 type SpanKindName = 'internal' | 'client' | 'producer' | 'consumer';
 
+/** `filevora.processing.step` values: one per expensive or remote step. */
+export type ProcessingStep =
+  | 'probe'
+  | 'ffmpeg'
+  | 'sharp'
+  | 'poppler'
+  | 'soffice'
+  | 'gemini'
+  | 'embedding'
+  | 's3';
+
 /** `filevora.delivery.kind` values (D18). */
 export type TelemetryDeliveryKind =
   'content' | 'proxy' | 'public' | 'redirect' | 'hls_playlist' | 'hls_segment';
@@ -110,6 +121,20 @@ export interface Telemetry {
     attrs: AttrSource,
     fn: (span: TelemetrySpan) => Promise<T> | T,
   ): Promise<T>;
+  /**
+   * Child span for one processing, storage, or AI step. Same as `span()`, plus
+   * `filevora.processing.step` (on `filevora.processing.*` spans) and
+   * `filevora.outcome` (`success`, `error`, or `cancelled` for a thrown
+   * `CANCELLED`). Step 05 records the step
+   * histograms here.
+   */
+  step<T>(
+    step: ProcessingStep,
+    name: TelemetrySpanName,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+    opts?: TelemetrySpanOptions,
+  ): Promise<T>;
   /** Run `fn` with Filevora spans suppressed (SSE polling, HLS segment uploads). */
   suppressed<T>(fn: () => Promise<T> | T): Promise<T>;
   /** Set `http.route` on the host's active span (never on a Filevora span). */
@@ -179,6 +204,14 @@ export const NOOP_TELEMETRY: Telemetry = Object.freeze({
   ): Promise<T> {
     return fn(NOOP_SPAN);
   },
+  async step<T>(
+    _step: ProcessingStep,
+    _name: TelemetrySpanName,
+    _attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T> {
+    return fn(NOOP_SPAN);
+  },
   async suppressed<T>(fn: () => Promise<T> | T): Promise<T> {
     return fn();
   },
@@ -193,6 +226,12 @@ export const NOOP_TELEMETRY: Telemetry = Object.freeze({
 });
 
 const SPAN_NAMES = new Set<string>(TELEMETRY_SPANS.map((span) => span.name));
+/** Spans whose catalog entry lists `filevora.processing.step`. */
+const STEP_TAGGED = new Set<string>(
+  TELEMETRY_SPANS.filter((span) =>
+    (span.attributes as readonly string[]).includes('filevora.processing.step'),
+  ).map((span) => span.name),
+);
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 /** W3C limit for `tracestate` (512 characters); longer values are dropped. */
@@ -558,6 +597,56 @@ class OtelTelemetry implements Telemetry {
     );
   }
 
+  step<T>(
+    step: ProcessingStep,
+    name: TelemetrySpanName,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+    opts?: TelemetrySpanOptions,
+  ): Promise<T> {
+    const tagged = STEP_TAGGED.has(name);
+    return this.start(
+      name,
+      () => ({
+        ...(tagged ? { 'filevora.processing.step': step } : {}),
+        ...resolveAttrs(attrs),
+      }),
+      async (span) => {
+        // A step that reports a failure without throwing (a helper that
+        // resolves `undefined` when FFmpeg fails) calls `span.fail()`.
+        let failed = false;
+        const tracked: TelemetrySpan = {
+          get recording() {
+            return span.recording;
+          },
+          set: (values) => span.set(values),
+          event: (eventName, values) => span.event(eventName, values),
+          fail: (error, options) => {
+            failed = true;
+            span.fail(error, options);
+          },
+        };
+        try {
+          const result = await fn(tracked);
+          span.set({ 'filevora.outcome': failed ? 'error' : 'success' });
+          return result;
+        } catch (error) {
+          // A cancelled step (aborted FFmpeg, HLS publish) is not a failure
+          // (D15): `fail()` keeps the status UNSET for it, and the outcome
+          // says `cancelled` so step metrics do not count it as an error.
+          span.set({
+            'filevora.outcome':
+              isFileSdkError(error) && error.code === 'CANCELLED'
+                ? 'cancelled'
+                : 'error',
+          });
+          throw error;
+        }
+      },
+      opts,
+    );
+  }
+
   async suppressed<T>(fn: () => Promise<T> | T): Promise<T> {
     const parent = this.activeContext();
     // Already suppressed (HLS segments: HTTP route, then service): no new context.
@@ -697,6 +786,22 @@ export function currentTelemetry(): Telemetry {
     api.context.active().getValue(contextKeys(api).telemetry),
   ) as Telemetry | undefined;
   return handle ?? NOOP_TELEMETRY;
+}
+
+/**
+ * `currentTelemetry().step(...)` for deep helpers (FFmpeg, Sharp, S3, Gemini,
+ * webhooks). With no enabled handle in the active context it calls `fn`
+ * directly: no span, no extra promise, no attribute work.
+ */
+export function traceStep<T>(
+  step: ProcessingStep,
+  name: TelemetrySpanName,
+  attrs: AttrSource,
+  fn: (span: TelemetrySpan) => Promise<T>,
+  opts?: TelemetrySpanOptions,
+): Promise<T> {
+  const tel = currentTelemetry();
+  return tel.active ? tel.step(step, name, attrs, fn, opts) : fn(NOOP_SPAN);
 }
 
 /**

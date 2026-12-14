@@ -9,6 +9,11 @@ import { readdir, readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fail, isFileSdkError } from '../errors/error.js';
 import { redactString } from '../redact.js';
+import {
+  currentTelemetry,
+  type Telemetry,
+  type TelemetrySpan,
+} from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 import { hlsContentType } from './keys.js';
 
@@ -61,14 +66,106 @@ async function listDir(dir: string): Promise<string[]> {
  * directory, or when FFmpeg has exited (`flush`). `*.tmp` names never match.
  * `onError` runs once, on the first upload error, so the caller can stop FFmpeg.
  */
-export function startSegmentUploader(input: {
+export function startSegmentUploader(
+  input: SegmentUploaderInput,
+): SegmentUploader {
+  const tel = currentTelemetry();
+  if (!tel.active) return createSegmentUploader(input);
+  return tracedSegmentUploader(tel, input);
+}
+
+interface SegmentUploaderInput {
   storage: StorageDriver;
   outDir: string;
   keyFor: (subPath: string) => string;
   concurrency?: number;
   pollMs?: number;
   onError?: (error: unknown) => void;
-}): SegmentUploader {
+}
+
+type Scope = <T>(fn: () => Promise<T>) => Promise<T>;
+
+/**
+ * Telemetry (ADR 0037, D14): one `filevora.hls.upload` span for the
+ * uploader's lifetime. The uploader starts inside the span, so its polling
+ * timers keep the span context; segment PUTs run suppressed (no span per
+ * segment); `flush`/`stop` run inside the span, so init segments and media
+ * playlists are ordinary `filevora.storage.put` children. The span ends when
+ * the first `flush` or `stop` settles.
+ */
+function tracedSegmentUploader(
+  tel: Telemetry,
+  input: SegmentUploaderInput,
+): SegmentUploader {
+  let inner: SegmentUploader | undefined;
+  let finish:
+    ((run: (span: TelemetrySpan) => Promise<unknown>) => void) | undefined;
+  let ending: Promise<unknown> | undefined;
+  const requested = new Promise<(span: TelemetrySpan) => Promise<unknown>>(
+    (resolve) => {
+      finish = resolve;
+    },
+  );
+  const scope: Scope = (fn) => tel.suppressed(fn);
+  // `span()` runs its callback synchronously up to the first `await`, so the
+  // uploader (and its first timer) is created inside the span context.
+  void tel
+    .span('filevora.hls.upload', {}, async (span) => {
+      inner = createSegmentUploader(input, scope);
+      const run = await requested;
+      return run(span);
+    })
+    .catch(() => undefined);
+  if (!inner) {
+    finish?.(async () => undefined);
+    return createSegmentUploader(input);
+  }
+  const uploader = inner;
+  const end = <T>(
+    work: () => Promise<T>,
+    after?: (span: TelemetrySpan, result: T) => void,
+  ): Promise<T> => {
+    if (ending) return work();
+    let settle!: {
+      resolve: (value: T) => void;
+      reject: (error: unknown) => void;
+    };
+    const result = new Promise<T>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    ending = result.catch(() => undefined);
+    finish?.(async (span) => {
+      try {
+        const value = await work();
+        after?.(span, value);
+        settle.resolve(value);
+        return value;
+      } catch (error) {
+        settle.reject(error);
+        throw error;
+      }
+    });
+    return result;
+  };
+  return {
+    stop: () => end(() => uploader.stop()),
+    flush: () =>
+      end(
+        () => uploader.flush(),
+        (span, result) =>
+          span.set({
+            'filevora.hls.segments': result.segments,
+            'filevora.bytes': result.bytes,
+          }),
+      ),
+    errors: () => uploader.errors(),
+  };
+}
+
+function createSegmentUploader(
+  input: SegmentUploaderInput,
+  segmentScope?: Scope,
+): SegmentUploader {
   const concurrency = Math.max(1, Math.floor(input.concurrency ?? 4));
   const pollMs = Math.max(10, input.pollMs ?? 500);
   const seen = new Set<string>();
@@ -108,7 +205,11 @@ export function startSegmentUploader(input: {
     while (failures.length === 0 && inFlight.size < concurrency) {
       const item = queue.shift();
       if (!item) return;
-      const task: Promise<void> = upload(item, true)
+      const task: Promise<void> = (
+        segmentScope
+          ? segmentScope(() => upload(item, true))
+          : upload(item, true)
+      )
         .then(() => {
           segments += 1;
         })

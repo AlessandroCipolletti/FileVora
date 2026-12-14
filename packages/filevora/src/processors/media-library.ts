@@ -6,6 +6,7 @@ import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { StorageDriver } from '../types/index.js';
 import { materialize } from '../storage/stage.js';
+import { traceStep } from '../telemetry/index.js';
 import { isAudioOnlyProbe, probeMedia, runFfmpeg } from './ffmpeg.js';
 import { loadSharp, pngFromHeic } from './image.js';
 import { claimVariantWrite } from './variant-slot.js';
@@ -175,7 +176,10 @@ async function extractFrame(
   max: number,
   timeoutMs: number,
 ): Promise<void> {
-  await runFfmpeg(ffmpeg, frameArgs(input, output, max), { timeoutMs });
+  await runFfmpeg(ffmpeg, frameArgs(input, output, max), {
+    timeoutMs,
+    operation: 'frames',
+  });
 }
 
 /** ffprobe often misses VP9 alpha. One decoded pixel below opaque is enough. */
@@ -189,10 +193,13 @@ async function frameHasTransparency(
   try {
     await extractFrame(ffmpeg, input, sample, 512, timeoutMs);
     const sharp = await loadSharp();
-    const { data, info } = await sharp(sample)
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+    const { data, info } = await traceStep(
+      'sharp',
+      'filevora.processing.sharp',
+      {},
+      () =>
+        sharp(sample).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+    );
     if (info.channels < 4) return false;
     for (let i = 3; i < data.length; i += info.channels) {
       if ((data[i] ?? 255) < 255) return true;
@@ -232,21 +239,30 @@ async function publishImages(
     const names: string[] = [];
     for (const target of targets) {
       const size = fit(width, height, target.max);
-      const pipeline = sharp(prepared.path, { limitInputPixels: maxPixels })
-        .rotate()
-        .resize({
-          width: size.w,
-          height: size.h,
-          fit: 'inside',
-          withoutEnlargement: true,
-        });
-      const body =
-        target.format === 'png'
-          ? await pipeline
-              .png({ compressionLevel: 9, adaptiveFiltering: true })
-              .toBuffer()
-          : await pipeline.webp({ quality: 90 }).toBuffer();
-      const info = await sharp(body).metadata();
+      const { body, info } = await traceStep(
+        'sharp',
+        'filevora.processing.sharp',
+        {},
+        async () => {
+          const pipeline = sharp(prepared.path, {
+            limitInputPixels: maxPixels,
+          })
+            .rotate()
+            .resize({
+              width: size.w,
+              height: size.h,
+              fit: 'inside',
+              withoutEnlargement: true,
+            });
+          const output =
+            target.format === 'png'
+              ? await pipeline
+                  .png({ compressionLevel: 9, adaptiveFiltering: true })
+                  .toBuffer()
+              : await pipeline.webp({ quality: 90 }).toBuffer();
+          return { body: output, info: await sharp(output).metadata() };
+        },
+      );
       await storeVariant(sql, storage, file, {
         onlyFailed,
         name: target.name,
@@ -299,7 +315,7 @@ async function publishAudio(
           target.bitrate,
           output,
         ],
-        { timeoutMs },
+        { timeoutMs, operation: 'audio' },
       );
       const body = readFileSync(output);
       const probed = await probeMedia(paths.ffprobe, output, timeoutMs);
@@ -384,7 +400,7 @@ async function publishVideo(
           '+faststart',
           output,
         ],
-        { timeoutMs },
+        { timeoutMs, operation: 'transcode' },
       );
       const body = readFileSync(output);
       await storeVariant(sql, storage, file, {
@@ -408,10 +424,17 @@ async function publishVideo(
       );
       const sharp = await loadSharp();
       const png = readFileSync(thumb);
-      const webp = await sharp(png)
-        .webp({ quality: target.thumbQuality })
-        .toBuffer();
-      const thumbMeta = await sharp(png).metadata();
+      const { webp, thumbMeta } = await traceStep(
+        'sharp',
+        'filevora.processing.sharp',
+        {},
+        async () => ({
+          webp: await sharp(png)
+            .webp({ quality: target.thumbQuality })
+            .toBuffer(),
+          thumbMeta: await sharp(png).metadata(),
+        }),
+      );
       await storeVariant(sql, storage, file, {
         onlyFailed,
         name: `${target.name}_thumb`,
@@ -440,7 +463,7 @@ async function publishVideo(
       await runFfmpeg(
         paths.ffmpeg,
         ['-y', '-i', local.path, '-vn', '-c:a', 'aac', '-b:a', '128k', audio],
-        { timeoutMs },
+        { timeoutMs, operation: 'audio' },
       );
       const audioBody = readFileSync(audio);
       await storeVariant(sql, storage, file, {
@@ -482,7 +505,7 @@ async function publishVideo(
             ...(hasAudio ? ['-c:a', 'libopus', '-b:a', '128k'] : ['-an']),
             output,
           ],
-          { timeoutMs },
+          { timeoutMs, operation: 'transcode' },
         );
         const body = readFileSync(output);
         const version = `${target.name}_T`;

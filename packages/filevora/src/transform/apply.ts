@@ -18,6 +18,7 @@ import {
 import { assertQuotaLimits, type ResolvedQuota } from '../server/quota.js';
 import { deleteByPrefix } from '../storage/batch-delete.js';
 import { materialize } from '../storage/stage.js';
+import { traceStep } from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 import type { ExifMode } from '../safety/exif.js';
 import type { MalwareScanner } from '../safety/scan.js';
@@ -228,9 +229,13 @@ async function applyImage(
     }
   }
   if (exif === 'none') pipeline = pipeline.withMetadata();
-  const meta = await sharp(source).metadata();
-  if (meta.format === 'jpeg') return pipeline.jpeg({ quality: 90 }).toBuffer();
-  return pipeline.png().toBuffer();
+  return traceStep('sharp', 'filevora.processing.sharp', {}, async () => {
+    const meta = await sharp(source).metadata();
+    if (meta.format === 'jpeg') {
+      return pipeline.jpeg({ quality: 90 }).toBuffer();
+    }
+    return pipeline.png().toBuffer();
+  });
 }
 
 async function applyVideo(
@@ -293,6 +298,7 @@ async function applyVideo(
       onProgress: (ratio) => {
         void recordProcessingProgress(input.targetId, ratio, startedAt);
       },
+      operation: 'transform',
     });
     return readFile(output);
   } finally {

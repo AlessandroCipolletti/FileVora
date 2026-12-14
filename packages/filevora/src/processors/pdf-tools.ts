@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { fail } from '../errors/error.js';
+import { traceStep } from '../telemetry/index.js';
 import { readPdf } from './normalize.js';
 
 export interface PdfPageText {
@@ -150,6 +151,17 @@ export async function convertOfficeToPdf(input: {
 }
 
 function runOffice(
+  binary: string,
+  source: string,
+  outDir: string,
+  timeoutMs: number,
+): Promise<void> {
+  return traceStep('soffice', 'filevora.processing.soffice', {}, () =>
+    spawnOffice(binary, source, outDir, timeoutMs),
+  );
+}
+
+function spawnOffice(
   binary: string,
   source: string,
   outDir: string,

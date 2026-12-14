@@ -93,6 +93,7 @@ export async function transcodeAudio(input: {
   await runFfmpeg(input.ffmpeg, args, {
     timeoutMs: input.timeoutMs,
     ...(input.signal ? { signal: input.signal } : {}),
+    operation: 'audio',
   });
 }
 
@@ -120,6 +121,7 @@ export async function renderWaveformImage(input: {
     {
       timeoutMs: input.timeoutMs,
       ...(input.signal ? { signal: input.signal } : {}),
+      operation: 'waveform',
     },
   );
 }
@@ -148,6 +150,7 @@ export async function renderWaveformPcm(input: {
     {
       timeoutMs: input.timeoutMs,
       ...(input.signal ? { signal: input.signal } : {}),
+      operation: 'waveform',
     },
   );
 }

@@ -3,9 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
+import { fail } from '../errors/error.js';
 import { probeMedia } from '../processors/ffmpeg.js';
 import { loadSharp } from '../processors/image.js';
 import { redactString } from '../redact.js';
+import { traceStep } from '../telemetry/index.js';
 import type { EmbedFile } from './embed.js';
 
 const MIB = 1024 * 1024;
@@ -103,12 +105,14 @@ async function renderImage(
     fit: 'inside',
     withoutEnlargement: true,
   });
-  const body = transparent
-    ? await resized.png({ compressionLevel: 9 }).toBuffer()
-    : await resized
-        .flatten({ background: '#ffffff' })
-        .jpeg({ quality: EMBED_FILE_LIMITS.jpegQuality })
-        .toBuffer();
+  const body = await traceStep('sharp', 'filevora.processing.sharp', {}, () =>
+    transparent
+      ? resized.png({ compressionLevel: 9 }).toBuffer()
+      : resized
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: EMBED_FILE_LIMITS.jpegQuality })
+          .toBuffer(),
+  );
   if (body.byteLength > EMBED_FILE_LIMITS.maxFileBytes) {
     return { reason: `the image rendition is ${body.byteLength} bytes` };
   }
@@ -204,39 +208,18 @@ export async function convertAudioToMp3(input: {
   const work = mkdtempSync(path.join(tmpdir(), 'filevora-embed-audio-'));
   const output = path.join(work, 'embed.mp3');
   try {
-    const failure = await new Promise<string | undefined>((resolve) => {
-      const child = spawn(
-        input.ffmpegPath,
-        [
-          '-y',
-          '-i',
-          input.sourcePath,
-          '-vn',
-          '-t',
-          String(EMBED_FILE_LIMITS.audioSeconds),
-          '-ac',
-          '1',
-          '-c:a',
-          'libmp3lame',
-          '-b:a',
-          '64k',
-          output,
-        ],
-        { stdio: 'ignore' },
-      );
-      const timer = setTimeout(
-        () => child.kill('SIGKILL'),
-        input.timeoutMs ?? 60_000,
-      );
-      child.on('error', (error) => {
-        clearTimeout(timer);
-        resolve(error.message);
-      });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        resolve(code === 0 ? undefined : `ffmpeg exited with ${code}`);
-      });
-    });
+    const failure = await traceStep(
+      'ffmpeg',
+      'filevora.processing.ffmpeg',
+      { 'filevora.ffmpeg.operation': 'audio' },
+      async (span) => {
+        const reason = await mp3Conversion(input, output);
+        if (reason !== undefined && span.recording) {
+          span.fail(fail('FFMPEG_FAILED'));
+        }
+        return reason;
+      },
+    );
     if (failure) {
       return {
         reason: `audio conversion to MP3 failed: ${redactString(failure)}`,
@@ -261,4 +244,44 @@ export async function convertAudioToMp3(input: {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+/** Runs FFmpeg; resolves the failure reason, or `undefined` on success. */
+function mp3Conversion(
+  input: { sourcePath: string; ffmpegPath: string; timeoutMs?: number },
+  output: string,
+): Promise<string | undefined> {
+  return new Promise<string | undefined>((resolve) => {
+    const child = spawn(
+      input.ffmpegPath,
+      [
+        '-y',
+        '-i',
+        input.sourcePath,
+        '-vn',
+        '-t',
+        String(EMBED_FILE_LIMITS.audioSeconds),
+        '-ac',
+        '1',
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '64k',
+        output,
+      ],
+      { stdio: 'ignore' },
+    );
+    const timer = setTimeout(
+      () => child.kill('SIGKILL'),
+      input.timeoutMs ?? 60_000,
+    );
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      resolve(error.message);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? undefined : `ffmpeg exited with ${code}`);
+    });
+  });
 }

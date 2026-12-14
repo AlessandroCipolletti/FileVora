@@ -13,6 +13,7 @@ import {
 } from '../queue/processing-queue.js';
 import { redactString } from '../redact.js';
 import { materialize } from '../storage/stage.js';
+import { traceStep } from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 
 /** Use FFmpeg libwebp only when that encoder is listed. Otherwise Sharp encodes the poster. */
@@ -289,7 +290,17 @@ export function assertRecipe(transforms: MediaTransform[]): void {
   }
 }
 
-export async function probeMedia(
+export function probeMedia(
+  ffprobe: string,
+  file: string,
+  timeoutMs: number,
+): Promise<ProbeInfo> {
+  return traceStep('probe', 'filevora.processing.probe', {}, () =>
+    probeMediaFile(ffprobe, file, timeoutMs),
+  );
+}
+
+async function probeMediaFile(
   ffprobe: string,
   file: string,
   timeoutMs: number,
@@ -353,7 +364,46 @@ export function isAudioOnlyProbe(probe: ProbeInfo): boolean {
   return !hasPicture && Boolean(probe.audioCodec);
 }
 
-export async function runFfmpeg(
+/**
+ * What an FFmpeg run produces (`filevora.ffmpeg.operation`). Kept as a local
+ * literal type so this module's declarations never reference the telemetry
+ * module.
+ */
+export type FfmpegOperation =
+  | 'transcode'
+  | 'audio'
+  | 'poster'
+  | 'thumbnails'
+  | 'sprite'
+  | 'frames'
+  | 'waveform'
+  | 'hls'
+  | 'recipe'
+  | 'transform'
+  | 'other';
+
+export function runFfmpeg(
+  ffmpeg: string,
+  args: string[],
+  options: {
+    timeoutMs: number;
+    signal?: AbortSignal;
+    durationMs?: number;
+    onPid?: (pid: number) => void;
+    onProgress?: (ratio: number) => void;
+    /** Telemetry only (ADR 0037). Arguments, paths, and stderr are never recorded. */
+    operation?: FfmpegOperation;
+  },
+): Promise<void> {
+  return traceStep(
+    'ffmpeg',
+    'filevora.processing.ffmpeg',
+    () => ({ 'filevora.ffmpeg.operation': options.operation ?? 'other' }),
+    () => spawnFfmpeg(ffmpeg, args, options),
+  );
+}
+
+async function spawnFfmpeg(
   ffmpeg: string,
   args: string[],
   options: {
@@ -536,6 +586,7 @@ export async function publishRecipe(
               signal: hooks.signal,
               durationMs: probe.durationMs,
               onPid: (pid) => setRunner(hooks.jobId, pid),
+              operation: 'recipe',
             },
           );
           current = `${next}.mp4`;
@@ -569,6 +620,7 @@ export async function publishRecipe(
               signal: hooks.signal,
               durationMs: probe.durationMs,
               onPid: (pid) => setRunner(hooks.jobId, pid),
+              operation: 'recipe',
             },
           );
           current = `${next}.mp4`;
@@ -704,11 +756,13 @@ async function publishMedia(
         const sharp = (await import('sharp')).default;
         const thumbnailWidth = limits.thumbnailWidth ?? 480;
         const resizePoster = (source: string) =>
-          sharp(source)
-            .rotate()
-            .resize({ width: thumbnailWidth, withoutEnlargement: true })
-            .webp({ quality: 80 })
-            .toBuffer();
+          traceStep('sharp', 'filevora.processing.sharp', {}, () =>
+            sharp(source)
+              .rotate()
+              .resize({ width: thumbnailWidth, withoutEnlargement: true })
+              .webp({ quality: 80 })
+              .toBuffer(),
+          );
         let poster: Buffer;
         if (posterEncoder === 'libwebp') {
           const posterWebp = path.join(work, 'poster.webp');
@@ -730,6 +784,7 @@ async function publishMedia(
               timeoutMs: limits.timeoutMs,
               signal: hooks.signal,
               onPid: (pid) => setRunner(hooks.jobId, pid),
+              operation: 'poster',
             },
           );
           poster = await resizePoster(posterWebp);
@@ -742,6 +797,7 @@ async function publishMedia(
               timeoutMs: limits.timeoutMs,
               signal: hooks.signal,
               onPid: (pid) => setRunner(hooks.jobId, pid),
+              operation: 'poster',
             },
           );
           poster = await resizePoster(posterPng);
@@ -788,6 +844,7 @@ async function publishMedia(
             durationMs: probe.durationMs,
             onPid: (pid) => setRunner(hooks.jobId, pid),
             onProgress: jobProgress(file.id),
+            operation: 'transcode',
           },
         );
         const optimizedProbe = await probeMedia(
@@ -839,6 +896,7 @@ async function publishMedia(
               durationMs: probe.durationMs,
               onPid: (pid) => setRunner(hooks.jobId, pid),
               onProgress: jobProgress(file.id),
+              operation: 'transcode',
             },
           );
           const hdProbe = await probeMedia(paths.ffprobe, hd, limits.timeoutMs);
@@ -904,6 +962,7 @@ async function encodeAudio(
         durationMs,
         onPid: (pid) => setRunner(hooks.jobId, pid),
         onProgress: jobProgress(assetId),
+        operation: 'audio',
       },
     );
     return output;
@@ -931,6 +990,7 @@ async function encodeAudio(
         durationMs,
         onPid: (pid) => setRunner(hooks.jobId, pid),
         onProgress: jobProgress(assetId),
+        operation: 'audio',
       },
     );
     return output;
@@ -957,6 +1017,7 @@ async function encodeAudio(
       durationMs,
       onPid: (pid) => setRunner(hooks.jobId, pid),
       onProgress: jobProgress(assetId),
+      operation: 'audio',
     },
   );
   return output;

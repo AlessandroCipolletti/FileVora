@@ -16,6 +16,12 @@ import type { ResolvedConfig } from '../config/load.js';
 import { fail } from '../errors/error.js';
 import { sha256 } from '../ids.js';
 import { redactString } from '../redact.js';
+import {
+  type AttrInput,
+  currentTelemetry,
+  type Telemetry,
+  type TelemetrySpan,
+} from '../telemetry/index.js';
 import type {
   AbortMultipartInput,
   CompleteMultipartInput,
@@ -65,7 +71,161 @@ export function createS3Storage(settings: S3Settings): StorageDriver {
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
   const bucket = settings.bucket;
+  return traceStorage(s3Driver(client, bucket));
+}
 
+/** The S3 driver defines every optional network method. */
+type S3Driver = StorageDriver &
+  Required<
+    Pick<
+      StorageDriver,
+      | 'deleteObjects'
+      | 'createMultipartUpload'
+      | 'completeMultipartUpload'
+      | 'abortMultipartUpload'
+    >
+  >;
+
+type StorageOperation =
+  | 'put'
+  | 'get'
+  | 'get_range'
+  | 'head'
+  | 'delete'
+  | 'delete_batch'
+  | 'list'
+  | 'multipart_create'
+  | 'multipart_complete'
+  | 'multipart_abort';
+
+function storageStep<T>(
+  tel: Telemetry,
+  op: StorageOperation,
+  attrs: AttrInput,
+  fn: () => Promise<T>,
+  after?: (span: TelemetrySpan, result: T) => void,
+): Promise<T> {
+  return tel.step(
+    's3',
+    `filevora.storage.${op}`,
+    () => ({ 'filevora.storage.operation': op, ...attrs }),
+    after
+      ? async (span) => {
+          const result = await fn();
+          if (span.recording) after(span, result);
+          return result;
+        }
+      : fn,
+    { kind: 'client' },
+  );
+}
+
+const setBytes = (span: TelemetrySpan, stored: StoredObject) =>
+  span.set({ 'filevora.bytes': stored.bytes });
+const setCount = (span: TelemetrySpan, found: readonly unknown[]) =>
+  span.set({ 'filevora.count': found.length });
+
+/**
+ * Telemetry (ADR 0037, D5): one CLIENT span `filevora.storage.<op>` per
+ * network call of the S3 driver, wherever it was created. Keys, prefixes,
+ * the bucket, the endpoint, and presigned URLs are never recorded; errors
+ * record only their code. Presigners are local and get no span. A driver
+ * method that returns "missing" (`headObject` → `null`) is a success. Custom
+ * `StorageDriver`s passed by the host are not instrumented. With telemetry
+ * off (or outside any Filevora span) each call checks `currentTelemetry()`
+ * and goes straight to the driver: no closure, no attribute object.
+ */
+function traceStorage(driver: S3Driver): StorageDriver {
+  return {
+    ...driver,
+    putObject: (input) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.putObject(input);
+      return storageStep(
+        tel,
+        'put',
+        {},
+        () => driver.putObject(input),
+        setBytes,
+      );
+    },
+    // The span ends when the SDK resolves the response (headers received,
+    // body stream available): time to first byte, not the transfer (master
+    // plan: never wrap or tee a response stream). The stream is returned
+    // untouched; reading it happens after the span ended.
+    getObject: (key) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.getObject(key);
+      return storageStep(tel, 'get', {}, () => driver.getObject(key));
+    },
+    getObjectRange: (key, start, end) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.getObjectRange(key, start, end);
+      return storageStep(
+        tel,
+        'get_range',
+        { 'filevora.bytes': end - start + 1 },
+        () => driver.getObjectRange(key, start, end),
+      );
+    },
+    headObject: (key) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.headObject(key);
+      return storageStep(tel, 'head', {}, () => driver.headObject(key));
+    },
+    deleteObject: (key) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.deleteObject(key);
+      return storageStep(tel, 'delete', {}, () => driver.deleteObject(key));
+    },
+    // One span for the whole call (every DeleteObjects batch and the
+    // single-delete fallback go through the SDK client directly, so no nested
+    // Filevora storage spans exist). Per-key failures are returned, not
+    // thrown, so the span is a success.
+    deleteObjects: (keys) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.deleteObjects(keys);
+      return storageStep(
+        tel,
+        'delete_batch',
+        { 'filevora.count': keys.length },
+        () => driver.deleteObjects(keys),
+      );
+    },
+    list: (prefix) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.list(prefix);
+      return storageStep(tel, 'list', {}, () => driver.list(prefix), setCount);
+    },
+    createMultipartUpload: (input) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.createMultipartUpload(input);
+      return storageStep(tel, 'multipart_create', {}, () =>
+        driver.createMultipartUpload(input),
+      );
+    },
+    completeMultipartUpload: (input) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.completeMultipartUpload(input);
+      return storageStep(
+        tel,
+        'multipart_complete',
+        { 'filevora.count': input.parts.length },
+        () => driver.completeMultipartUpload(input),
+        setBytes,
+      );
+    },
+    abortMultipartUpload: (input) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.abortMultipartUpload(input);
+      return storageStep(tel, 'multipart_abort', {}, () =>
+        driver.abortMultipartUpload(input),
+      );
+    },
+  };
+}
+
+function s3Driver(client: S3Client, bucket: string): S3Driver {
   return {
     capabilities(): StorageCapabilities {
       return {

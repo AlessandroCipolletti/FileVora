@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
+import { traceStep } from '../telemetry/index.js';
 import { validOperations } from '../transform/schema.js';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -139,6 +140,16 @@ function runPdftoppmStrict(
   args: string[],
   timeoutMs: number,
 ): Promise<void> {
+  return traceStep('poppler', 'filevora.processing.poppler', {}, () =>
+    spawnPdftoppmStrict(binary, args, timeoutMs),
+  );
+}
+
+function spawnPdftoppmStrict(
+  binary: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (error?: Error) => {
@@ -184,6 +195,25 @@ function runPdftoppmStrict(
 }
 
 function runPdftoppm(
+  binary: string,
+  pdf: string,
+  out: string,
+): Promise<boolean> {
+  return traceStep(
+    'poppler',
+    'filevora.processing.poppler',
+    {},
+    async (span) => {
+      const rendered = await spawnPdftoppm(binary, pdf, out);
+      // `false` (missing binary or a failed render) is not thrown: the
+      // preview reports PROCESSOR_UNAVAILABLE instead.
+      if (!rendered && span.recording) span.fail(fail('PROCESSOR_UNAVAILABLE'));
+      return rendered;
+    },
+  );
+}
+
+function spawnPdftoppm(
   binary: string,
   pdf: string,
   out: string,

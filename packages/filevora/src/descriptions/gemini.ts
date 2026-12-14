@@ -1,4 +1,5 @@
 import { redactString } from '../redact.js';
+import { type TelemetrySpan, traceStep } from '../telemetry/index.js';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const INLINE_GEMINI_BYTES = 15 * 1024 * 1024;
@@ -46,8 +47,30 @@ export interface GeminiRequest {
   fetchImpl?: typeof fetch;
 }
 
-export async function askGemini(
+/**
+ * Telemetry (ADR 0037): one CLIENT span `filevora.ai.describe` around the
+ * upload (if any), the generateContent call with its retries, and the file
+ * delete. Records the model, inline vs uploaded, and the token counts Gemini
+ * reports; never the prompt, the response, the file URI, the key, or the URL.
+ */
+export function askGemini(input: GeminiRequest): Promise<GeminiDescription> {
+  return traceStep(
+    'gemini',
+    'filevora.ai.describe',
+    () => ({
+      'gen_ai.operation.name': 'generate_content',
+      'gen_ai.request.model': input.model,
+      'filevora.ai.inline':
+        input.bytes.byteLength <= (input.inlineMaxBytes ?? INLINE_GEMINI_BYTES),
+    }),
+    (span) => describeWithGemini(input, span),
+    { kind: 'client' },
+  );
+}
+
+async function describeWithGemini(
   input: GeminiRequest,
+  span: TelemetrySpan,
 ): Promise<GeminiDescription> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const inlineMax = input.inlineMaxBytes ?? INLINE_GEMINI_BYTES;
@@ -56,18 +79,37 @@ export async function askGemini(
       ? await uploadFile(input, fetchImpl)
       : undefined;
   try {
-    const text = await generate(input, fetchImpl, uploaded?.uri);
+    const { text, usage } = await generate(input, fetchImpl, uploaded?.uri);
+    if (span.recording && usage) {
+      span.set({
+        'gen_ai.usage.input_tokens': usage.promptTokenCount,
+        'gen_ai.usage.output_tokens': usage.candidatesTokenCount,
+      });
+    }
     return parseDescription(text);
   } finally {
     if (uploaded) await deleteFile(input, fetchImpl, uploaded.name);
   }
 }
 
+/** Token counts from `usageMetadata`; non-numbers are dropped by the attribute rules. */
+interface GeminiUsage {
+  promptTokenCount?: unknown;
+  candidatesTokenCount?: unknown;
+}
+
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined;
+}
+
 async function generate(
   input: GeminiRequest,
   fetchImpl: typeof fetch,
   fileUri: string | undefined,
-): Promise<string> {
+): Promise<{
+  text: string;
+  usage?: { promptTokenCount?: number; candidatesTokenCount?: number };
+}> {
   const part = fileUri
     ? { fileData: { mimeType: input.mimeType, fileUri } }
     : {
@@ -96,6 +138,7 @@ async function generate(
   );
   const body = (await response.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: GeminiUsage;
   };
   const text = body.candidates?.[0]?.content?.parts?.find(
     (part) => part.text,
@@ -103,7 +146,18 @@ async function generate(
   if (!text) {
     throw new Error('Gemini returned no description text.');
   }
-  return text;
+  const usage = body.usageMetadata;
+  return {
+    text,
+    ...(usage && typeof usage === 'object'
+      ? {
+          usage: {
+            promptTokenCount: numberOrUndefined(usage.promptTokenCount),
+            candidatesTokenCount: numberOrUndefined(usage.candidatesTokenCount),
+          },
+        }
+      : {}),
+  };
 }
 
 async function uploadFile(

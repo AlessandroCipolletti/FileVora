@@ -364,6 +364,7 @@ export async function encodeHls(input: {
     ...(input.signal ? { signal: input.signal } : {}),
     ...(input.onPid ? { onPid: input.onPid } : {}),
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+    operation: 'hls',
   });
   return plan;
 }

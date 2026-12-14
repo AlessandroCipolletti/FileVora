@@ -36,10 +36,17 @@ beforeEach(() => tracing.reset());
 
 const spans = () => tracing.spans();
 const named = (name: string) => spans().filter((span) => span.name === name);
+/**
+ * Filevora spans other than the S3 CLIENT spans (step 04): those are children
+ * of whatever operation touched storage, so they are asserted separately.
+ */
 const filevoraNames = () =>
   spans()
     .map((span) => span.name)
-    .filter((name) => name.startsWith('filevora.'));
+    .filter(
+      (name) =>
+        name.startsWith('filevora.') && !name.startsWith('filevora.storage.'),
+    );
 
 function only(name: string): ReadableSpan {
   const found = named(name);
@@ -144,6 +151,18 @@ test('trash, restore, purge, and empty trash: one operation span per call', asyn
     assert.equal(empty.attributes['filevora.count'], 1);
     // The purge inside empty trash is part of the operation, not a new one.
     assert.deepEqual(filevoraNames(), ['filevora.trash.empty']);
+    // Its object deletes are storage CLIENT children of that one span.
+    const storage = spans().filter((span) =>
+      span.name.startsWith('filevora.storage.'),
+    );
+    assert.ok(storage.length > 0);
+    for (const span of storage) {
+      assert.equal(
+        span.parentSpanContext?.spanId,
+        empty.spanContext().spanId,
+        span.name,
+      );
+    }
 
     // Batches: one span for the batch, with the id count.
     const a = await uploadPng(h.files, h.principal);

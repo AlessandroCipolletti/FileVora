@@ -7,6 +7,7 @@ import { claimVariantWrite } from './variant-slot.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { ExifMode } from '../safety/exif.js';
 import { materialize } from '../storage/stage.js';
+import { traceStep } from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 
 function imageTargets(thumbnailWidth: number) {
@@ -77,7 +78,9 @@ export async function pngFromHeic(
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-heic-'));
   const png = path.join(dir, 'source.png');
   try {
-    await sharp(input).rotate().png().toFile(png);
+    await traceStep('sharp', 'filevora.processing.sharp', {}, () =>
+      sharp(input).rotate().png().toFile(png),
+    );
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
     throw fail('PROCESSOR_UNAVAILABLE', {
@@ -132,12 +135,19 @@ async function publishImageFromPath(
       names.push(target.name);
       continue;
     }
-    let pipeline = sharp(input, { limitInputPixels: maxPixels })
-      .rotate()
-      .resize({ width: target.width, withoutEnlargement: true });
-    if (exif === 'none') pipeline = pipeline.withMetadata();
-    const body = await pipeline.webp({ quality: 80 }).toBuffer();
-    const info = await sharp(body).metadata();
+    const { body, info } = await traceStep(
+      'sharp',
+      'filevora.processing.sharp',
+      {},
+      async () => {
+        let pipeline = sharp(input, { limitInputPixels: maxPixels })
+          .rotate()
+          .resize({ width: target.width, withoutEnlargement: true });
+        if (exif === 'none') pipeline = pipeline.withMetadata();
+        const output = await pipeline.webp({ quality: 80 }).toBuffer();
+        return { body: output, info: await sharp(output).metadata() };
+      },
+    );
     const id = createId('variant');
     const key = assetObjectKey(file.tenant_id, file.id, target.name, 'webp');
     await storage.putObject({

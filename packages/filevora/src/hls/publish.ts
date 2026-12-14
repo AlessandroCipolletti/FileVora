@@ -17,6 +17,11 @@ import { hasVersionMetadataColumn } from '../metadata/version-columns.js';
 import { probeMedia } from '../processors/ffmpeg.js';
 import { deleteByPrefix } from '../storage/batch-delete.js';
 import { materialize } from '../storage/stage.js';
+import {
+  currentTelemetry,
+  NOOP_SPAN,
+  type TelemetrySpan,
+} from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 import { encodeHls, type HlsEncodePlan, masterPlaylistFor } from './encoder.js';
 import {
@@ -185,8 +190,19 @@ function packageMetadata(
  * Encode the original of `file` into a new HLS package and make it the file's
  * `hls` version. See the module comment for the guarantees.
  */
-export async function publishHlsPackage(
+export function publishHlsPackage(
   input: PublishHlsInput,
+): Promise<PublishHlsResult> {
+  const tel = currentTelemetry();
+  if (!tel.active) return publishPackage(input, NOOP_SPAN);
+  return tel.span('filevora.hls.publish', {}, (span) =>
+    publishPackage(input, span),
+  );
+}
+
+async function publishPackage(
+  input: PublishHlsInput,
+  span: TelemetrySpan,
 ): Promise<PublishHlsResult> {
   const { sql, storage, file } = input;
   if (!(await hasVersionMetadataColumn(sql))) {
@@ -205,6 +221,7 @@ export async function publishHlsPackage(
       [file.id, HLS_VERSION_NAME],
     );
     if (ready) {
+      span.set({ 'filevora.outcome': 'skipped' });
       return {
         packageId: readHlsMetadata(ready.metadata_json)?.packageId ?? '',
         bytes: Number(ready.bytes),
@@ -279,6 +296,10 @@ export async function publishHlsPackage(
       throw error;
     }
     const uploaded = await uploader.flush();
+    span.set({
+      'filevora.hls.renditions': plan.renditions.length,
+      'filevora.hls.segments': uploaded.segments,
+    });
     if (input.signal?.aborted) throw fail('CANCELLED');
 
     const master = masterPlaylistFor(
@@ -298,6 +319,7 @@ export async function publishHlsPackage(
       throw storageError(error);
     }
     const bytes = uploaded.bytes + masterBody.byteLength;
+    span.set({ 'filevora.bytes': bytes });
     input.onProgress?.(0.95);
     if (input.signal?.aborted) throw fail('CANCELLED');
 

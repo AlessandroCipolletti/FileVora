@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import { ERROR_CATALOG, type ErrorCode } from '../errors/catalog.js';
-import { isFileSdkError } from '../errors/error.js';
+import { fail, isFileSdkError } from '../errors/error.js';
 import { nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { readAll } from '../storage/stage.js';
+import { currentTelemetry, traceStep } from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 import { updateJobRow } from '../jobs/store.js';
 import {
@@ -387,6 +388,32 @@ function scaleVideo(
 }
 
 function transcode(
+  bytes: Uint8Array,
+  ffmpeg: string,
+  args: string[],
+  extension: string,
+): Promise<Uint8Array | undefined> {
+  if (!currentTelemetry().active) {
+    return spawnTranscode(bytes, ffmpeg, args, extension);
+  }
+  return traceStep(
+    'ffmpeg',
+    'filevora.processing.ffmpeg',
+    {
+      'filevora.ffmpeg.operation': extension === 'mp4' ? 'transcode' : 'audio',
+    },
+    async (span) => {
+      const body = await spawnTranscode(bytes, ffmpeg, args, extension);
+      // A failed run resolves `undefined` (the description goes on without
+      // the rendition); the step span still records the failure.
+      if (body === undefined && span.recording)
+        span.fail(fail('FFMPEG_FAILED'));
+      return body;
+    },
+  );
+}
+
+function spawnTranscode(
   bytes: Uint8Array,
   ffmpeg: string,
   args: string[],

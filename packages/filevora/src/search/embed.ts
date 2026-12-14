@@ -3,6 +3,7 @@ import { GeminiHttpError, withRetry } from '../descriptions/gemini.js';
 import { fail, isFileSdkError } from '../errors/error.js';
 import { sha256 } from '../ids.js';
 import { redactString } from '../redact.js';
+import { type TelemetrySpan, traceStep } from '../telemetry/index.js';
 
 export type EmbedTask = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY';
 
@@ -170,10 +171,33 @@ export function embedRequestBody(
   };
 }
 
-/** Embed one text, or a description together with its file, and return a unit-length float32 vector. */
-export async function embedText(
+/**
+ * Embed one text, or a description together with its file, and return a
+ * unit-length float32 vector. Telemetry (ADR 0037): one CLIENT span
+ * `filevora.ai.embed` (model and token count only; never the text, the
+ * file, the vector, the key, or the URL), in the worker and for the
+ * semantic-search query alike.
+ */
+export function embedText(
   config: EmbedConfig,
   input: EmbedInput,
+): Promise<Uint8Array> {
+  return traceStep(
+    'embedding',
+    'filevora.ai.embed',
+    () => ({
+      'gen_ai.operation.name': 'embeddings',
+      'gen_ai.request.model': modelId(config),
+    }),
+    (span) => requestEmbedding(config, input, span),
+    { kind: 'client' },
+  );
+}
+
+async function requestEmbedding(
+  config: EmbedConfig,
+  input: EmbedInput,
+  span: TelemetrySpan,
 ): Promise<Uint8Array> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId(config))}:embedContent`;
@@ -191,7 +215,12 @@ export async function embedText(
     );
     const body = (await response.json()) as {
       embedding?: { values?: unknown };
+      usageMetadata?: { promptTokenCount?: unknown };
     };
+    const tokens = body.usageMetadata?.promptTokenCount;
+    if (span.recording && typeof tokens === 'number') {
+      span.set({ 'gen_ai.usage.input_tokens': tokens });
+    }
     const values = body.embedding?.values;
     if (!Array.isArray(values)) {
       throw new Error('Gemini returned no embedding values.');

@@ -10,7 +10,11 @@ import {
   spriteTimeline,
   thumbnailTimes,
 } from '../processors/frames.js';
-import { probeMedia, runFfmpeg } from '../processors/ffmpeg.js';
+import {
+  type FfmpegOperation,
+  probeMedia,
+  runFfmpeg,
+} from '../processors/ffmpeg.js';
 import { renderPdfPage, selectPdfPages } from '../processors/pdf-preview.js';
 import { convertOfficeToPdf, describePdf } from '../processors/pdf-tools.js';
 import {
@@ -34,6 +38,7 @@ import {
 import { isHlsOperation } from '../transform/schema.js';
 import type { ExifMode } from '../safety/exif.js';
 import { materialize } from '../storage/stage.js';
+import { traceStep } from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 import type { NamedPreset, PresetOutput } from './catalog.js';
 
@@ -236,8 +241,15 @@ async function publishImage(
     }
   }
   if (input.exif === 'none') pipeline = pipeline.withMetadata();
-  const body = await pipeline.webp({ quality: 80 }).toBuffer();
-  const info = await sharp(body).metadata();
+  const { body, info } = await traceStep(
+    'sharp',
+    'filevora.processing.sharp',
+    { 'filevora.preset': input.preset.name },
+    async () => {
+      const encoded = await pipeline.webp({ quality: 80 }).toBuffer();
+      return { body: encoded, info: await sharp(encoded).metadata() };
+    },
+  );
   await insertVariant(input, {
     version: output.version,
     body,
@@ -332,6 +344,7 @@ async function publishVideo(
         signal: input.signal,
         durationMs: probe.durationMs,
         onPid: (pid) => void recordRunnerPid(input.jobId, pid).catch(() => {}),
+        operation: 'transcode',
       });
     } finally {
       await recordRunnerPid(input.jobId, null).catch(() => undefined);
@@ -373,7 +386,7 @@ async function publishPoster(
       ? { atPercent: poster.atPercent }
       : {}),
   });
-  const body = await stillWebp(input, atMs, width);
+  const body = await stillWebp(input, atMs, width, 'poster');
   const info = await (await import('sharp')).default(body).metadata();
   await insertVariant(input, {
     version: output.version,
@@ -418,7 +431,7 @@ async function publishThumbnails(
     const atMs = times[index] ?? 0;
     const version = names[index];
     if (!version) continue;
-    const body = await stillWebp(input, atMs, width);
+    const body = await stillWebp(input, atMs, width, 'thumbnails');
     const info = await (await import('sharp')).default(body).metadata();
     await insertVariant(input, {
       version,
@@ -458,43 +471,51 @@ async function publishSprite(
       : {}),
   });
   const pngs: Buffer[] = [];
-  for (const atMs of times) pngs.push(await stillPng(input, atMs));
+  for (const atMs of times) pngs.push(await stillPng(input, atMs, 'sprite'));
   const sharp = (await import('sharp')).default;
-  const fitted: Buffer[] = [];
   let cellHeight = cellWidth;
-  for (const png of pngs) {
-    const resized = await sharp(png)
-      .resize({
-        width: cellWidth,
-        ...(fitted.length > 0
-          ? { height: cellHeight, fit: 'fill' as const }
-          : {}),
-        withoutEnlargement: false,
+  // One Sharp span for the whole sheet (cell resizes plus the composite).
+  const sheet = await traceStep(
+    'sharp',
+    'filevora.processing.sharp',
+    { 'filevora.preset': input.preset.name },
+    async () => {
+      const fitted: Buffer[] = [];
+      for (const png of pngs) {
+        const resized = await sharp(png)
+          .resize({
+            width: cellWidth,
+            ...(fitted.length > 0
+              ? { height: cellHeight, fit: 'fill' as const }
+              : {}),
+            withoutEnlargement: false,
+          })
+          .png()
+          .toBuffer();
+        if (fitted.length === 0) {
+          cellHeight = (await sharp(resized).metadata()).height ?? cellWidth;
+        }
+        fitted.push(resized);
+      }
+      return sharp({
+        create: {
+          width: cellWidth * columns,
+          height: cellHeight * Math.max(1, Math.ceil(fitted.length / columns)),
+          channels: 3,
+          background: { r: 0, g: 0, b: 0 },
+        },
       })
-      .png()
-      .toBuffer();
-    if (fitted.length === 0) {
-      cellHeight = (await sharp(resized).metadata()).height ?? cellWidth;
-    }
-    fitted.push(resized);
-  }
-  const sheet = await sharp({
-    create: {
-      width: cellWidth * columns,
-      height: cellHeight * Math.max(1, Math.ceil(fitted.length / columns)),
-      channels: 3,
-      background: { r: 0, g: 0, b: 0 },
+        .composite(
+          fitted.map((inputFrame, index) => ({
+            input: inputFrame,
+            left: (index % columns) * cellWidth,
+            top: Math.floor(index / columns) * cellHeight,
+          })),
+        )
+        .webp({ quality: 80 })
+        .toBuffer();
     },
-  })
-    .composite(
-      fitted.map((inputFrame, index) => ({
-        input: inputFrame,
-        left: (index % columns) * cellWidth,
-        top: Math.floor(index / columns) * cellHeight,
-      })),
-    )
-    .webp({ quality: 80 })
-    .toBuffer();
+  );
   const imageName = `${output.version}.webp`;
   const map = spriteTimeline({
     timesMs: times,
@@ -540,7 +561,11 @@ interface FrameInput {
   signal?: AbortSignal;
 }
 
-async function stillPng(input: FrameInput, atMs: number): Promise<Buffer> {
+async function stillPng(
+  input: FrameInput,
+  atMs: number,
+  operation: FfmpegOperation,
+): Promise<Buffer> {
   const work = mkdtempSync(path.join(tmpdir(), 'filevora-still-'));
   try {
     const file = path.join(work, 'frame.png');
@@ -557,6 +582,7 @@ async function stillPng(input: FrameInput, atMs: number): Promise<Buffer> {
     const options = {
       timeoutMs: input.timeoutMs,
       ...(input.signal ? { signal: input.signal } : {}),
+      operation,
     };
     try {
       await runFfmpeg(input.ffmpeg, args(atMs), options);
@@ -574,14 +600,20 @@ async function stillWebp(
   input: FrameInput,
   atMs: number,
   width: number,
+  operation: FfmpegOperation,
 ): Promise<Buffer> {
-  const png = await stillPng(input, atMs);
+  const png = await stillPng(input, atMs, operation);
   const sharp = (await import('sharp')).default;
   let pipeline = sharp(png)
     .rotate()
     .resize({ width, withoutEnlargement: true });
   if (input.exif === 'none') pipeline = pipeline.withMetadata();
-  return pipeline.webp({ quality: 80 }).toBuffer();
+  return traceStep(
+    'sharp',
+    'filevora.processing.sharp',
+    { 'filevora.preset': input.preset.name },
+    () => pipeline.webp({ quality: 80 }).toBuffer(),
+  );
 }
 
 async function publishPdfPages(
@@ -614,22 +646,29 @@ async function publishPdfPages(
       dpi,
       timeoutMs: Math.min(input.timeoutMs, 20_000),
     });
-    let pipeline = sharp(png).rotate();
-    if (spec.width || spec.height) {
-      pipeline = pipeline.resize({
-        ...(spec.width ? { width: spec.width } : {}),
-        ...(spec.height ? { height: spec.height } : {}),
-        fit: 'inside',
-        withoutEnlargement: true,
-      });
-    }
-    const body =
-      format === 'jpeg'
-        ? await pipeline.jpeg({ quality: 80 }).toBuffer()
-        : format === 'webp'
-          ? await pipeline.webp({ quality: 80 }).toBuffer()
-          : await pipeline.png().toBuffer();
-    const info = await sharp(body).metadata();
+    const { body, info } = await traceStep(
+      'sharp',
+      'filevora.processing.sharp',
+      { 'filevora.preset': input.preset.name },
+      async () => {
+        let pipeline = sharp(png).rotate();
+        if (spec.width || spec.height) {
+          pipeline = pipeline.resize({
+            ...(spec.width ? { width: spec.width } : {}),
+            ...(spec.height ? { height: spec.height } : {}),
+            fit: 'inside',
+            withoutEnlargement: true,
+          });
+        }
+        const encoded =
+          format === 'jpeg'
+            ? await pipeline.jpeg({ quality: 80 }).toBuffer()
+            : format === 'webp'
+              ? await pipeline.webp({ quality: 80 }).toBuffer()
+              : await pipeline.png().toBuffer();
+        return { body: encoded, info: await sharp(encoded).metadata() };
+      },
+    );
     await insertVariant(input, {
       version: `page-${page}`,
       body,

@@ -719,10 +719,10 @@ const TELEMETRY_ATTRIBUTE_LIST = [
       'hls',
       'recipe',
       'transform',
-      'probe',
       'other',
     ],
-    description: 'What an FFmpeg run produces. Arguments are never recorded.',
+    description:
+      'What an FFmpeg run produces (ffprobe has its own `filevora.processing.probe` span). Arguments are never recorded.',
   },
   {
     key: 'filevora.hls.segments',

@@ -2,6 +2,11 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { ResolvedConfig } from '../config/load.js';
 import { createId } from '../ids.js';
 import { enqueueProcessingJob, queueScope } from '../queue/processing-queue.js';
+import {
+  NOOP_SPAN,
+  type TelemetrySpan,
+  telemetryFor,
+} from '../telemetry/index.js';
 import { assertWebhookUrl } from './target.js';
 
 export const WEBHOOK_EVENT_NAMES = [
@@ -116,25 +121,84 @@ export async function enqueueWebhookJob(input: {
  * POST the progress JSON. 5xx and network errors throw so BullMQ retries.
  * 4xx does not retry.
  */
-export async function postWebhook(input: {
+export function postWebhook(input: {
   url: string;
   secret: string;
   event: string;
   body: string;
   config: ResolvedConfig;
 }): Promise<void> {
+  // The config is at hand, so the handle comes from it (not only from the
+  // active context): a delivery outside any Filevora span is traced too.
+  const tel = telemetryFor(input.config);
+  if (!tel.active) return sendWebhook(input, NOOP_SPAN, undefined);
+  // Telemetry (ADR 0037, D10): one CLIENT span per POST. The URL and host
+  // are never recorded. `traceparent`/`tracestate` go out only with
+  // `telemetry.propagateWebhooks` (never `baggage`); a host fetch/undici
+  // auto-instrumentation can still add its own headers, which Filevora does
+  // not control.
+  return tel.span(
+    'filevora.webhook.deliver',
+    () => ({ 'filevora.webhook.event': input.event }),
+    (span) =>
+      sendWebhook(
+        input,
+        span,
+        input.config.telemetry?.propagateWebhooks === true
+          ? tel.injectCarrier()
+          : undefined,
+      ),
+    { kind: 'client' },
+  );
+}
+
+async function sendWebhook(
+  input: {
+    url: string;
+    secret: string;
+    event: string;
+    body: string;
+    config: ResolvedConfig;
+  },
+  span: TelemetrySpan,
+  traceHeaders: Record<string, string> | undefined,
+): Promise<void> {
   await assertWebhookUrl(input.url, input.config);
   const timestamp = String(Math.floor(Date.now() / 1000));
-  const response = await fetch(input.url, {
-    method: 'POST',
-    redirect: 'manual',
-    headers: {
-      'content-type': 'application/json',
-      'x-filevora-event': input.event,
-      'x-filevora-timestamp': timestamp,
-      'x-filevora-signature': `sha256=${webhookSignature(input.secret, timestamp, input.body)}`,
-    },
-    body: input.body,
+  let response: Response;
+  try {
+    response = await fetch(input.url, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: {
+        'content-type': 'application/json',
+        'x-filevora-event': input.event,
+        'x-filevora-timestamp': timestamp,
+        // The signature covers `timestamp.body` only; trace headers below
+        // are not signed and do not change it.
+        'x-filevora-signature': `sha256=${webhookSignature(input.secret, timestamp, input.body)}`,
+        ...(traceHeaders?.traceparent
+          ? { traceparent: traceHeaders.traceparent }
+          : {}),
+        ...(traceHeaders?.traceparent && traceHeaders.tracestate
+          ? { tracestate: traceHeaders.tracestate }
+          : {}),
+      },
+      body: input.body,
+    });
+  } catch (error) {
+    // Network error: no status. The job retries (BullMQ backoff).
+    span.set({
+      'filevora.outcome': 'failed',
+      'filevora.error.code': 'WEBHOOK_DELIVERY_FAILED',
+    });
+    throw error;
+  }
+  const ok = response.status >= 200 && response.status < 300;
+  span.set({
+    'http.response.status_code': response.status,
+    'filevora.outcome': ok ? 'succeeded' : 'failed',
+    ...(ok ? {} : { 'filevora.error.code': 'WEBHOOK_DELIVERY_FAILED' }),
   });
   if (
     response.status >= 300 &&
