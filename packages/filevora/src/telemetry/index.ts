@@ -227,14 +227,28 @@ function catalogMessage(code: string): string {
 }
 
 class RecordingSpan implements TelemetrySpan {
-  readonly recording: boolean;
   private readonly span: Span;
   private readonly owner: OtelTelemetry;
+  private readonly sampled: boolean;
+  /**
+   * Set by `end()`. Work launched in the background from inside a span (the
+   * URL-import download) keeps its context after the span ended: an ended
+   * span is never reused as the operation span and ignores later writes.
+   */
+  private done = false;
 
   constructor(span: Span, owner: OtelTelemetry) {
     this.span = span;
     this.owner = owner;
-    this.recording = safe(() => span.isRecording()) === true;
+    this.sampled = safe(() => span.isRecording()) === true;
+  }
+
+  get ended(): boolean {
+    return this.done;
+  }
+
+  get recording(): boolean {
+    return this.sampled && !this.done;
   }
 
   set(attrs: AttrInput): void {
@@ -274,6 +288,8 @@ class RecordingSpan implements TelemetrySpan {
   }
 
   end(): void {
+    if (this.done) return;
+    this.done = true;
     safe(() => this.span.end());
   }
 }
@@ -414,7 +430,13 @@ class OtelTelemetry implements Telemetry {
     const ctx = this.activeContext();
     const existing = ctx?.getValue(this.keys.operation) as
       RecordingSpan | undefined;
-    if (existing && ctx?.getValue(this.keys.suppress) !== true) {
+    // An ended operation span (background work outliving its operation) is
+    // not reused: a new operation span starts as its child instead.
+    if (
+      existing &&
+      !existing.ended &&
+      ctx?.getValue(this.keys.suppress) !== true
+    ) {
       if (existing.recording) {
         const input = safe(() => resolveAttrs(attrs));
         if (input) existing.set(input);
@@ -446,16 +468,24 @@ class OtelTelemetry implements Telemetry {
       const ctx = this.api.context.active();
       if (ctx.getValue(this.keys.operation)) return;
       const span = this.api.trace.getSpan(ctx);
-      if (span?.isRecording()) span.setAttribute('http.route', template);
+      if (!span?.isRecording()) return;
+      // Only a SERVER span gets `http.route`. The API's `Span` has no kind;
+      // SDK spans expose it, so a known non-SERVER kind (a host middleware
+      // span, for example) is skipped. Spans without a kind are trusted.
+      const kind = (span as { kind?: unknown }).kind;
+      if (typeof kind === 'number' && kind !== this.api.SpanKind.SERVER) return;
+      span.setAttribute('http.route', template);
     });
   }
 
+  /** The active Filevora span, unless it has ended. */
   private current(): RecordingSpan | undefined {
-    return safe(
+    const span = safe(
       () =>
         this.api.context.active().getValue(this.keys.span) as
           RecordingSpan | undefined,
     );
+    return span?.ended ? undefined : span;
   }
 
   setAttributes(attrs: AttrInput): void {

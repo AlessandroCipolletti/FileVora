@@ -1,6 +1,11 @@
 import { createRequestId, fail, isFileSdkError } from '../errors/error.js';
 import type { Files, TransformRequest } from '../server/index.js';
 import { parseListSearchParams } from '../server/list-query.js';
+import {
+  NOOP_TELEMETRY,
+  telemetryFor,
+  type Telemetry,
+} from '../telemetry/index.js';
 import { HTTP_ROUTES, matchRoute, type MatchedRoute } from './route-table.js';
 import type {
   FileOperation,
@@ -73,6 +78,11 @@ export function createFilesHandler(
     });
   }
   const basePath = (options.basePath ?? '').replace(/\/$/, '');
+  const tel = handlerTelemetry(options.files);
+  // `http.route` templates, built once per handler (route names are unique).
+  const routeTemplates = new Map<string, string>(
+    HTTP_ROUTES.map((spec) => [spec.name, `${basePath}${spec.path}`]),
+  );
 
   return async (request) => {
     const requestId = createRequestId();
@@ -166,20 +176,45 @@ export function createFilesHandler(
         throw fail('UNAUTHORIZED', { requestId });
       const route = matchRoute(request.method, pathname);
       if (!route) throw fail('NOT_FOUND', { requestId });
-      const allowed = await options.authorize({
-        principal,
-        operation: route.operation,
-        request,
-      });
-      if (!allowed) throw fail('FORBIDDEN', { requestId });
-      return await dispatch(
-        options,
-        request,
-        principal,
-        route,
-        basePath,
-        url.origin,
-        requestId,
+      // Disabled telemetry: no span and no per-request closures.
+      if (!tel.active) {
+        return await authorizeAndDispatch(
+          options,
+          request,
+          principal,
+          route,
+          basePath,
+          url.origin,
+          requestId,
+          tel,
+        );
+      }
+      // Telemetry (ADR 0037): the operation span starts only once the route is
+      // known, so `authenticate` runs before it (UNAUTHORIZED stays ahead of
+      // NOT_FOUND) and an unmatched path gets no span and no `http.route`.
+      // The host's server span gets the route template, never the raw path.
+      // Service methods called below reuse this span (D8).
+      const template = routeTemplates.get(route.name);
+      if (template) tel.setHttpRoute(template);
+      return await tel.operation(
+        route.operation,
+        () => ({
+          'filevora.route': route.name,
+          'filevora.file.id': route.fileId,
+          // Dropped unless `recordTenant` is on.
+          'filevora.tenant.id': principal.tenantId,
+        }),
+        () =>
+          authorizeAndDispatch(
+            options,
+            request,
+            principal,
+            route,
+            basePath,
+            url.origin,
+            requestId,
+            tel,
+          ),
       );
     } catch (error) {
       const sdk = isFileSdkError(error)
@@ -200,6 +235,47 @@ export function createFilesHandler(
 
 type Route = MatchedRoute;
 
+/** The service's telemetry handle; the no-op for a `files` object without a resolved config. */
+function handlerTelemetry(files: Files): Telemetry {
+  try {
+    const config = (files as { config?: unknown }).config;
+    return config && typeof config === 'object'
+      ? telemetryFor(files.config)
+      : NOOP_TELEMETRY;
+  } catch {
+    return NOOP_TELEMETRY;
+  }
+}
+
+/** `authorize`, then the route's work. Errors propagate to the handler's mapping. */
+async function authorizeAndDispatch(
+  options: FilesHandlerOptions,
+  request: Request,
+  principal: Principal,
+  route: Route,
+  basePath: string,
+  origin: string,
+  requestId: string,
+  tel: Telemetry,
+): Promise<Response> {
+  const allowed = await options.authorize({
+    principal,
+    operation: route.operation,
+    request,
+  });
+  if (!allowed) throw fail('FORBIDDEN', { requestId });
+  return dispatch(
+    options,
+    request,
+    principal,
+    route,
+    basePath,
+    origin,
+    requestId,
+    tel,
+  );
+}
+
 async function dispatch(
   options: FilesHandlerOptions,
   request: Request,
@@ -208,6 +284,7 @@ async function dispatch(
   basePath: string,
   origin: string,
   requestId: string,
+  tel: Telemetry,
 ): Promise<Response> {
   const policy = await options.policy({ principal, request });
   const ctx = { principal, policy };
@@ -656,7 +733,7 @@ async function dispatch(
     );
   }
   if (route.name === 'stream-events') {
-    return streamEvents(options, request, ctx, requestId);
+    return streamEvents(options, request, ctx, requestId, tel);
   }
   if (route.name === 'reprocess' && route.fileId) {
     const body = asRecord(await readJson(request).catch(() => ({})));
@@ -723,29 +800,33 @@ async function dispatch(
     const stop = new AbortController();
     let closed = false;
     const stream = new ReadableStream({
-      async start(controller) {
-        try {
-          for await (const snapshot of options.files.watchProgress(
-            fileId,
-            ctx,
-            { baseUrl: `${origin}${basePath}`, signal: stop.signal },
-          )) {
+      // `start` runs inside the operation's context, but the operation span
+      // ends when the Response is returned: the polling loop runs with
+      // Filevora spans suppressed (D13).
+      start: (controller) =>
+        tel.suppressed(async () => {
+          try {
+            for await (const snapshot of options.files.watchProgress(
+              fileId,
+              ctx,
+              { baseUrl: `${origin}${basePath}`, signal: stop.signal },
+            )) {
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify(snapshot)}\n\n`),
+              );
+            }
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : 'progress failed';
             controller.enqueue(
-              encoder.encode(`data: ${JSON.stringify(snapshot)}\n\n`),
+              encoder.encode(
+                `event: error\ndata: ${JSON.stringify({ message })}\n\n`,
+              ),
             );
+          } finally {
+            if (!closed) controller.close();
           }
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : 'progress failed';
-          controller.enqueue(
-            encoder.encode(
-              `event: error\ndata: ${JSON.stringify({ message })}\n\n`,
-            ),
-          );
-        } finally {
-          if (!closed) controller.close();
-        }
-      },
+        }),
       cancel() {
         closed = true;
         stop.abort();
@@ -1213,6 +1294,7 @@ async function streamEvents(
   request: Request,
   ctx: { principal: Principal },
   requestId: string,
+  tel: Telemetry,
 ): Promise<Response> {
   const params = new URL(request.url).searchParams;
   const after =
@@ -1239,40 +1321,47 @@ async function streamEvents(
   let closed = false;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (chunk: string) => {
-        if (!closed) controller.enqueue(encoder.encode(chunk));
-      };
-      send(': connected\n\n');
-      heartbeat = setInterval(() => send(': keepalive\n\n'), SSE_HEARTBEAT_MS);
-      heartbeat.unref?.();
-      try {
-        for await (const event of options.files.watchEvents(ctx, {
-          ...filter,
-          intervalMs: 1_000,
-          signal: stop.signal,
-        })) {
-          send(`id: ${sseEventId(event)}\ndata: ${JSON.stringify(event)}\n\n`);
+    // The polling loop outlives the operation span: no Filevora spans (D13).
+    start: (controller) =>
+      tel.suppressed(async () => {
+        const send = (chunk: string) => {
+          if (!closed) controller.enqueue(encoder.encode(chunk));
+        };
+        send(': connected\n\n');
+        heartbeat = setInterval(
+          () => send(': keepalive\n\n'),
+          SSE_HEARTBEAT_MS,
+        );
+        heartbeat.unref?.();
+        try {
+          for await (const event of options.files.watchEvents(ctx, {
+            ...filter,
+            intervalMs: 1_000,
+            signal: stop.signal,
+          })) {
+            send(
+              `id: ${sseEventId(event)}\ndata: ${JSON.stringify(event)}\n\n`,
+            );
+          }
+        } catch (error) {
+          if (!stop.signal.aborted) {
+            const message =
+              error instanceof Error ? error.message : 'event stream failed';
+            send(
+              `event: error\ndata: ${JSON.stringify({
+                ...(isFileSdkError(error) ? { code: error.code } : {}),
+                message,
+              })}\n\n`,
+            );
+          }
+        } finally {
+          if (heartbeat) clearInterval(heartbeat);
+          if (!closed) {
+            closed = true;
+            controller.close();
+          }
         }
-      } catch (error) {
-        if (!stop.signal.aborted) {
-          const message =
-            error instanceof Error ? error.message : 'event stream failed';
-          send(
-            `event: error\ndata: ${JSON.stringify({
-              ...(isFileSdkError(error) ? { code: error.code } : {}),
-              message,
-            })}\n\n`,
-          );
-        }
-      } finally {
-        if (heartbeat) clearInterval(heartbeat);
-        if (!closed) {
-          closed = true;
-          controller.close();
-        }
-      }
-    },
+      }),
     cancel() {
       closed = true;
       if (heartbeat) clearInterval(heartbeat);

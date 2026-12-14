@@ -121,6 +121,19 @@ export function fileKindOf(mime: string | null | undefined): TelemetryFileKind {
   return 'other';
 }
 
+/**
+ * Host name of a URL for `server.address`: never the scheme, port, path,
+ * query, fragment, or userinfo. `undefined` when the URL does not parse.
+ */
+export function hostnameOnly(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  try {
+    return new URL(url).hostname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** HTTP status class for metrics. */
 export function statusClass(
   status: number,

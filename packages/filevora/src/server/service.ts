@@ -183,6 +183,12 @@ import {
   filesOptionsFromResolved,
 } from '../worker/supervisor.js';
 import { toAssetInfo } from './asset-info.js';
+import { fileKindOf, hostnameOnly } from '../telemetry/attributes.js';
+import {
+  telemetryFor,
+  type AttrInput,
+  type Telemetry,
+} from '../telemetry/index.js';
 
 export interface RequestContext {
   principal: Principal;
@@ -362,6 +368,16 @@ function readJobFailure(reason: string | undefined): {
   return { code: match[1], message: match[2] ?? reason };
 }
 
+/** Telemetry file kind of a MIME value that may still be unvalidated input. */
+function telemetryKind(mime: unknown) {
+  return typeof mime === 'string' ? fileKindOf(mime) : undefined;
+}
+
+/** Telemetry upload mode of an upload session transport. */
+function sessionUploadMode(transport: string): 'chunked' | 'direct' {
+  return transport.startsWith('s3-') ? 'direct' : 'chunked';
+}
+
 export class FileService {
   private sql: Sql | undefined;
   private storage: StorageDriver | undefined;
@@ -375,6 +391,31 @@ export class FileService {
   private remoteStops = new Set<AbortController>();
 
   constructor(readonly config: ResolvedConfig) {}
+
+  /** Telemetry handle for this config (ADR 0037). A WeakMap lookup; the no-op when disabled. */
+  private get tel(): Telemetry {
+    return telemetryFor(this.config);
+  }
+
+  /**
+   * Operation span `filevora.<op>` (reused when one is active, D8). Adds the
+   * caller's tenant, which the `recordTenant` gate drops by default.
+   */
+  private traced<T>(
+    ctx: RequestContext | undefined,
+    op: string,
+    attrs: AttrInput | (() => AttrInput),
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    return this.tel.operation(
+      op,
+      () => ({
+        ...(typeof attrs === 'function' ? attrs() : attrs),
+        'filevora.tenant.id': ctx?.principal?.tenantId,
+      }),
+      fn,
+    );
+  }
 
   private async db(): Promise<Sql> {
     if (this.sql) return this.sql;
@@ -542,6 +583,19 @@ export class FileService {
     input: { delayMs?: number; transforms?: MediaTransform[] } = {},
     ctx: RequestContext,
   ): Promise<ProcessingJob> {
+    return this.traced(
+      ctx,
+      'process.request',
+      () => ({ 'filevora.file.id': fileId }),
+      () => this.queueProcess(fileId, input, ctx),
+    );
+  }
+
+  private async queueProcess(
+    fileId: string,
+    input: { delayMs?: number; transforms?: MediaTransform[] },
+    ctx: RequestContext,
+  ): Promise<ProcessingJob> {
     const record = await this.get(fileId, ctx);
     if (input.delayMs !== undefined && this.config.env !== 'test') {
       throw fail('INVALID_RECIPE', {
@@ -649,6 +703,23 @@ export class FileService {
     },
     ctx: RequestContext,
   ): Promise<DirectUploadGrant> {
+    return this.traced(
+      ctx,
+      'upload.create',
+      () => ({
+        'filevora.upload.mode': 'direct',
+        'filevora.file.kind': telemetryKind(input?.mimeType),
+        'filevora.preset': input?.preset,
+        'filevora.bytes': input?.bytes,
+      }),
+      () => this.grantDirectUpload(input, ctx),
+    );
+  }
+
+  private async grantDirectUpload(
+    input: Parameters<FileService['createDirectUpload']>[0],
+    ctx: RequestContext,
+  ): Promise<DirectUploadGrant> {
     assertUploadFields(input);
     if (!Number.isInteger(input.bytes) || input.bytes < 1) {
       throw fail('FILE_TOO_LARGE', {
@@ -673,6 +744,7 @@ export class FileService {
         : 'single');
     const now = nowIso();
     const fileId = createId('file');
+    this.tel.setAttributes({ 'filevora.file.id': fileId });
     const sessionId = createId('upl');
     const partSize = this.config.upload.chunkBytes;
     const partCount = mode === 'single' ? 1 : Math.ceil(input.bytes / partSize);
@@ -825,8 +897,25 @@ export class FileService {
       describe?: boolean;
     },
     ctx: RequestContext,
-  ) {
+  ): Promise<FileRecord> {
+    return this.traced(
+      ctx,
+      'upload.complete',
+      { 'filevora.upload.mode': 'direct' },
+      () => this.verifyDirectUpload(sessionId, input, ctx),
+    );
+  }
+
+  private async verifyDirectUpload(
+    sessionId: string,
+    input: {
+      parts?: Array<{ partNumber: number; etag: string }>;
+      describe?: boolean;
+    },
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
     const session = await this.requireSession(sessionId, ctx.principal);
+    this.tel.setAttributes({ 'filevora.file.id': session.file_id });
     if (input.describe === false) {
       await (
         await this.db()
@@ -872,23 +961,37 @@ export class FileService {
         bytes = changed;
       }
     }
-    const detected = sniffMime(bytes.subarray(0, 64));
-    if (!detected) {
-      throw fail('UNSUPPORTED_MIME', {
-        message: 'The uploaded bytes did not match a supported type.',
-      });
-    }
-    if (
-      detected !== session.declared_mime &&
-      !compatibleMime(session.declared_mime, detected)
-    ) {
-      throw fail('MIME_MISMATCH', {
-        context: { declared: session.declared_mime, detected },
-      });
-    }
-    if (!mimeAllowed(detected, this.config.defaults.allowedMimeTypes)) {
-      throw fail('UNSUPPORTED_MIME', { context: { detectedType: detected } });
-    }
+    const detected = await this.tel.span(
+      'filevora.upload.sniff',
+      {},
+      (span) => {
+        const sniffed = sniffMime(bytes.subarray(0, 64));
+        if (!sniffed) {
+          throw fail('UNSUPPORTED_MIME', {
+            message: 'The uploaded bytes did not match a supported type.',
+          });
+        }
+        span.set({ 'filevora.file.kind': fileKindOf(sniffed) });
+        if (
+          sniffed !== session.declared_mime &&
+          !compatibleMime(session.declared_mime, sniffed)
+        ) {
+          throw fail('MIME_MISMATCH', {
+            context: { declared: session.declared_mime, detected: sniffed },
+          });
+        }
+        if (!mimeAllowed(sniffed, this.config.defaults.allowedMimeTypes)) {
+          throw fail('UNSUPPORTED_MIME', {
+            context: { detectedType: sniffed },
+          });
+        }
+        return sniffed;
+      },
+    );
+    this.tel.setAttributes({
+      'filevora.file.kind': fileKindOf(detected),
+      'filevora.bytes': bytes.byteLength,
+    });
     const now = nowIso();
     const checksum = sha256(bytes);
     const sql = await this.db();
@@ -934,6 +1037,21 @@ export class FileService {
 
   /** Merge PDF assets into one new PDF. The sources stay in place. */
   async mergePdfs(
+    assetIds: string[],
+    ctx: RequestContext,
+    describe?: boolean,
+  ): Promise<{ fileId: string; jobId: string; sourceFileIds: string[] }> {
+    return this.traced(
+      ctx,
+      'process.request',
+      () => ({
+        'filevora.count': Array.isArray(assetIds) ? assetIds.length : undefined,
+      }),
+      () => this.queuePdfMerge(assetIds, ctx, describe),
+    );
+  }
+
+  private async queuePdfMerge(
     assetIds: string[],
     ctx: RequestContext,
     describe?: boolean,
@@ -993,6 +1111,27 @@ export class FileService {
 
   /** Split one PDF into new assets, one per page range. */
   async splitPdf(
+    assetId: string,
+    ranges: number[][],
+    ctx: RequestContext,
+    describe?: boolean,
+  ): Promise<{
+    sourceFileId: string;
+    fileIds: string[];
+    jobId: string;
+  }> {
+    return this.traced(
+      ctx,
+      'process.request',
+      () => ({
+        'filevora.file.id': assetId,
+        'filevora.count': Array.isArray(ranges) ? ranges.length : undefined,
+      }),
+      () => this.queuePdfSplit(assetId, ranges, ctx, describe),
+    );
+  }
+
+  private async queuePdfSplit(
     assetId: string,
     ranges: number[][],
     ctx: RequestContext,
@@ -1123,6 +1262,25 @@ export class FileService {
     input: TransformRequest,
     ctx: RequestContext,
   ): Promise<TransformLaunch> {
+    return this.traced(
+      ctx,
+      'process.request',
+      () => ({
+        'filevora.file.id': assetId,
+        'filevora.preset':
+          isRecord(input) && typeof input.preset === 'string'
+            ? input.preset
+            : undefined,
+      }),
+      () => this.queueTransform(assetId, input, ctx),
+    );
+  }
+
+  private async queueTransform(
+    assetId: string,
+    input: TransformRequest,
+    ctx: RequestContext,
+  ): Promise<TransformLaunch> {
     const raw = isRecord(input) ? input : {};
     const webhook = webhookRequest(raw.webhook);
     const body = withoutWebhook(raw);
@@ -1131,6 +1289,7 @@ export class FileService {
       await this.driver()
     ).getObjectRange(located.key, 0, 63);
     const detected = sniffMime(prefix);
+    this.tel.setAttributes({ 'filevora.file.kind': telemetryKind(detected) });
     if (!detected) {
       throw fail('TRANSFORM_REJECTED', {
         message: 'The original file did not match a supported type.',
@@ -2484,6 +2643,23 @@ export class FileService {
     input: CreateUploadInput,
     ctx: RequestContext,
   ): Promise<Upload> {
+    return this.traced(
+      ctx,
+      'upload.create',
+      () => ({
+        'filevora.upload.mode': 'chunked',
+        'filevora.file.kind': telemetryKind(input?.mimeType),
+        'filevora.preset': input?.preset,
+        'filevora.bytes': input?.bytes,
+      }),
+      () => this.openUploadSession(input, ctx),
+    );
+  }
+
+  private async openUploadSession(
+    input: CreateUploadInput,
+    ctx: RequestContext,
+  ): Promise<Upload> {
     assertUploadFields(input);
     const policy = ctx.policy ?? {};
     const maxFileBytes = Math.min(
@@ -2541,12 +2717,14 @@ export class FileService {
         ) {
           throw fail('IDEMPOTENCY_CONFLICT');
         }
+        this.tel.setAttributes({ 'filevora.file.id': existing.file_id });
         if (wanted) await this.markDescribe(existing.file_id);
         return await this.mapSession(existing);
       }
     }
     const now = nowIso();
     const fileId = createId('file');
+    this.tel.setAttributes({ 'filevora.file.id': fileId });
     const sessionId = createId('upl');
     const partSize = this.config.upload.chunkBytes;
     const partCount = Math.ceil(input.bytes / partSize);
@@ -2639,6 +2817,18 @@ export class FileService {
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
+    return this.traced(
+      ctx,
+      'file.import',
+      { 'filevora.upload.mode': 'url' },
+      () => this.startRemoteImport(input, ctx),
+    );
+  }
+
+  private async startRemoteImport(
+    input: Parameters<FileService['createFromUrl']>[0],
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
     if (typeof input.url !== 'string' || !input.url) {
       throw fail('INVALID_CONFIG', { message: 'url is required.' });
     }
@@ -2651,6 +2841,7 @@ export class FileService {
     await this.s3();
     const now = nowIso();
     const fileId = createId('file');
+    this.tel.setAttributes({ 'filevora.file.id': fileId });
     const filename = sanitizeFilename(remoteFilename(input.url));
     const reservedOwner = this.quotaOwnerId(ctx);
     await sql.run(
@@ -2709,43 +2900,68 @@ export class FileService {
   ): Promise<void> {
     let key: string | undefined;
     try {
-      const remote = await downloadRemote({
-        url,
-        policy: this.config.remote,
-        signal,
-        onProgress: (received, total) => {
-          this.remoteProgress.set(fileId, { received, total });
-          const ratio = total && total > 0 ? received / total : 0;
-          void recordProcessingProgress(fileId, ratio, startedAtMs, {
-            received,
-            total,
-          }).catch(() => undefined);
+      // Launched in the background from the `file.import` operation: the
+      // download span starts while that span is still open and stays its
+      // child in the same trace (it may end later, which OpenTelemetry
+      // allows), so the request's trace shows the download. Work after the
+      // import span ended never reuses it: `operation()` starts a new span
+      // and `setAttributes` ignores an ended span. Only the host name is
+      // recorded, never the path, query, or credentials. A failure
+      // propagating out of the callback marks the span before the handling
+      // below runs.
+      const { remote, stored, objectKey } = await this.tel.span(
+        'filevora.upload.download',
+        () => ({ 'server.address': hostnameOnly(url) }),
+        async (span) => {
+          try {
+            const remote = await downloadRemote({
+              url,
+              policy: this.config.remote,
+              signal,
+              onProgress: (received, total) => {
+                this.remoteProgress.set(fileId, { received, total });
+                const ratio = total && total > 0 ? received / total : 0;
+                void recordProcessingProgress(fileId, ratio, startedAtMs, {
+                  received,
+                  total,
+                }).catch(() => undefined);
+              },
+            });
+            if (
+              !mimeAllowed(remote.mime, this.config.defaults.allowedMimeTypes)
+            ) {
+              throw fail('UNSUPPORTED_MIME', {
+                message: 'The remote file type is not allowed.',
+                context: { detectedType: remote.mime },
+              });
+            }
+            const objectKey = assetObjectKey(
+              ctx.principal.tenantId,
+              fileId,
+              'original',
+              extensionForMime(remote.mime),
+            );
+            key = objectKey;
+            const storage = this.storage ?? (await this.s3());
+            if (!storage) throw fail('STORAGE_UNAVAILABLE');
+            const stored = await storage.putObject({
+              key: objectKey,
+              body: remote.bytes,
+              contentType: remote.mime,
+            });
+            span.set({ 'filevora.bytes': stored.bytes });
+            assertDetectedSize(
+              remote.mime,
+              stored.bytes,
+              this.config.safety.typeMaxBytes,
+              this.config.defaults.maxFileBytes,
+            );
+            return { remote, stored, objectKey };
+          } finally {
+            span.set({ 'filevora.duration_ms': Date.now() - startedAtMs });
+          }
         },
-      });
-      if (!mimeAllowed(remote.mime, this.config.defaults.allowedMimeTypes)) {
-        throw fail('UNSUPPORTED_MIME', {
-          message: 'The remote file type is not allowed.',
-          context: { detectedType: remote.mime },
-        });
-      }
-      key = assetObjectKey(
-        ctx.principal.tenantId,
-        fileId,
-        'original',
-        extensionForMime(remote.mime),
-      );
-      const storage = this.storage ?? (await this.s3());
-      if (!storage) throw fail('STORAGE_UNAVAILABLE');
-      const stored = await storage.putObject({
-        key,
-        body: remote.bytes,
-        contentType: remote.mime,
-      });
-      assertDetectedSize(
-        remote.mime,
-        stored.bytes,
-        this.config.safety.typeMaxBytes,
-        this.config.defaults.maxFileBytes,
+        { kind: 'client' },
       );
       const now = nowIso();
       const sql = await this.db();
@@ -2757,10 +2973,12 @@ export class FileService {
         await sql.run(
           `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
            updated_at = ? WHERE id = ?`,
-          [remote.mime, stored.bytes, stored.checksum, key, now, fileId],
+          [remote.mime, stored.bytes, stored.checksum, objectKey, now, fileId],
         );
       });
-      if (await this.acceptOriginal(fileId, key, remote.mime, stored.bytes)) {
+      if (
+        await this.acceptOriginal(fileId, objectKey, remote.mime, stored.bytes)
+      ) {
         const row = await (
           await this.db()
         ).get<{ preset: string | null }>(
@@ -2833,6 +3051,15 @@ export class FileService {
     sessionId: string,
     ctx: RequestContext,
   ): Promise<Record<string, string>> {
+    return this.traced(ctx, 'upload.create', {}, () =>
+      this.signSessionParts(sessionId, ctx),
+    );
+  }
+
+  private async signSessionParts(
+    sessionId: string,
+    ctx: RequestContext,
+  ): Promise<Record<string, string>> {
     const session = await this.requireSession(sessionId, ctx.principal);
     if (
       session.transport !== 's3-multipart' ||
@@ -2879,40 +3106,65 @@ export class FileService {
     ) {
       throw fail('UPLOAD_PART_MISSING');
     }
-    const stored = await storage.completeMultipartUpload({
-      key: session.object_key,
-      uploadId: session.storage_upload_id,
-      parts: claimed,
+    const objectKey = session.object_key;
+    const uploadId = session.storage_upload_id;
+    const completeMultipart = storage.completeMultipartUpload;
+    const { stored, bytes, checksum } = await this.tel.span(
+      'filevora.upload.assemble',
+      {},
+      async (span) => {
+        const stored = await completeMultipart.call(storage, {
+          key: objectKey,
+          uploadId,
+          parts: claimed,
+        });
+        span.set({
+          'filevora.bytes': stored.bytes,
+          'filevora.count': claimed.length,
+        });
+        if (stored.bytes !== session.declared_bytes)
+          throw fail('UPLOAD_SIZE_MISMATCH');
+        const stream = await storage.getObject(objectKey);
+        const reader = stream.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        while (true) {
+          const next = await reader.read();
+          if (next.done) break;
+          chunks.push(next.value);
+          total += next.value.byteLength;
+        }
+        const bytes = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        return { stored, bytes, checksum: sha256(bytes) };
+      },
+    );
+    const detected = await this.tel.span(
+      'filevora.upload.sniff',
+      {},
+      (span) => {
+        const sniffed = sniffMime(bytes.subarray(0, 64));
+        if (!sniffed) throw fail('UNSUPPORTED_MIME');
+        span.set({ 'filevora.file.kind': fileKindOf(sniffed) });
+        if (
+          sniffed !== session.declared_mime &&
+          !compatibleMime(session.declared_mime, sniffed)
+        ) {
+          throw fail('MIME_MISMATCH', {
+            context: { declared: session.declared_mime, detected: sniffed },
+          });
+        }
+        return sniffed;
+      },
+    );
+    this.tel.setAttributes({
+      'filevora.file.kind': fileKindOf(detected),
+      'filevora.bytes': stored.bytes,
     });
-    if (stored.bytes !== session.declared_bytes)
-      throw fail('UPLOAD_SIZE_MISMATCH');
-    const stream = await storage.getObject(session.object_key);
-    const reader = stream.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (true) {
-      const next = await reader.read();
-      if (next.done) break;
-      chunks.push(next.value);
-      total += next.value.byteLength;
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    const checksum = sha256(bytes);
-    const detected = sniffMime(bytes.subarray(0, 64));
-    if (!detected) throw fail('UNSUPPORTED_MIME');
-    if (
-      detected !== session.declared_mime &&
-      !compatibleMime(session.declared_mime, detected)
-    ) {
-      throw fail('MIME_MISMATCH', {
-        context: { declared: session.declared_mime, detected },
-      });
-    }
     if (input.checksum && input.checksum.toLowerCase() !== checksum)
       throw fail('CHECKSUM_MISMATCH');
     const now = nowIso();
@@ -2967,7 +3219,9 @@ export class FileService {
   }
 
   async getUpload(id: string, ctx: RequestContext): Promise<Upload> {
-    return await this.mapSession(await this.requireSession(id, ctx.principal));
+    return this.traced(ctx, 'upload.read', {}, async () =>
+      this.mapSession(await this.requireSession(id, ctx.principal)),
+    );
   }
 
   async writePart(
@@ -2976,8 +3230,26 @@ export class FileService {
     body: Uint8Array,
     ctx: RequestContext,
   ): Promise<{ partNumber: number; etag: string; bytes: number }> {
+    return this.traced(
+      ctx,
+      'upload.write',
+      () => ({
+        'filevora.upload.mode': 'chunked',
+        'filevora.bytes': body?.byteLength,
+      }),
+      () => this.storePart(sessionId, partNumber, body, ctx),
+    );
+  }
+
+  private async storePart(
+    sessionId: string,
+    partNumber: number,
+    body: Uint8Array,
+    ctx: RequestContext,
+  ): Promise<{ partNumber: number; etag: string; bytes: number }> {
     const sql = await this.db();
     const session = await this.requireSession(sessionId, ctx.principal);
+    this.tel.setAttributes({ 'filevora.file.id': session.file_id });
     await this.assertSessionOpen(session);
     if (
       !Number.isInteger(partNumber) ||
@@ -3034,8 +3306,25 @@ export class FileService {
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
+    return this.traced(ctx, 'upload.complete', {}, () =>
+      this.assembleUpload(sessionId, input, ctx),
+    );
+  }
+
+  private async assembleUpload(
+    sessionId: string,
+    input: {
+      parts?: Array<{ partNumber: number; etag: string }>;
+      checksum?: string;
+    },
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
     const sql = await this.db();
     const session = await this.requireSession(sessionId, ctx.principal);
+    this.tel.setAttributes({
+      'filevora.upload.mode': sessionUploadMode(session.transport),
+      'filevora.file.id': session.file_id,
+    });
     if (session.status === 'verified') return this.get(session.file_id, ctx);
     await this.assertSessionOpen(session);
     if (session.transport === 's3-multipart')
@@ -3061,34 +3350,47 @@ export class FileService {
     const storedBytes = parts.reduce((sum, part) => sum + part.bytes, 0);
     if (storedBytes !== session.declared_bytes)
       throw fail('UPLOAD_SIZE_MISMATCH');
-    const prefix = await (
-      await this.driver()
-    ).getObjectRange(parts[0]?.object_key ?? '', 0, 63);
-    let detected = sniffMime(prefix);
-    if (
-      !detected &&
-      session.declared_mime === 'text/csv' &&
-      isMostlyText(prefix)
-    )
-      detected = 'text/csv';
-    if (!detected) {
-      throw fail('UNSUPPORTED_MIME', {
-        message: 'The uploaded bytes did not match a supported type.',
-      });
-    }
-    if (
-      detected !== session.declared_mime &&
-      !compatibleMime(session.declared_mime, detected)
-    ) {
-      throw fail('MIME_MISMATCH', {
-        context: { declared: session.declared_mime, detected },
-      });
-    }
-    if (!mimeAllowed(detected, this.config.defaults.allowedMimeTypes)) {
-      throw fail('UNSUPPORTED_MIME', {
-        context: { detectedType: detected },
-      });
-    }
+    const detected = await this.tel.span(
+      'filevora.upload.sniff',
+      {},
+      async (span) => {
+        const prefix = await (
+          await this.driver()
+        ).getObjectRange(parts[0]?.object_key ?? '', 0, 63);
+        span.set({ 'filevora.bytes': prefix.byteLength });
+        let sniffed = sniffMime(prefix);
+        if (
+          !sniffed &&
+          session.declared_mime === 'text/csv' &&
+          isMostlyText(prefix)
+        )
+          sniffed = 'text/csv';
+        if (!sniffed) {
+          throw fail('UNSUPPORTED_MIME', {
+            message: 'The uploaded bytes did not match a supported type.',
+          });
+        }
+        span.set({ 'filevora.file.kind': fileKindOf(sniffed) });
+        if (
+          sniffed !== session.declared_mime &&
+          !compatibleMime(session.declared_mime, sniffed)
+        ) {
+          throw fail('MIME_MISMATCH', {
+            context: { declared: session.declared_mime, detected: sniffed },
+          });
+        }
+        if (!mimeAllowed(sniffed, this.config.defaults.allowedMimeTypes)) {
+          throw fail('UNSUPPORTED_MIME', {
+            context: { detectedType: sniffed },
+          });
+        }
+        return sniffed;
+      },
+    );
+    this.tel.setAttributes({
+      'filevora.file.kind': fileKindOf(detected),
+      'filevora.bytes': storedBytes,
+    });
     assertDetectedSize(
       detected,
       storedBytes,
@@ -3102,20 +3404,31 @@ export class FileService {
       extensionForMime(detected),
     );
     const storage = await this.driver();
-    const assembled = await concatStored(
-      storage,
-      parts.map((part) => part.object_key),
-      originalKey,
+    const assembled = await this.tel.span(
+      'filevora.upload.assemble',
+      {},
+      async (span) => {
+        const result = await concatStored(
+          storage,
+          parts.map((part) => part.object_key),
+          originalKey,
+        );
+        span.set({
+          'filevora.bytes': result.bytes,
+          'filevora.count': parts.length,
+        });
+        if (result.bytes !== session.declared_bytes)
+          throw fail('UPLOAD_SIZE_MISMATCH');
+        const expectedChecksum = (
+          input.checksum ?? session.checksum
+        )?.toLowerCase();
+        if (expectedChecksum && expectedChecksum !== result.checksum) {
+          await storage.deleteObject(originalKey);
+          throw fail('CHECKSUM_MISMATCH');
+        }
+        return result;
+      },
     );
-    if (assembled.bytes !== session.declared_bytes)
-      throw fail('UPLOAD_SIZE_MISMATCH');
-    const expectedChecksum = (
-      input.checksum ?? session.checksum
-    )?.toLowerCase();
-    if (expectedChecksum && expectedChecksum !== assembled.checksum) {
-      await storage.deleteObject(originalKey);
-      throw fail('CHECKSUM_MISMATCH');
-    }
     const now = nowIso();
     await sql.transaction(async () => {
       await this.assertQuota(ctx, assembled.bytes, {
@@ -3164,8 +3477,18 @@ export class FileService {
   }
 
   async abortUpload(sessionId: string, ctx: RequestContext): Promise<void> {
+    return this.traced(ctx, 'upload.abort', {}, () =>
+      this.abortSession(sessionId, ctx),
+    );
+  }
+
+  private async abortSession(
+    sessionId: string,
+    ctx: RequestContext,
+  ): Promise<void> {
     const sql = await this.db();
     const session = await this.requireSession(sessionId, ctx.principal);
+    this.tel.setAttributes({ 'filevora.file.id': session.file_id });
     if (session.status === 'verified')
       throw fail('INVALID_CONFIG', {
         message: 'A verified upload cannot be aborted.',
@@ -4478,6 +4801,25 @@ export class FileService {
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
+    // Only the UTF-8 length is recorded, never the text or the name.
+    return this.traced(
+      ctx,
+      'file.import',
+      () => ({
+        'filevora.upload.mode': 'text',
+        'filevora.bytes':
+          typeof input?.text === 'string'
+            ? Buffer.byteLength(input.text, 'utf8')
+            : undefined,
+      }),
+      () => this.storeTextFile(input, ctx),
+    );
+  }
+
+  private async storeTextFile(
+    input: Parameters<FileService['createTextFile']>[0],
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
     if (typeof input.text !== 'string' || input.text.length === 0) {
       throw fail('INVALID_CONFIG', { message: 'text is required.' });
     }
@@ -4489,6 +4831,7 @@ export class FileService {
     const visibility = this.resolveVisibility(input.visibility);
     const now = nowIso();
     const fileId = createId('file');
+    this.tel.setAttributes({ 'filevora.file.id': fileId });
     const filename = sanitizeFilename(input.name ?? 'note.txt');
     const textBytes = new TextEncoder().encode(input.text).byteLength;
     const reservedOwner = this.quotaOwnerId(ctx);
@@ -4824,35 +5167,54 @@ export class FileService {
     );
     const scanner = this.config.safety.scanner;
     if (!scanner) return true;
-    try {
-      const storage = await this.driver();
-      const scanBytes =
-        body ??
-        (storage.localPath
-          ? undefined
-          : await readAll(await storage.getObject(key)));
-      const verdict = await scanner.scan({
-        fileId,
-        mime,
-        ...(scanBytes ? { bytes: scanBytes } : {}),
-        ...(storage.localPath && !body ? { path: storage.localPath(key) } : {}),
-      });
-      if (verdict === 'infected') {
-        await this.quarantine(fileId, key, 'MALWARE_DETECTED');
-        return false;
-      }
-      return true;
-    } catch (error) {
-      const code = isFileSdkError(error) ? error.code : 'MALWARE_SCAN_FAILED';
-      await this.quarantine(
-        fileId,
-        key,
-        code === 'MALWARE_DETECTED'
-          ? 'MALWARE_DETECTED'
-          : 'MALWARE_SCAN_FAILED',
-      );
-      return false;
-    }
+    // A quarantine returns `false` instead of throwing, so the span records
+    // the outcome and the code itself rather than failing.
+    return this.tel.span(
+      'filevora.upload.scan',
+      { 'filevora.bytes': bytes },
+      async (span) => {
+        try {
+          const storage = await this.driver();
+          const scanBytes =
+            body ??
+            (storage.localPath
+              ? undefined
+              : await readAll(await storage.getObject(key)));
+          const verdict = await scanner.scan({
+            fileId,
+            mime,
+            ...(scanBytes ? { bytes: scanBytes } : {}),
+            ...(storage.localPath && !body
+              ? { path: storage.localPath(key) }
+              : {}),
+          });
+          if (verdict === 'infected') {
+            span.set({
+              'filevora.outcome': 'failed',
+              'filevora.error.code': 'MALWARE_DETECTED',
+            });
+            await this.quarantine(fileId, key, 'MALWARE_DETECTED');
+            return false;
+          }
+          span.set({ 'filevora.outcome': 'succeeded' });
+          return true;
+        } catch (error) {
+          const code = isFileSdkError(error)
+            ? error.code
+            : 'MALWARE_SCAN_FAILED';
+          const quarantined =
+            code === 'MALWARE_DETECTED'
+              ? 'MALWARE_DETECTED'
+              : 'MALWARE_SCAN_FAILED';
+          span.set({
+            'filevora.outcome': 'failed',
+            'filevora.error.code': quarantined,
+          });
+          await this.quarantine(fileId, key, quarantined);
+          return false;
+        }
+      },
+    );
   }
 
   private async quarantine(
@@ -4878,14 +5240,21 @@ export class FileService {
 
   /** Queue or refresh a Gemini description. Stored mode and a key are required. */
   async describeFile(fileId: string, ctx: RequestContext): Promise<FileRecord> {
-    await this.get(fileId, ctx);
-    describeIntent(true, this.config);
-    await this.markDescribe(fileId);
-    await this.finishDescribe(fileId, {
-      retrigger: true,
-      requestedBy: ctx.principal.id,
-    });
-    return this.get(fileId, ctx);
+    return this.traced(
+      ctx,
+      'process.request',
+      () => ({ 'filevora.file.id': fileId }),
+      async () => {
+        await this.get(fileId, ctx);
+        describeIntent(true, this.config);
+        await this.markDescribe(fileId);
+        await this.finishDescribe(fileId, {
+          retrigger: true,
+          requestedBy: ctx.principal.id,
+        });
+        return this.get(fileId, ctx);
+      },
+    );
   }
 
   private async hasReadyOptimized(fileId: string): Promise<boolean> {

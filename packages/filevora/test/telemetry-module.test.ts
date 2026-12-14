@@ -366,6 +366,37 @@ describe('spans with an in-memory SDK', () => {
     assert.equal(span.events[0]?.attributes?.['filevora.event.id'], 'evt_1');
   });
 
+  test('background work never reuses an ended operation span', async () => {
+    const handle = handleWith({ tracerProvider: tracing.provider });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let background: Promise<void> | undefined;
+    await handle.operation('file.import', {}, () => {
+      // Launched like `finishRemote`: it keeps this context after the end.
+      background = (async () => {
+        await gate;
+        handle.setAttributes({ 'filevora.bytes': 99 });
+        await handle.operation('process.request', {}, (span) => {
+          assert.equal(span.recording, true);
+          handle.setAttributes({ 'filevora.count': 2 });
+        });
+      })();
+    });
+    release();
+    await background;
+    const spans = tracing.spans();
+    const parent = spans.find((span) => span.name === 'filevora.file.import');
+    const child = spans.find(
+      (span) => span.name === 'filevora.process.request',
+    );
+    assert.ok(parent && child);
+    assert.equal(parent.attributes['filevora.bytes'], undefined);
+    assert.equal(child.attributes['filevora.count'], 2);
+    assert.equal(child.parentSpanContext?.spanId, parent.spanContext().spanId);
+  });
+
   test('unknown operation throws in test and is a no-op elsewhere', async () => {
     const testHandle = handleWith({ tracerProvider: tracing.provider });
     await assert.rejects(
@@ -761,6 +792,19 @@ describe('setHttpRoute', () => {
       '/api/files/uploads/:uploadId',
     );
     assert.equal(opSpan.attributes['http.route'], undefined);
+  });
+
+  test('a known non-SERVER active span never gets http.route', async () => {
+    const handle = handleWith({ tracerProvider: tracing.provider });
+    const middleware = tracing.provider
+      .getTracer('host')
+      .startSpan('middleware', { kind: SpanKind.INTERNAL });
+    context.with(trace.setSpan(ROOT_CONTEXT, middleware), () => {
+      handle.setHttpRoute('/api/files/uploads');
+    });
+    middleware.end();
+    const [span] = tracing.spans();
+    assert.equal(span?.attributes['http.route'], undefined);
   });
 });
 

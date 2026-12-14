@@ -128,8 +128,14 @@ const OTHER_SPANS = [
   {
     name: 'filevora.upload.assemble',
     kind: 'internal',
-    description: 'Joins uploaded parts and computes the checksum.',
-    attributes: ['filevora.bytes', 'filevora.outcome', ...ERROR_ATTRIBUTES],
+    description:
+      'Joins uploaded parts and computes the checksum. `filevora.count` is the number of parts.',
+    attributes: [
+      'filevora.bytes',
+      'filevora.count',
+      'filevora.outcome',
+      ...ERROR_ATTRIBUTES,
+    ],
   },
   {
     name: 'filevora.upload.scan',
