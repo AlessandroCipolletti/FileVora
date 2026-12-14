@@ -12,6 +12,7 @@ import { deleteByPrefix } from '../storage/batch-delete.js';
 import type { StorageDriver } from '../types/index.js';
 import { HLS_VERSION_NAME, hlsFilePrefix } from './keys.js';
 import { readHlsMetadata } from './metadata.js';
+import { versionMetadataSelect } from '../metadata/version-columns.js';
 
 /** Job types that may be writing an HLS package for a file. */
 const PACKAGE_WRITER_JOB_TYPES = ['hls', 'preset', 'transform'];
@@ -99,7 +100,7 @@ async function livePackageIds(
     storage_key: string | null;
     metadata_json: string | null;
   }>(
-    `SELECT storage_key, metadata_json FROM variants WHERE file_id = ? AND name = ?`,
+    `SELECT storage_key, ${await versionMetadataSelect(sql)} FROM variants WHERE file_id = ? AND name = ?`,
     [fileId, HLS_VERSION_NAME],
   );
   const ids = new Set<string>();

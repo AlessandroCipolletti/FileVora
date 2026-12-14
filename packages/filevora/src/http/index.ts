@@ -1,11 +1,11 @@
 import { createRequestId, fail, isFileSdkError } from '../errors/error.js';
-import type { HlsDeliveryResult } from '../hls/delivery.js';
 import type { Files, TransformRequest } from '../server/index.js';
 import { parseListSearchParams } from '../server/list-query.js';
 import { HTTP_ROUTES, matchRoute, type MatchedRoute } from './route-table.js';
 import type {
   FileOperation,
   FileRecord,
+  HlsDeliveryResult,
   Principal,
   SemanticSearchFilesInput,
   UploadPolicy,

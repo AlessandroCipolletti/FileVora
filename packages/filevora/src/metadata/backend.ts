@@ -5,6 +5,7 @@ import { migrate } from './migrate.js';
 import { openMysql } from './mysql-sql.js';
 import { openPostgres } from './postgres-sql.js';
 import { openSqlite, type Sql } from './sqlite.js';
+import { markVersionMetadataColumn } from './version-columns.js';
 
 /** Open the host database and migrate the Filevora tables. */
 export async function openBackend(config: ResolvedConfig): Promise<Sql> {
@@ -28,5 +29,8 @@ export async function openBackend(config: ResolvedConfig): Promise<Sql> {
       throw error;
     }
   }
-  return hostSql(sql);
+  const host = hostSql(sql);
+  // Without auto-migrate the schema may predate 1.4.0; readers detect it lazily.
+  if (config.database.autoMigrate !== false) markVersionMetadataColumn(host);
+  return host;
 }

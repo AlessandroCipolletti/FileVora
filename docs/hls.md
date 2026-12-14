@@ -43,7 +43,7 @@ What is tested: package structure and tags parsed with `m3u8-parser`, segments p
 ## Requirements
 
 - FFmpeg and ffprobe on the worker's `PATH` (or `FILEVORA_FFMPEG_PATH` / `FILEVORA_FFPROBE_PATH`) with the `hls` muxer and its `fmp4` segment type, `libx264`, and the native `aac` encoder. **FFmpeg 4.2 or newer is required, 6.1 or newer is recommended.** See [docs/compatibility.md](compatibility.md#hls-output-experimental).
-- The standard Filevora stack: `FILEVORA_DATABASE_URL` (run `filevora migrate`; 1.4.0 adds the nullable column `filevora_asset_versions.metadata_json`), `REDIS_URL` with a worker, and S3 or MinIO.
+- The standard Filevora stack: `FILEVORA_DATABASE_URL` (run `filevora migrate`; 1.4.0 adds the nullable column `filevora_asset_versions.metadata_json`. With `FILEVORA_AUTO_MIGRATE=false`, everything except HLS keeps working before the migration; HLS jobs fail with `INVALID_CONFIG` until it runs), `REDIS_URL` with a worker, and S3 or MinIO.
 - `FILEVORA_SIGNING_SECRET` for private files.
 
 Check with:
@@ -510,7 +510,7 @@ Renditions are named by the short side, so a portrait phone video uploaded at 10
 | --- | --- | --- |
 | [`HLS_UNSUPPORTED_SOURCE`](errors/HLS_UNSUPPORTED_SOURCE.md) (422) | Job | No video stream (audio-only), no duration, short side under 16 px, or a frame no H.264 level carries. Use an audio preset for audio. |
 | [`TRANSFORM_REJECTED`](errors/TRANSFORM_REJECTED.md) (400) | Transform / upload | `video.hls` mixed with other operations, a non-video source, or an option out of range. |
-| [`INVALID_CONFIG`](errors/INVALID_CONFIG.md) (500) | Startup / `getHlsUrl` | Bad `hls.*` value or custom preset; `expiresIn` outside 30–86400; unsatisfiable `Range` in proxy mode. |
+| [`INVALID_CONFIG`](errors/INVALID_CONFIG.md) (500) | Startup / `getHlsUrl` | Bad `hls.*` value or custom preset; `expiresIn` outside 30–86400; unsatisfiable `Range` in proxy mode; an `hls` job on a database that has not run `filevora migrate` for 1.4.0 ("Run filevora migrate"). |
 | [`INVALID_RECIPE`](errors/INVALID_RECIPE.md) (400) | Job | Source longer than `FILEVORA_VIDEO_MAX_DURATION_SECONDS`. |
 | [`FFMPEG_FAILED`](errors/FFMPEG_FAILED.md) (422) | Job | FFmpeg exited non-zero or wrote an incomplete package. Run `filevora doctor` (`ffmpeg-hls`). |
 | [`FFMPEG_NOT_FOUND`](errors/FFMPEG_NOT_FOUND.md) (501) | Job | No `ffmpeg` on the worker. |
@@ -529,4 +529,6 @@ Segments fail in the browser but playlists load: check bucket CORS (redirect mod
 
 ## Out of scope
 
-HLS or DASH **import** (`POST /files/from-url` still rejects stream URLs), live streaming, DRM and encryption, DASH output, server-side ad insertion, a player UI or React player hook, and hardware encoders. Packages use CMAF-compatible fMP4 segments so DASH output stays possible later; it is not built. See [ADR 0036](../adr/0036-hls-output.md).
+HLS or DASH **import** (`POST /files/from-url` still rejects stream URLs), live streaming, DRM and encryption, DASH output, server-side ad insertion, a player UI or React player hook, and hardware encoders.
+
+Deferred in 1.4.0, with the reasons in [ADR 0036](../adr/0036-hls-output.md#deferred): I-frame playlists (use `sprites` for scrubbing), a `useHlsSource` React hook (the browser client has no delivery-URL API; fetch `versions.hls.url` from your own handler as shown above), and an automated browser playback test (HTTP semantics are tested; playback in browsers is not). Packages use CMAF-compatible fMP4 segments so DASH output stays possible later; it is not built. See [ADR 0036](../adr/0036-hls-output.md).

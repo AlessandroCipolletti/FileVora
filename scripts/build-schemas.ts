@@ -190,6 +190,9 @@ export function buildOpenApi(
           : {}),
       },
     };
+    if (route.name === 'hls-content' || route.name === 'hls-public') {
+      describeHlsOperation(paths[openApiPath][method] as HlsOperation, route);
+    }
   }
   paths['/health'] = {
     get: {
@@ -298,6 +301,60 @@ export function renderEnvTable(): string {
     '| --- | --- | --- | --- |',
     ...rows,
   ].join('\n');
+}
+
+type HlsOperation = {
+  description?: string;
+  parameters?: Array<{ name: string; description?: string }>;
+  responses: Record<string, unknown>;
+};
+
+/**
+ * Experimental HLS delivery routes: document the playlist/segment content
+ * types, the 302 redirect mode, Range (206), and the path parameters. The
+ * generic builder only knows JSON routes.
+ */
+function describeHlsOperation(
+  operation: HlsOperation,
+  route: (typeof HTTP_ROUTES)[number],
+): void {
+  const params = (route.request as { params?: Record<string, string> }).params;
+  for (const parameter of operation.parameters ?? []) {
+    const text = params?.[parameter.name];
+    if (text) parameter.description = text;
+  }
+  operation.description =
+    'Experimental HLS output (ADR 0036). Also answers HEAD (same headers, no body). ' +
+    'Playlists are always served by Filevora; segments and init files redirect (302) to a ' +
+    'short-lived presigned URL in redirect mode, or stream with Range support in proxy mode. ' +
+    'A query string, or a path outside the package allowlist, is 403 DELIVERY_NOT_FOUND.';
+  const bytes = { schema: { type: 'string', format: 'binary' } };
+  const segments = {
+    'video/mp4': bytes,
+    'video/iso.segment': bytes,
+    'video/mp2t': bytes,
+  };
+  const { '200': _generic, ...errors } = operation.responses;
+  operation.responses = {
+    '200': {
+      description:
+        'Playlist (always proxied) or init/segment bytes (proxy mode).',
+      content: {
+        'application/vnd.apple.mpegurl': { schema: { type: 'string' } },
+        ...segments,
+      },
+    },
+    '206': {
+      description: 'Partial segment bytes for a Range request (proxy mode).',
+      content: segments,
+    },
+    '302': {
+      description:
+        'Redirect mode: Location is a presigned storage URL valid for hls.segmentUrlTtlSeconds.',
+      headers: { Location: { schema: { type: 'string', format: 'uri' } } },
+    },
+    ...errors,
+  };
 }
 
 export function buildConfigSchema(): Record<string, unknown> {
@@ -487,6 +544,43 @@ export function buildConfigSchema(): Record<string, unknown> {
           embeddingDimensions: { type: 'integer', minimum: 128, maximum: 3072 },
           minScore: { type: 'number', minimum: 0, maximum: 1 },
           maxResults: { type: 'integer', minimum: 1, maximum: 1000 },
+        },
+      },
+      hls: {
+        type: 'object',
+        additionalProperties: false,
+        description:
+          'Experimental HLS output (ADR 0030, ADR 0036). Not covered by the 1.x semver promise.',
+        properties: {
+          defaultRenditions: {
+            type: 'array',
+            items: {
+              type: 'integer',
+              minimum: 144,
+              maximum: 2160,
+              multipleOf: 2,
+            },
+            minItems: 1,
+            maxItems: 6,
+            uniqueItems: true,
+          },
+          segmentSeconds: { type: 'integer', minimum: 2, maximum: 10 },
+          segmentDelivery: { type: 'string', enum: ['redirect', 'proxy'] },
+          urlTtlSeconds: { type: 'integer', minimum: 60, maximum: 86_400 },
+          segmentUrlTtlSeconds: {
+            type: 'integer',
+            minimum: 30,
+            maximum: 3600,
+          },
+          bitrates: {
+            type: 'object',
+            propertyNames: { pattern: '^\\d{3,4}$' },
+            additionalProperties: {
+              type: 'integer',
+              minimum: 100_000,
+              maximum: 50_000_000,
+            },
+          },
         },
       },
       diagnostics: {

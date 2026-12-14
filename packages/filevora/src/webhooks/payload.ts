@@ -12,6 +12,7 @@ import {
 } from '../security/delivery.js';
 import { hlsMasterUrl } from '../security/hls-token.js';
 import { readHlsMetadata } from '../hls/metadata.js';
+import { versionMetadataSelect } from '../metadata/version-columns.js';
 import type { TrashReason } from '../types/index.js';
 import type { WebhookEventName } from './deliver.js';
 
@@ -198,7 +199,7 @@ export async function webhookProgress(
     bytes: number;
     metadata_json: string | null;
   }>(
-    `SELECT id, name, mime, bytes, metadata_json FROM variants WHERE file_id = ? AND status = 'ready' ORDER BY name ASC`,
+    `SELECT id, name, mime, bytes, ${await versionMetadataSelect(sql)} FROM variants WHERE file_id = ? AND status = 'ready' ORDER BY name ASC`,
     [fileId],
   );
   for (const variant of variants) {

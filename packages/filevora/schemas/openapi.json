@@ -3944,7 +3944,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "string (package-scoped HLS token from files.getHlsUrl)"
           },
           {
             "name": "hlsPath",
@@ -3952,12 +3953,72 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "allowlisted package sub-path; may contain one \"/\": master.m3u8 | {rendition}/index.m3u8 | {rendition}/init_N.mp4 | {rendition}/seg_NNNNN.m4s|ts"
           }
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Playlist (always proxied) or init/segment bytes (proxy mode).",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/iso.segment": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/mp2t": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial segment bytes for a Range request (proxy mode).",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/iso.segment": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/mp2t": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect mode: Location is a presigned storage URL valid for hls.segmentUrlTtlSeconds.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",
@@ -3999,7 +4060,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Experimental HLS output (ADR 0036). Also answers HEAD (same headers, no body). Playlists are always served by Filevora; segments and init files redirect (302) to a short-lived presigned URL in redirect mode, or stream with Range support in proxy mode. A query string, or a path outside the package allowlist, is 403 DELIVERY_NOT_FOUND."
       }
     },
     "/public/{fileId}/hls/{hlsPath}": {
@@ -4016,7 +4078,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "string"
           },
           {
             "name": "hlsPath",
@@ -4024,12 +4087,72 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "allowlisted package sub-path; may contain one \"/\" (same as /content/hls/:token/:hlsPath)"
           }
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Playlist (always proxied) or init/segment bytes (proxy mode).",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/iso.segment": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/mp2t": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial segment bytes for a Range request (proxy mode).",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/iso.segment": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/mp2t": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect mode: Location is a presigned storage URL valid for hls.segmentUrlTtlSeconds.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request",
@@ -4071,7 +4194,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Experimental HLS output (ADR 0036). Also answers HEAD (same headers, no body). Playlists are always served by Filevora; segments and init files redirect (302) to a short-lived presigned URL in redirect mode, or stream with Range support in proxy mode. A query string, or a path outside the package allowlist, is 403 DELIVERY_NOT_FOUND."
       }
     },
     "/public/{fileId}/{version}": {

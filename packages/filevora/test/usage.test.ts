@@ -596,8 +596,11 @@ test('13 client getUsage against handler; React hook exported', async () => {
     assert.equal(started.loading, true);
     assert.equal(started.usage, null);
     releaseRead?.();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    const loaded = render();
+    let loaded = render();
+    for (let tries = 0; loaded.loading && tries < 200; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      loaded = render();
+    }
     assert.equal(loaded.loading, false);
     assert.equal(loaded.error, null);
     assertUsageReportShape(loaded.usage);
@@ -618,8 +621,12 @@ test('13 client getUsage against handler; React hook exported', async () => {
     const waiting = render();
     assert.equal(waiting.loading, true);
     releaseRefresh?.();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    const again = render();
+    // The refresh resolves through the handler; wait for it instead of a fixed delay.
+    let again = render();
+    for (let tries = 0; again.loading && tries < 200; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      again = render();
+    }
     assert.equal(again.loading, false);
     assert.equal(again.error, null);
     assert.equal(again.usage?.quota.usedBytes, PNG.byteLength);

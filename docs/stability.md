@@ -41,6 +41,7 @@ The following surfaces are **not** covered by semver and may change in any minor
 - Migrations are **forward-only** (no down migrations).
 - Minor releases (`1.x`) only introduce **additive** schema changes so rolling upgrades do not break running workers or HTTP servers.
 - `filevora migrate` is **idempotent** and safe to rerun.
+- `filevora migrate` always migrates; `FILEVORA_AUTO_MIGRATE=false` only turns off the implicit migration at startup. A host that keeps auto-migrate off can deploy a minor before running `filevora migrate`: existing features keep reading the previous schema, and only a feature that writes a new column fails with `INVALID_CONFIG` until the migration runs (1.4.0: `filevora_asset_versions.metadata_json`, needed by HLS output).
 
 ## Node.js support
 

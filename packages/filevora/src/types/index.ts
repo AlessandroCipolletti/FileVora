@@ -155,6 +155,25 @@ export interface HlsInfo extends HlsVersionDetails {
   createdAt: string;
 }
 
+/**
+ * @experimental HLS output (ADR 0030). Result of `files.openHlsPrivate` and
+ * `files.openHlsPublic`, for a host that serves HLS routes without
+ * `filevora/http`: a 302 to a short-lived presigned segment URL (redirect mode),
+ * or the bytes with the headers to send (playlists, and segments in proxy mode).
+ */
+export type HlsDeliveryResult =
+  | { kind: 'redirect'; location: string; cacheControl: string }
+  | {
+      kind: 'body';
+      status: 200 | 206;
+      body: ReadableStream<Uint8Array> | Uint8Array;
+      contentType: string;
+      contentLength: number;
+      contentRange?: string;
+      cacheControl: string;
+      acceptRanges?: 'bytes';
+    };
+
 export type FileKind =
   'image' | 'video' | 'audio' | 'pdf' | 'tabular' | 'other';
 

@@ -406,6 +406,58 @@
         }
       }
     },
+    "hls": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Experimental HLS output (ADR 0030, ADR 0036). Not covered by the 1.x semver promise.",
+      "properties": {
+        "defaultRenditions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 144,
+            "maximum": 2160,
+            "multipleOf": 2
+          },
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true
+        },
+        "segmentSeconds": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10
+        },
+        "segmentDelivery": {
+          "type": "string",
+          "enum": [
+            "redirect",
+            "proxy"
+          ]
+        },
+        "urlTtlSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        },
+        "segmentUrlTtlSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600
+        },
+        "bitrates": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^\\d{3,4}$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 100000,
+            "maximum": 50000000
+          }
+        }
+      }
+    },
     "diagnostics": {
       "type": "object",
       "additionalProperties": false,

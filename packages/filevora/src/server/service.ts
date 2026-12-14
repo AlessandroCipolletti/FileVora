@@ -88,10 +88,13 @@ import {
 import { assertTransformFits } from '../transform/schema.js';
 import { readHlsMetadata } from '../hls/metadata.js';
 import {
+  markVersionMetadataColumn,
+  versionMetadataSelect,
+} from '../metadata/version-columns.js';
+import {
   assertHlsSubPath,
   loadHlsTarget,
   openHlsObject,
-  type HlsDeliveryResult,
   type HlsTarget,
 } from '../hls/delivery.js';
 import { HLS_MIME } from '../hls/keys.js';
@@ -146,6 +149,7 @@ import type {
   FileVariant,
   GetFileOptions,
   GetUsageOptions,
+  HlsDeliveryResult,
   HlsInfo,
   HlsUrlResult,
   Page,
@@ -2466,6 +2470,8 @@ export class FileService {
   async migrate(): Promise<{ ok: true; mode: 'stored' }> {
     const { migrateHost } = await import('../metadata/migrate-host.js');
     await migrateHost(this.config);
+    // This instance's open connection now sees the 1.4.0 columns too.
+    if (this.sql) markVersionMetadataColumn(this.sql);
     return { ok: true, mode: 'stored' };
   }
 
@@ -4245,15 +4251,14 @@ export class FileService {
   /** @experimental HLS output (ADR 0030). Package metadata, without URLs or keys. */
   async getHlsInfo(fileId: string, ctx: RequestContext): Promise<HlsInfo> {
     const record = await this.get(fileId, ctx);
-    const row = await (
-      await this.db()
-    ).get<{
+    const sql = await this.db();
+    const row = await sql.get<{
       bytes: number;
       duration_ms: number | null;
       created_at: string;
       metadata_json: string | null;
     }>(
-      `SELECT bytes, duration_ms, created_at, metadata_json FROM variants
+      `SELECT bytes, duration_ms, created_at, ${await versionMetadataSelect(sql)} FROM variants
        WHERE file_id = ? AND name = 'hls' AND status = 'ready'`,
       [record.id],
     );
@@ -5302,7 +5307,7 @@ async function loadVariants(sql: Sql, fileId: string): Promise<FileVariant[]> {
     created_at: string;
     metadata_json: string | null;
   }>(
-    `SELECT id, file_id, name, recipe_id, recipe_version, mime, bytes, width, height, duration_ms, checksum, status, created_at, metadata_json
+    `SELECT id, file_id, name, recipe_id, recipe_version, mime, bytes, width, height, duration_ms, checksum, status, created_at, ${await versionMetadataSelect(sql)}
      FROM variants WHERE file_id = ? AND status = 'ready' ORDER BY name ASC`,
     [fileId],
   );

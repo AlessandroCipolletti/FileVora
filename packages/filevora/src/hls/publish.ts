@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fail, isFileSdkError } from '../errors/error.js';
 import { createId, nowIso, sha256 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
+import { hasVersionMetadataColumn } from '../metadata/version-columns.js';
 import { probeMedia } from '../processors/ffmpeg.js';
 import { deleteByPrefix } from '../storage/batch-delete.js';
 import { materialize } from '../storage/stage.js';
@@ -188,6 +189,13 @@ export async function publishHlsPackage(
   input: PublishHlsInput,
 ): Promise<PublishHlsResult> {
   const { sql, storage, file } = input;
+  if (!(await hasVersionMetadataColumn(sql))) {
+    // 1.4.0 column; reads tolerate its absence, writing a package cannot.
+    throw fail('INVALID_CONFIG', {
+      message:
+        'HLS output needs the filevora_asset_versions.metadata_json column. Run filevora migrate.',
+    });
+  }
   if (input.onlyFailed !== false) {
     const ready = await sql.get<{
       bytes: number;

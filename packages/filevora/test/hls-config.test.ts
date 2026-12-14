@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { redactConfig, resolveConfig } from '../dist/config/load.js';
-import { ENV_OPTION_MAP } from '../dist/config/schema.js';
+import { ENV_OPTION_MAP, filesOptionsSchema } from '../dist/config/schema.js';
 import { FileSdkError } from '../dist/errors/error.js';
 
 const BASE_ENV = {
@@ -138,4 +139,23 @@ test('redactConfig keeps the hls section', () => {
   assert.ok(redacted.hls);
   assert.deepEqual(redacted.hls.defaultRenditions, [360, 480, 720, 1080]);
   assert.equal(redacted.hls.segmentDelivery, 'redirect');
+});
+
+test('schemas/config.schema.json describes the hls options like the Zod schema', () => {
+  const schema = JSON.parse(
+    readFileSync(
+      new URL('../schemas/config.schema.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { properties: Record<string, { properties?: Record<string, unknown> }> };
+  // Every FilesOptions group is in the JSON Schema (it is hand-written).
+  assert.deepEqual(
+    Object.keys(schema.properties).sort(),
+    Object.keys(filesOptionsSchema.shape).sort(),
+  );
+  const hls = filesOptionsSchema.shape.hls.unwrap();
+  assert.deepEqual(
+    Object.keys(schema.properties.hls?.properties ?? {}).sort(),
+    Object.keys(hls.shape).sort(),
+  );
 });

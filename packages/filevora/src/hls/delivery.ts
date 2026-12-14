@@ -9,7 +9,7 @@ import { fail } from '../errors/error.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { LIVE_FILE_PREDICATE } from '../server/live-file.js';
 import { readAll } from '../storage/stage.js';
-import type { StorageDriver } from '../types/index.js';
+import type { HlsDeliveryResult, StorageDriver } from '../types/index.js';
 import {
   HLS_SUBPATH_RE,
   HLS_VERSION_NAME,
@@ -17,22 +17,9 @@ import {
   hlsObjectKey,
 } from './keys.js';
 import { readHlsMetadata } from './metadata.js';
+import { versionMetadataSelect } from '../metadata/version-columns.js';
 
 export { hlsContentType };
-
-/** What the HTTP layer writes for one HLS request. */
-export type HlsDeliveryResult =
-  | { kind: 'redirect'; location: string; cacheControl: string }
-  | {
-      kind: 'body';
-      status: 200 | 206;
-      body: ReadableStream<Uint8Array> | Uint8Array;
-      contentType: string;
-      contentLength: number;
-      contentRange?: string;
-      cacheControl: string;
-      acceptRanges?: 'bytes';
-    };
 
 /** `master.m3u8` and `{rendition}/index.m3u8`. */
 export function isPlaylist(subPath: string): boolean {
@@ -69,7 +56,7 @@ export async function loadHlsTarget(
     visibility: string | null;
     metadata_json: string | null;
   }>(
-    `SELECT files.tenant_id, files.url_salt, files.visibility, variants.metadata_json
+    `SELECT files.tenant_id, files.url_salt, files.visibility, ${await versionMetadataSelect(sql, 'variants')}
      FROM files
      LEFT JOIN variants ON variants.file_id = files.id AND variants.name = ? AND variants.status = 'ready'
      WHERE files.id = ? AND ${LIVE_FILE_PREDICATE}`,

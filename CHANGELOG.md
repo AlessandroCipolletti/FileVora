@@ -15,20 +15,20 @@
   Private files are served at `GET|HEAD /content/hls/{token}/…`. The token in the path is scoped to one package and answers 403 after `hls.urlTtlSeconds`, trash or purge, `revokeUrls`, a visibility change, or a new package. Public files use `GET|HEAD /public/{fileId}/hls/…`, and `GET /public/{fileId}/hls` redirects (302) to the master playlist. Playlists are always proxied; segments redirect to a presigned S3 URL by default, or stream with Range support in proxy mode. HLS URLs take no query string. `/content/{token}`, and so `signUrl`, does not serve the `hls` version (403 `DELIVERY_NOT_FOUND`).
 
   Also new:
-  - SDK: `files.getHlsUrl()`, `files.getHlsInfo()`, `files.openHlsPrivate()`, and `files.openHlsPublic()`; types `HlsVersionDetails`, `HlsUrlResult`, and `HlsInfo`; optional `hls` on `FileVersionInfo`, `DeliveryTarget`, and `ProgressVersion`. `listPresets()` marks HLS presets `experimental: true`.
+  - SDK: `files.getHlsUrl()`, `files.getHlsInfo()`, `files.openHlsPrivate()`, and `files.openHlsPublic()`; types `HlsVersionDetails`, `HlsUrlResult`, `HlsInfo`, and `HlsDeliveryResult` (from `filevora/types` and `filevora/server`); optional `hls` on `FileVersionInfo`, `DeliveryTarget`, and `ProgressVersion`. `listPresets()` marks HLS presets `experimental: true`.
   - Jobs: job type `hls`, with progress, cancel, retry, trash/restore handling, and usage accounting.
   - Config: `hls.*` options and `FILEVORA_HLS_RENDITIONS`, `FILEVORA_HLS_SEGMENT_SECONDS`, `FILEVORA_HLS_SEGMENT_DELIVERY`, `FILEVORA_HLS_URL_TTL_SECONDS`, `FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS`, and `FILEVORA_HLS_BITRATES`.
   - Error code `HLS_UNSUPPORTED_SOURCE` (422).
   - CLI `filevora hls inspect <fileId> --tenant <id> [--json]` and `filevora reprocess --preset <name>`; read-only MCP tool `get_hls_info`.
   - Doctor checks `ffmpeg-hls` (`hls` muxer, fMP4, `libx264`, `aac`, FFmpeg version) and `hls-limits` (estimated encode time of the longest allowed video against `FILEVORA_JOB_TIMEOUT_SECONDS`).
-  - Capability `hlsOutput`. The OpenAPI document and the progress, webhook, and CLI output JSON Schemas include the new routes and fields.
+  - Capability `hlsOutput`. The OpenAPI document (with the HLS content types, 302 redirect, and 206 responses) and the config, progress, webhook, and CLI output JSON Schemas include the new routes, options, and fields.
 
   Requires FFmpeg 4.2 or newer (by feature analysis; 6.1 or newer recommended; tested with 9.1). Package structure and HTTP behaviour are tested; playback in browsers and players is not. The feature is excluded from the 1.x semver promise ([ADR 0036](adr/0036-hls-output.md), [ADR 0030](adr/0030-experimental-features.md)). See [docs/hls.md](docs/hls.md) and [docs/agents/hls.md](docs/agents/hls.md). Encode times are in [docs/benchmarks/hls.md](docs/benchmarks/hls.md), measured on one Apple M5 Max laptop with synthetic content; no CI runner was measured.
 - **Batched object deletion.** Permanent delete, purge, retention cleanup, transform with `replace: true`, chunked-upload part cleanup, and HLS package replacement delete with S3 `DeleteObjects`: up to 1,000 keys per request, failures reported per key. The optional `StorageDriver.deleteObjects(keys)` returns `StorageBatchDeleteResult` (`{ deleted, errors }`). A custom driver without it, or an S3-compatible store that answers `DeleteObjects` with 501, gets `deleteObject` calls key by key at bounded concurrency. The S3 emulator behind `filevora/testing` supports `DeleteObjects`. See [docs/reference/adapter-contracts.md](docs/reference/adapter-contracts.md).
 
 ### Changed
 
-- **New nullable column `filevora_asset_versions.metadata_json`, read whenever file versions load, with or without HLS.** Auto-migrate (the default) adds it at startup. With `FILEVORA_AUTO_MIGRATE=false`, run `filevora migrate` before deploying this release.
+- **New nullable column `filevora_asset_versions.metadata_json`** (HLS package details). Auto-migrate (the default) adds it at startup. With `FILEVORA_AUTO_MIGRATE=false` this release still runs on the 1.3 schema: file versions, delivery URLs, events, and webhooks load without the column (it is detected from the database catalog), and only HLS publishing fails, with `INVALID_CONFIG` "Run filevora migrate", until `filevora migrate` adds it. A running instance picks up the column within a minute, or at once after `files.migrate()`.
 - **Storage failures while deleting chunked-upload parts (on upload completion and abort) or the previous versions of a transform with `replace: true` now fail with `STORAGE_UNAVAILABLE`** (503, retryable) instead of the raw storage SDK error, which the HTTP adapter answered with a generic fallback.
 - **Files can now become `partially_ready` from the worker.** When an `hls` job fails or is cancelled and the file still has other ready versions (or a previous package), the file is `partially_ready`; otherwise it is `failed`. Before this release no worker path wrote `partially_ready`.
 - **`listJobs` can return job type `hls`.** It applies to uploads, `process()`, transforms, reprocesses, and restores of HLS-only presets. The upload's job keeps the id `preset_{fileId}`. Job types are plain strings; hosts that switch on `type` need a default branch ([docs/jobs.md](docs/jobs.md)).
@@ -37,6 +37,7 @@
 
 ### Fixed
 
+- **`filevora migrate` and `files.migrate()` migrate even when `FILEVORA_AUTO_MIGRATE=false`.** They opened the database with the same setting, so with auto-migrate off they reported success without creating or altering anything. `FILEVORA_AUTO_MIGRATE=false` now only turns off the implicit migration at startup, as documented.
 - **Cancelling a running processing job no longer records it as failed.** `cancelJob` now writes the cancelled job row and file state in one transaction before it stops the runner, and a worker failure that follows never overwrites a `cancelled` row. So a cancel no longer produces `processing.failed` or `job.failed`. `cancelJob` no longer throws when BullMQ reports the running job as locked by its worker.
 - **Named video presets record their FFmpeg process**, so `cancelJob` can stop them. This covers `video-480p`, `video-720p`, `video-1080p`, and custom presets with `video.resize`, `video.crop`, or `video.trim`. Before this release their encode ran to the end after a cancel.
 - **`filevora reprocess` flags.** `--help` now lists `--all-versions` (rebuild ready versions), which the CLI has accepted since 1.3.0; `--only-failed` stays the default. Passing both flags, omitting the file id, or giving `--tenant` without a value now exits 2 with a usage message (before, `--tenant` could be taken as the file id and the request failed later with exit 1).
@@ -50,10 +51,11 @@
 ### Tests
 
 - HLS: ladder and config validation, FFmpeg arguments, and package structure parsed with `m3u8-parser` and probed with `ffprobe` (aligned segment boundaries, stripped metadata, TS and silent sources). Also covered: atomic publish and concurrent publishes on SQLite, PostgreSQL, and MySQL; the stale-package sweep; every delivery route (tokens, revocation, redirect and proxy, Range, HEAD, cache headers); job type `hls` with cancel and retry in sync and queue mode; doctor checks, `hls inspect` output against its JSON Schema, and MCP `get_hls_info`.
+- 1.4.0 on a 1.3 schema with auto-migrate off: files, delivery, events, and webhooks load, HLS fails with `INVALID_CONFIG` until `filevora migrate` (which now migrates with `FILEVORA_AUTO_MIGRATE=false`), and column detection inside a transaction on SQLite, PostgreSQL, and MySQL. `schemas/config.schema.json` lists every `FilesOptions` group.
 - Batched deletion against the S3 emulator and MinIO, including per-key failures, the prefix guard, and the per-key fallback.
 - Cancelling a running `video-720p` preset job ends `cancelled`, not `failed`.
 - `process()` joining a live upload preset job and re-running a finished one, a bounded worker run returning on a queue that holds only the retention schedule, a pre-aborted worker run returning, the orphan sweep keeping objects of unknown age, and the embedded worker child exiting after its parent is killed.
-- Timing-dependent tests (remote URL import, FFmpeg runner lookup, HLS publish polling, description retrigger) no longer depend on how fast the machine is.
+- Timing-dependent tests (remote URL import, FFmpeg runner lookup, HLS publish polling, description retrigger, the description SSE stream, the `useUsage` hook) no longer depend on how fast the machine is.
 
 ## 1.3.3 - 2026-12-13
 

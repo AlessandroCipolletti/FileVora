@@ -35,7 +35,13 @@ interface Env {
   options: FilesOptions;
   mode: Mode;
   gemini: ReturnType<typeof createMockGemini>;
-  control: { failDescribe: boolean; delayMs: number; attempts: number };
+  control: {
+    failDescribe: boolean;
+    delayMs: number;
+    attempts: number;
+    /** When set, the description request waits for it. */
+    gate?: Promise<void>;
+  };
   hook: Hook | undefined;
 }
 
@@ -100,10 +106,15 @@ async function withEnv(
 ): Promise<void> {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-describe-trigger-'));
   const gemini = createMockGemini();
-  const control = { failDescribe: false, delayMs: 0, attempts: 0 };
+  const control: Env['control'] = {
+    failDescribe: false,
+    delayMs: 0,
+    attempts: 0,
+  };
   const fetchImpl: typeof fetch = async (input, init) => {
     if (String(input).includes(':generateContent')) {
       control.attempts += 1;
+      if (control.gate) await control.gate;
       if (control.delayMs) await sleep(control.delayMs);
       if (control.failDescribe) {
         return new Response(RAW_PROVIDER_MESSAGE, { status: 400 });
@@ -554,6 +565,7 @@ test('a video recipe describes the asset (sync)', async () => {
 async function readEvents(
   response: Response,
   limitMs = 20_000,
+  onEvent?: (event: Snapshot) => void,
 ): Promise<Array<Snapshot>> {
   const reader = (response.body as ReadableStream<Uint8Array>).getReader();
   const decoder = new TextDecoder();
@@ -580,7 +592,11 @@ async function readEvents(
       const line = block
         .split('\n')
         .find((entry) => entry.startsWith('data: '));
-      if (line) events.push(JSON.parse(line.slice(6)) as Snapshot);
+      if (line) {
+        const event = JSON.parse(line.slice(6)) as Snapshot;
+        events.push(event);
+        onEvent?.(event);
+      }
       cut = buffer.indexOf('\n\n');
     }
   }
@@ -603,7 +619,12 @@ function handlerFor(files: Files) {
 
 test('SSE stays open until the description is terminal, then closes', async () => {
   await withEnv('inline', {}, async (env) => {
-    env.control.delayMs = 400;
+    // Hold the description until the stream has shown it pending, so a fast
+    // description cannot finish before the client connects.
+    let release: () => void = () => {};
+    env.control.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const saved = await upload(env, samplePng(), {
       filename: 'dot.png',
       mimeType: 'image/png',
@@ -614,7 +635,9 @@ test('SSE stays open until the description is terminal, then closes', async () =
         headers: { accept: 'text/event-stream' },
       }),
     );
-    const events = await readEvents(response);
+    const events = await readEvents(response, 20_000, (event) => {
+      if (event.terminal && event.description?.terminal === false) release();
+    });
     const last = events.at(-1);
     assert.equal(last?.description?.terminal, true);
     assert.equal(last?.description?.status, 'done');
