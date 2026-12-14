@@ -27,7 +27,7 @@ npx filevora manifest --json
 import { readManifest } from 'filevora/manifest';
 ```
 
-`npx filevora mcp` speaks MCP on stdin and stdout. It does not add a dependency. Tools:
+`npx filevora mcp` speaks MCP on stdin and stdout. It needs the optional peer `@modelcontextprotocol/server` (`npm i @modelcontextprotocol/server`); without it `filevora mcp` prints an install hint and exits 1. Tools:
 
 - `manifest_lookup` with an optional dotted `section`
 - `validate_config` with a string `env` map

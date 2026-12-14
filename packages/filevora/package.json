@@ -139,6 +139,8 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.17",
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.1.2",
     "@opentelemetry/core": "^3.1.2",
@@ -157,10 +159,14 @@
     "vite-plugin-dts": "^5.1.2"
   },
   "peerDependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
     "@opentelemetry/api": "^1.9.0",
     "react": ">=18"
   },
   "peerDependenciesMeta": {
+    "@modelcontextprotocol/server": {
+      "optional": true
+    },
     "@opentelemetry/api": {
       "optional": true
     },

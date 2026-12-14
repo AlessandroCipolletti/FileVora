@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import {
+  mcpSdkInfo,
+  mcpSdkProblem,
+  mcpSdkVersionSupported,
+} from '../dist/mcp/sdk.js';
+import { FILEVORA_BIN, PACKAGE_ROOT } from './mcp-helpers.ts';
+
+/**
+ * 1.6.0 step 01, prompt test 16: `@modelcontextprotocol/server` is an
+ * optional peer. Without it the package imports cleanly and `filevora mcp`
+ * prints the install hint and exits 1.
+ */
+
+const BLOCK = pathToFileURL(
+  path.join(PACKAGE_ROOT, 'test/fixtures/block-mcp-sdk.mjs'),
+).href;
+const HINT = 'npm i @modelcontextprotocol/server';
+const T = { timeout: 30_000 };
+
+function runNode(
+  args: string[],
+  ms = 10_000,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ['--import', BLOCK, ...args], {
+      cwd: PACKAGE_ROOT,
+      env: process.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    const timer = setTimeout(() => child.kill('SIGKILL'), ms);
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+test('the package imports cleanly without the MCP SDK', T, async () => {
+  const dist = (file: string) =>
+    pathToFileURL(path.join(PACKAGE_ROOT, 'dist', file)).href;
+  const script = `
+    await import(${JSON.stringify(dist('server/index.js'))});
+    await import(${JSON.stringify(dist('http/index.js'))});
+    await import(${JSON.stringify(dist('manifest/index.js'))});
+    await import(${JSON.stringify(dist('cli/main.js'))});
+    await import(${JSON.stringify(dist('mcp/catalog.js'))});
+    await import(${JSON.stringify(dist('mcp/stdio.js'))});
+    const sdk = await import(${JSON.stringify(dist('mcp/sdk.js'))});
+    if (sdk.loadMcpSdk() !== null) throw new Error('SDK loaded');
+    if (sdk.mcpSdkInfo().installed) throw new Error('SDK reported installed');
+    try {
+      sdk.requireMcpSdk();
+      throw new Error('requireMcpSdk did not throw');
+    } catch (error) {
+      if (error.code !== 'INVALID_CONFIG') throw error;
+      if (!error.message.includes(${JSON.stringify(HINT)})) throw error;
+    }
+    process.stdout.write('ok');
+  `;
+  const result = await runNode(['--input-type=module', '-e', script]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, 'ok');
+});
+
+test(
+  'filevora mcp without the SDK prints the install hint and exits 1',
+  T,
+  async () => {
+    const started = Date.now();
+    const result = await runNode([FILEVORA_BIN, 'mcp'], 5_000);
+    assert.ok(Date.now() - started < 5_000);
+    assert.equal(result.code, 1, result.stderr);
+    assert.ok(result.stderr.includes(HINT), result.stderr);
+    assert.equal(result.stdout, '');
+  },
+);
+
+test('filevora --help works without the SDK', T, async () => {
+  const result = await runNode([FILEVORA_BIN, '--help']);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /filevora mcp/);
+});
+
+test('only dist/mcp/sdk.js references the MCP SDK', () => {
+  const files = globSync('**/*.js', { cwd: path.join(PACKAGE_ROOT, 'dist') });
+  assert.ok(files.length > 50);
+  const referencing = files.filter((file) =>
+    readFileSync(path.join(PACKAGE_ROOT, 'dist', file), 'utf8').includes(
+      '@modelcontextprotocol/',
+    ),
+  );
+  assert.deepEqual(referencing, [path.join('mcp', 'sdk.js')]);
+});
+
+test('mcpSdkInfo reports the installed peer version', () => {
+  const pkg = JSON.parse(
+    readFileSync(
+      path.join(
+        PACKAGE_ROOT,
+        'node_modules/@modelcontextprotocol/server/package.json',
+      ),
+      'utf8',
+    ),
+  ) as { version: string };
+  assert.deepEqual(mcpSdkInfo(), { installed: true, version: pkg.version });
+});
+
+test('the peer range ^2.5.0 is enforced on the installed version', () => {
+  for (const version of ['2.5.0', '2.5.3', '2.6.0', '2.12.1'])
+    assert.equal(mcpSdkVersionSupported(version), true, version);
+  for (const version of [
+    '2.4.0',
+    '2.0.0',
+    '1.32.2',
+    '3.0.0',
+    '2.5.0-beta.1',
+    '2.6.0-rc.1',
+    'garbage',
+  ])
+    assert.equal(mcpSdkVersionSupported(version), false, version);
+  // The devDependency satisfies the range, so nothing blocks `filevora mcp`.
+  assert.equal(mcpSdkProblem(), null);
+});
+
+test('public type declarations never reach @modelcontextprotocol/*', () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'),
+  ) as { exports: Record<string, { types?: string }> };
+  const queue = Object.values(manifest.exports)
+    .map((entry) => entry.types)
+    .filter((types): types is string => typeof types === 'string')
+    .map((types) => path.join(PACKAGE_ROOT, types));
+  assert.ok(queue.length > 5);
+  const seen = new Set<string>();
+  const specifier = /(?:from\s*|import\s*\(\s*)['"]([^'"]+)['"]/g;
+  while (queue.length > 0) {
+    const file = queue.pop()!;
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    for (const [, spec] of readFileSync(file, 'utf8').matchAll(specifier)) {
+      assert.ok(
+        !spec!.startsWith('@modelcontextprotocol/'),
+        `${path.relative(PACKAGE_ROOT, file)} references ${spec}`,
+      );
+      if (spec!.startsWith('.'))
+        queue.push(
+          path.resolve(path.dirname(file), spec!.replace(/\.js$/, '.d.ts')),
+        );
+    }
+  }
+  assert.ok(seen.size > 10);
+  assert.ok(
+    ![...seen].some((file) => /[\\/]mcp[\\/]/.test(file)),
+    'no public declaration reaches dist/mcp',
+  );
+  // Of all declarations, only the internal loader names the SDK.
+  const declarations = globSync('**/*.d.ts', {
+    cwd: path.join(PACKAGE_ROOT, 'dist'),
+  }).filter((file) =>
+    readFileSync(path.join(PACKAGE_ROOT, 'dist', file), 'utf8').includes(
+      '@modelcontextprotocol/',
+    ),
+  );
+  assert.deepEqual(declarations, [path.join('mcp', 'sdk.d.ts')]);
+});

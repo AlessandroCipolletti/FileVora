@@ -64,6 +64,10 @@ Observability ([docs/observability.md](observability.md), [ADR 0037](../adr/0037
 
 Filevora never registers providers, exporters, propagators, or context managers. Any backend that accepts OpenTelemetry data works; exporters and collectors are the host's choice.
 
+## MCP server
+
+`filevora mcp` serves MCP over stdio through the optional peer dependency `@modelcontextprotocol/server` (`^2.5.0`). MCP protocol revisions: 2026-07-28 and 2024-10-07…2025-11-25 (2024-10-07, 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25). Without the peer the package still imports; `filevora mcp` prints an install hint and exits 1.
+
 ## Optional external services
 
 - **Google Gemini (`FILEVORA_GEMINI_API_KEY`):** optional and off by default. Required only for AI descriptions (`FILEVORA_DESCRIBE_FILES=true` or `describe: true`), description list filters (`q`, `descriptionStatus`, `hasDescription`), and semantic search (`POST /files/semantic-search`). Missing key returns `DESCRIPTION_NOT_CONFIGURED`.

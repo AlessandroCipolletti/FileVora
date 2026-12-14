@@ -104,8 +104,7 @@ export async function runCli(
     }
     if (command === 'mcp') {
       const { serveMcp } = await import('../mcp/stdio.js');
-      await serveMcp();
-      return 0;
+      return serveMcp({ env, stderr: out.stderr });
     }
     if (command === 'config' && sub === 'validate') {
       const configPath = readOption(args, '--config');
