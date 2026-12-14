@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { runDoctor } from '../dist/diagnostics/doctor.js';
 import {
+  MCP_IDENTITY_REQUIRED_PREFIX,
   MCP_NEVER_EXPOSED,
+  MCP_REMOVED_ARGUMENT_HINT,
   MCP_TOOL_SPECS,
   type McpScope,
   type McpTransportKind,
@@ -12,23 +17,68 @@ import {
 } from '../dist/mcp/catalog.js';
 import { parseMcpArgs, resolveMcpSetup } from '../dist/mcp/cli.js';
 import { parseScopes, resolveStdioIdentity } from '../dist/mcp/identity.js';
-import { FILEVORA_BIN, PACKAGE_ROOT, spawnMcpStdio } from './mcp-helpers.ts';
+import { startLocalStack } from './local-stack.ts';
+import {
+  FILEVORA_BIN,
+  firstText,
+  PACKAGE_ROOT,
+  serverEnv,
+  spawnMcpStdio,
+  stackEnv,
+} from './mcp-helpers.ts';
 
 /**
- * 1.6.0 step 02a: stdio identity (`--tenant`, `--principal`, `--owner`, env),
- * scopes, and `filevora mcp --list-tools`. No services needed. Interim state:
- * the step-01 `legacy` tools are listed only without an identity (02b turns
- * them into `data` tools and rewrites these listing assertions).
+ * 1.6.0 steps 02a/02b: stdio identity (`--tenant`, `--principal`, `--owner`,
+ * env), scopes, `filevora mcp --list-tools`, the identity rule (data tools
+ * without a tenant answer `MCP_IDENTITY_REQUIRED`; `tenantId`/`ownerId`/`env`
+ * arguments are refused), and the `--authorize` hook. The stack tests need
+ * `REDIS_URL`.
  */
 
 const T = { timeout: 30_000 };
 const BLOCK = pathToFileURL(
   path.join(PACKAGE_ROOT, 'test/fixtures/block-mcp-sdk.mjs'),
 ).href;
-const DIAG_NAMES = MCP_TOOL_SPECS.filter((spec) => spec.mode === 'diag').map(
-  (spec) => spec.name,
-);
 const ALL_SCOPES: McpScope[] = ['read', 'write', 'delivery'];
+const stdioNames = (scopes: McpScope[]): string[] =>
+  toolSpecs({ scopes, transport: 'stdio' }).map((spec) => spec.name);
+const fixture = (name: string): string =>
+  path.join(PACKAGE_ROOT, 'test/fixtures', name);
+
+/** Valid arguments for every data tool (they pass input validation). */
+const DATA_CALLS: Record<string, Record<string, unknown>> = {
+  list_files: {},
+  semantic_search_files: { query: 'dogs' },
+  describe_file: { fileId: 'file_missing' },
+  get_usage: {},
+  list_jobs: {},
+  get_job: { jobId: 'job_missing' },
+  list_events: {},
+  retry_job: { jobId: 'job_missing' },
+  get_hls_info: { fileId: 'file_missing' },
+};
+/** The seven tools that took `tenantId` in 1.5.0. */
+const FORMER_TENANT_TOOLS = [
+  'semantic_search_files',
+  'get_usage',
+  'list_jobs',
+  'get_job',
+  'list_events',
+  'retry_job',
+  'get_hls_info',
+];
+/** The authorize operation of each converted data tool (master plan section 5). */
+const DATA_OPERATIONS: Record<string, string> = {
+  list_files: 'file.list',
+  semantic_search_files: 'file.list',
+  describe_file: 'process.request',
+  get_usage: 'usage.read',
+  list_jobs: 'jobs.read',
+  get_job: 'jobs.read',
+  list_events: 'events.read',
+  retry_job: 'jobs.retry',
+  get_hls_info: 'file.read',
+};
 const VALID_FLAGS =
   '--tenant, --principal, --owner, --scopes, --authorize, --upload-root, --list-tools, --json, --help';
 const unknownFlag = (name: string): string =>
@@ -115,7 +165,7 @@ async function listToolsJson(
 }
 
 test(
-  '--list-tools --json without a tenant lists the interim 12 tools',
+  '--list-tools --json without a tenant lists the diagnostics and the read data tools',
   T,
   async () => {
     const { json } = await listToolsJson([]);
@@ -153,9 +203,11 @@ test(
     assert.deepEqual(json.scopes, ['read']);
     assert.deepEqual(
       json.tools.map((tool) => tool.name),
-      MCP_TOOL_SPECS.map((spec) => spec.name),
+      stdioNames(['read']),
     );
-    assert.equal(json.tools.length, 12);
+    // Data tools stay listed without a tenant (they answer MCP_IDENTITY_REQUIRED).
+    assert.ok(json.tools.some((tool) => tool.mode === 'data'));
+    assert.ok(!json.tools.some((tool) => tool.name === 'retry_job'));
     const lookup = json.tools.find((tool) => tool.name === 'manifest_lookup');
     assert.equal(lookup?.mode, 'diag');
     assert.equal(lookup?.scope, null);
@@ -177,7 +229,7 @@ test(
     const plain = await runMcp(['--list-tools'], { blockSdk: true });
     assert.equal(plain.code, 0, plain.stderr);
     const lines = plain.stdout.trim().split('\n');
-    assert.equal(lines.length, MCP_TOOL_SPECS.length);
+    assert.equal(lines.length, stdioNames(['read']).length);
     assert.match(
       lines[0]!,
       /^manifest_lookup {2}- {2}\[read-only, idempotent\]$/,
@@ -186,7 +238,7 @@ test(
 );
 
 test(
-  '--tenant lists only diagnostic tools in this step; --scopes is parsed',
+  '--tenant with every scope lists every stdio tool; --scopes is parsed',
   T,
   async () => {
     const { result, json } = await listToolsJson([
@@ -200,8 +252,12 @@ test(
     assert.deepEqual(json.scopes, ['read', 'write', 'delivery']);
     assert.deepEqual(
       json.tools.map((tool) => tool.name),
-      DIAG_NAMES,
+      stdioNames(ALL_SCOPES),
     );
+    const retry = json.tools.find((tool) => tool.name === 'retry_job');
+    assert.equal(retry?.mode, 'data');
+    assert.equal(retry?.scope, 'write');
+    assert.equal(retry?.operation, 'jobs.retry');
     // The tenant value is configuration data: never printed.
     assert.ok(!result.stdout.includes('tenant-value-7f3a'));
     assert.ok(!result.stderr.includes('tenant-value-7f3a'));
@@ -294,9 +350,23 @@ test(
           '--owner must be 1 to 256 characters without control characters.',
       },
       {
-        args: ['--authorize', './policy.mjs'],
-        message: '--authorize is not supported yet',
+        args: ['--authorize', './test/fixtures/mcp-authorize-bad.mjs'],
+        message: '--authorize module must export an authorize(input) function.',
       },
+      {
+        args: ['--authorize', './test/fixtures/acme-no-such-module.mjs'],
+        message: '--authorize module could not be loaded.',
+      },
+      // Only a path or a file: URL: never a package, builtin, or data: URL.
+      ...[
+        'node:fs',
+        '@modelcontextprotocol/server',
+        'data:text/javascript,export const authorize = () => true',
+        'https://example.invalid/authorize.mjs',
+      ].map((specifier) => ({
+        args: ['--authorize', specifier],
+        message: '--authorize module could not be loaded.',
+      })),
       // A typo never starts a server without the intended identity.
       { args: ['--tenat', 'acme'], message: unknownFlag('--tenat') },
       { args: ['--tenat=acme-7c1d'], message: unknownFlag('--tenat') },
@@ -361,7 +431,7 @@ test(
 );
 
 test(
-  'official client with --tenant: tools/list has diagnostics only, never a never-exposed tool',
+  'official client with --tenant: every granted tool, plain descriptions, never a never-exposed tool',
   T,
   async () => {
     const mcp = await spawnMcpStdio({
@@ -371,17 +441,16 @@ test(
     try {
       const { tools } = await mcp.client.listTools();
       const names = tools.map((tool) => tool.name);
-      assert.deepEqual(names, DIAG_NAMES);
+      assert.deepEqual(names, stdioNames(ALL_SCOPES));
       for (const name of MCP_NEVER_EXPOSED.tools) {
         assert.ok(!names.includes(name), name);
       }
-      // A legacy tool is not registered once a tenant is configured.
-      await assert.rejects(
-        mcp.client.callTool({
-          name: 'list_jobs',
-          arguments: { tenantId: 'other' },
-        }),
-      );
+      for (const tool of tools) {
+        const spec = MCP_TOOL_SPECS.find((item) => item.name === tool.name);
+        assert.equal(tool.description, spec?.description, tool.name);
+        assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+        assert.ok(!('tenantId' in (tool.inputSchema.properties ?? {})));
+      }
     } finally {
       await mcp.close();
     }
@@ -389,21 +458,310 @@ test(
 );
 
 test(
-  'official client without a tenant keeps the step-01 tools',
+  'no identity: data tools are listed with the prefix and every call is MCP_IDENTITY_REQUIRED without touching the database',
   T,
   async () => {
-    const mcp = await spawnMcpStdio({ env: cleanEnv() });
+    const dir = mkdtempSync(path.join(tmpdir(), 'filevora-mcp-noid-'));
+    const dbPath = path.join(dir, 'never.sqlite');
+    const mcp = await spawnMcpStdio({
+      args: ['--scopes', 'read,write,delivery'],
+      env: serverEnv({
+        FILEVORA_ENV: 'test',
+        FILEVORA_DATABASE_URL: `sqlite://${dbPath}`,
+        REDIS_URL: 'redis://127.0.0.1:6379',
+        FILEVORA_S3_BUCKET: 'filevora-test',
+      }),
+    });
     try {
       const { tools } = await mcp.client.listTools();
-      assert.deepEqual(
-        tools.map((tool) => tool.name),
-        MCP_TOOL_SPECS.map((spec) => spec.name),
+      const data = tools.filter(
+        (tool) =>
+          MCP_TOOL_SPECS.find((spec) => spec.name === tool.name)?.mode ===
+          'data',
       );
+      assert.deepEqual(
+        data.map((tool) => tool.name),
+        Object.keys(DATA_CALLS),
+      );
+      for (const tool of tools) {
+        const spec = MCP_TOOL_SPECS.find((item) => item.name === tool.name)!;
+        assert.equal(
+          tool.description,
+          spec.mode === 'data'
+            ? `${MCP_IDENTITY_REQUIRED_PREFIX}${spec.description}`
+            : spec.description,
+          tool.name,
+        );
+      }
+      for (const [name, args] of Object.entries(DATA_CALLS)) {
+        const result = await mcp.client.callTool({ name, arguments: args });
+        assert.equal(result.isError, true, name);
+        assert.match(firstText(result), /^MCP_IDENTITY_REQUIRED: /, name);
+        const error = (result.structuredContent as { error?: { code: string } })
+          .error;
+        assert.equal(error?.code, 'MCP_IDENTITY_REQUIRED', name);
+      }
+      // Diagnostics still work.
+      const lookup = await mcp.client.callTool({
+        name: 'manifest_lookup',
+        arguments: { section: 'catalog.progress' },
+      });
+      assert.notEqual(lookup.isError, true);
+      assert.equal(existsSync(dbPath), false, 'no service was opened');
+      assert.ok(!/deprecat/i.test(mcp.stderr()), mcp.stderr());
+    } finally {
+      await mcp.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'tenantId is refused on every former tenant tool, with and without identity, in development and production',
+  { timeout: 120_000 },
+  async () => {
+    const tenantValue = 'acme-tenant-5e9b';
+    const variants = [
+      { env: 'development', identity: true },
+      { env: 'development', identity: false },
+      { env: 'production', identity: true },
+      { env: 'production', identity: false },
+    ];
+    await Promise.all(
+      variants.map(async (variant) => {
+        const mcp = await spawnMcpStdio({
+          args: [
+            ...(variant.identity ? ['--tenant', 'server-tenant-77a1'] : []),
+            '--scopes',
+            'read,write',
+          ],
+          env: serverEnv({ FILEVORA_ENV: variant.env }),
+        });
+        try {
+          for (const name of FORMER_TENANT_TOOLS) {
+            const label = `${name} ${JSON.stringify(variant)}`;
+            const result = await mcp.client.callTool({
+              name,
+              arguments: { ...DATA_CALLS[name], tenantId: tenantValue },
+            });
+            assert.equal(result.isError, true, label);
+            const text = firstText(result);
+            assert.ok(text.includes('tenantId is not accepted.'), text);
+            assert.ok(text.includes(MCP_REMOVED_ARGUMENT_HINT), text);
+            assert.ok(!text.includes(tenantValue), label);
+          }
+          // ownerId is only the get_usage filter; anywhere else it is refused.
+          const owner = await mcp.client.callTool({
+            name: 'list_jobs',
+            arguments: { ownerId: 'owner-value-1f' },
+          });
+          assert.equal(owner.isError, true);
+          assert.ok(firstText(owner).includes('ownerId is not accepted.'));
+          assert.ok(!firstText(owner).includes('owner-value-1f'));
+          const stderr = mcp.stderr();
+          assert.ok(!/deprecat/i.test(stderr), stderr);
+          assert.ok(!stderr.includes(tenantValue), stderr);
+          assert.ok(!stderr.includes('server-tenant-77a1'), stderr);
+        } finally {
+          await mcp.close();
+        }
+      }),
+    );
+  },
+);
+
+test(
+  '--owner sets the get_usage owner; a foreign ownerId needs usage.read.owner; --authorize records every operation',
+  { timeout: 90_000 },
+  async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'filevora-mcp-owner-'));
+    const stack = await startLocalStack(dir);
+    // Release the SQLite file for the child server.
+    await stack.files.close();
+    const log = path.join(dir, 'authorize.log');
+    const loads = path.join(dir, 'authorize-loads.log');
+    const env = stackEnv(dir, stack.emulatorUrl, {
+      FILEVORA_TEST_AUTHORIZE_LOG: log,
+      FILEVORA_TEST_AUTHORIZE_LOADS: loads,
+      FILEVORA_TEST_AUTHORIZE_DENY: 'usage.read.owner',
+    });
+    const mcp = await spawnMcpStdio({
+      args: [
+        '--tenant',
+        'tenant-owner',
+        '--principal',
+        'ops-bot',
+        '--owner',
+        'o1',
+        '--scopes',
+        'read,write',
+        '--authorize',
+        fixture('mcp-authorize-record.mjs'),
+      ],
+      env,
+    });
+    try {
+      const own = await mcp.client.callTool({
+        name: 'get_usage',
+        arguments: {},
+      });
+      assert.notEqual(own.isError, true, firstText(own));
+      const report = JSON.parse(firstText(own)) as {
+        tenantId: string;
+        ownerId: string | null;
+      };
+      assert.equal(report.tenantId, 'tenant-owner');
+      assert.equal(report.ownerId, 'o1');
+      const sameOwner = await mcp.client.callTool({
+        name: 'get_usage',
+        arguments: { ownerId: 'o1' },
+      });
+      assert.notEqual(sameOwner.isError, true, firstText(sameOwner));
+      const foreign = await mcp.client.callTool({
+        name: 'get_usage',
+        arguments: { ownerId: 'x' },
+      });
+      assert.equal(foreign.isError, true);
+      assert.match(firstText(foreign), /^FORBIDDEN: /);
+      assert.ok(!firstText(foreign).includes('tenant-owner'));
+
+      // Every converted data tool asks authorize with its HTTP operation name.
+      rmSync(log, { force: true });
+      for (const [name, args] of Object.entries(DATA_CALLS)) {
+        await mcp.client.callTool({ name, arguments: args });
+      }
+      const recorded = readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              operation: string;
+              tool: string;
+              via: string;
+              file: null;
+              principal: { id: string; tenantId: string };
+            },
+        );
+      assert.deepEqual(
+        Object.fromEntries(recorded.map((item) => [item.tool, item.operation])),
+        DATA_OPERATIONS,
+      );
+      // One module evaluation for the whole server, whatever the call count.
+      assert.equal(readFileSync(loads, 'utf8'), 'loaded\n');
+      for (const item of recorded) {
+        assert.equal(item.via, 'mcp');
+        assert.equal(item.file, null);
+        assert.deepEqual(item.principal, {
+          id: 'ops-bot',
+          tenantId: 'tenant-owner',
+        });
+      }
+    } finally {
+      await mcp.close();
+      await stack.closeEmulator();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  '--authorize denying everything: every data tool is FORBIDDEN, diagnostics unaffected',
+  T,
+  async () => {
+    const mcp = await spawnMcpStdio({
+      args: [
+        '--tenant',
+        't1',
+        '--scopes',
+        'read,write',
+        '--authorize',
+        './test/fixtures/mcp-authorize-deny.mjs',
+      ],
+      env: cleanEnv(),
+    });
+    try {
+      for (const [name, args] of Object.entries(DATA_CALLS)) {
+        const result = await mcp.client.callTool({ name, arguments: args });
+        assert.equal(result.isError, true, name);
+        assert.match(firstText(result), /^FORBIDDEN: /, name);
+      }
+      const lookup = await mcp.client.callTool({
+        name: 'manifest_lookup',
+        arguments: {},
+      });
+      assert.notEqual(lookup.isError, true);
     } finally {
       await mcp.close();
     }
   },
 );
+
+test('doctor reports the four mcp-* checks without printing identity values', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-mcp-doctor-'));
+  try {
+    const byId = (report: Awaited<ReturnType<typeof runDoctor>>) =>
+      Object.fromEntries(
+        report.checks
+          .filter((check) => check.id.startsWith('mcp-'))
+          .map((check) => [check.id, check]),
+      );
+    const configured = await runDoctor(
+      {},
+      {
+        FILEVORA_MCP_TENANT: 'doctor-tenant-3c',
+        FILEVORA_MCP_OWNER: 'doctor-owner-9d',
+        FILEVORA_MCP_SCOPES: 'read,write',
+        FILEVORA_MCP_UPLOAD_ROOT: path.join(dir, 'missing'),
+      },
+    );
+    const checks = byId(configured);
+    assert.deepEqual(Object.keys(checks), [
+      'mcp-sdk',
+      'mcp-identity',
+      'mcp-scopes',
+      'mcp-upload-root',
+    ]);
+    assert.equal(checks['mcp-sdk']?.status, 'pass');
+    assert.equal(checks['mcp-identity']?.status, 'pass');
+    assert.equal(
+      checks['mcp-identity']?.message,
+      'filevora mcp data tools use the configured tenant',
+    );
+    assert.equal(checks['mcp-scopes']?.status, 'warn');
+    assert.equal(checks['mcp-scopes']?.code, 'DOCTOR_MCP_SCOPES');
+    assert.equal(checks['mcp-upload-root']?.status, 'fail');
+    for (const check of Object.values(checks)) {
+      assert.equal(check.required, false);
+      const text = JSON.stringify(check);
+      assert.ok(!text.includes('doctor-tenant-3c'), check.id);
+      assert.ok(!text.includes('doctor-owner-9d'), check.id);
+      assert.ok(!text.includes(dir), check.id);
+    }
+    const bare = byId(await runDoctor({}, {}));
+    assert.equal(bare['mcp-identity']?.status, 'pass');
+    assert.match(bare['mcp-identity']?.message ?? '', /MCP_IDENTITY_REQUIRED/);
+    assert.equal(bare['mcp-scopes']?.status, 'pass');
+    assert.equal(bare['mcp-upload-root']?.status, 'pass');
+    assert.equal(
+      bare['mcp-upload-root']?.message,
+      'upload_local_file disabled',
+    );
+    const production = byId(
+      await runDoctor(
+        {},
+        { FILEVORA_ENV: 'production', FILEVORA_MCP_UPLOAD_ROOT: dir },
+      ),
+    );
+    assert.equal(production['mcp-upload-root']?.status, 'warn');
+    const development = byId(
+      await runDoctor({}, { FILEVORA_MCP_UPLOAD_ROOT: dir }),
+    );
+    assert.equal(development['mcp-upload-root']?.status, 'pass');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function subsets<T>(items: readonly T[]): T[][] {
   return items.reduce<T[][]>(
@@ -412,7 +770,7 @@ function subsets<T>(items: readonly T[]): T[][] {
   );
 }
 
-test('never-exposed tools and operations are absent in every identity, scope, and transport', () => {
+test('never-exposed tools and operations are absent in every scope and transport', () => {
   const never = new Set<string>(MCP_NEVER_EXPOSED.tools);
   const neverOps = new Set<string>(MCP_NEVER_EXPOSED.operations);
   for (const spec of MCP_TOOL_SPECS) {
@@ -424,59 +782,52 @@ test('never-exposed tools and operations are absent in every identity, scope, an
     'http',
     undefined,
   ];
-  for (const identity of [true, false]) {
-    for (const scopes of subsets(ALL_SCOPES)) {
-      for (const transport of transports) {
-        const specs = toolSpecs({
-          identity,
-          scopes,
-          ...(transport ? { transport } : {}),
-        });
-        for (const spec of specs) {
-          assert.ok(!never.has(spec.name), spec.name);
-          if (spec.operation)
-            assert.ok(!neverOps.has(spec.operation), spec.name);
-        }
+  for (const scopes of subsets(ALL_SCOPES)) {
+    for (const transport of transports) {
+      const specs = toolSpecs({ scopes, ...(transport ? { transport } : {}) });
+      for (const spec of specs) {
+        assert.ok(!never.has(spec.name), spec.name);
+        if (spec.operation) assert.ok(!neverOps.has(spec.operation), spec.name);
       }
     }
   }
 });
 
-test('toolSpecs: scopes filter data tools, identity drops interim legacy tools', () => {
-  for (const identity of [true, false]) {
-    for (const scopes of subsets(ALL_SCOPES)) {
-      for (const transport of ['stdio', 'http'] as const) {
-        const specs = toolSpecs({ identity, scopes, transport });
-        for (const spec of specs) {
-          assert.ok(spec.transports.includes(transport), spec.name);
-          if (spec.mode === 'data') {
-            assert.ok(
-              spec.scope !== null && scopes.includes(spec.scope),
-              spec.name,
-            );
-          }
-          if (identity) assert.notEqual(spec.mode, 'legacy', spec.name);
+test('toolSpecs: scopes filter data tools; diagnostics are always listed', () => {
+  for (const scopes of subsets(ALL_SCOPES)) {
+    for (const transport of ['stdio', 'http'] as const) {
+      const specs = toolSpecs({ scopes, transport });
+      for (const spec of specs) {
+        assert.ok(spec.transports.includes(transport), spec.name);
+        assert.ok(['diag', 'data'].includes(spec.mode), spec.name);
+        if (spec.mode === 'data') {
+          assert.ok(
+            spec.scope !== null && scopes.includes(spec.scope),
+            spec.name,
+          );
+          assert.ok(spec.operation, spec.name);
         }
-        // Every diag tool served on the transport is always listed.
-        for (const spec of MCP_TOOL_SPECS) {
-          if (spec.mode === 'diag' && spec.transports.includes(transport)) {
-            assert.ok(specs.includes(spec), spec.name);
-          }
-          if (
-            spec.mode === 'data' &&
-            spec.scope === 'write' &&
-            !scopes.includes('write')
-          ) {
-            assert.ok(!specs.includes(spec), spec.name);
-          }
+      }
+      // Every diag tool served on the transport is always listed.
+      for (const spec of MCP_TOOL_SPECS) {
+        if (spec.mode === 'diag' && spec.transports.includes(transport)) {
+          assert.ok(specs.includes(spec), spec.name);
+        }
+        if (
+          spec.mode === 'data' &&
+          spec.scope === 'write' &&
+          !scopes.includes('write')
+        ) {
+          assert.ok(!specs.includes(spec), spec.name);
         }
       }
     }
   }
+  // Over HTTP only manifest_lookup among the diagnostics (D21).
   assert.deepEqual(
-    toolSpecs({ identity: true, scopes: ALL_SCOPES, transport: 'http' }).map(
-      (spec) => spec.name,
-    ),
+    toolSpecs({ scopes: ALL_SCOPES, transport: 'http' })
+      .filter((spec) => spec.mode === 'diag')
+      .map((spec) => spec.name),
     ['manifest_lookup'],
   );
 });

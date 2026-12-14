@@ -1987,9 +1987,10 @@ export class FileService {
     return this.traced(ctx, 'jobs.read', {}, async () => {
       const sql = await this.db();
       const { listJobRows } = await import('../jobs/store.js');
+      // The tenant last: a stray `tenantId` in an untyped filter never wins.
       const page = await listJobRows(sql, {
-        tenantId: ctx.principal.tenantId,
         ...filter,
+        tenantId: ctx.principal.tenantId,
       });
       this.tel.setAttributes({ 'filevora.count': page.items.length });
       return page;

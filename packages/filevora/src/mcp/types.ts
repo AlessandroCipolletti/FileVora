@@ -1,5 +1,7 @@
 import type { ResolvedConfig } from '../config/load.js';
+import type { FilesOptions } from '../config/schema.js';
 import type { Files } from '../server/index.js';
+import type { FileOperation, Principal, UploadPolicy } from '../types/index.js';
 import type { McpScope, McpTransportKind } from './catalog.js';
 import type { McpIdentity } from './identity.js';
 
@@ -9,15 +11,50 @@ import type { McpIdentity } from './identity.js';
  * without an import cycle (`pnpm circular` counts type imports).
  */
 
+/** Input of the MCP `authorize` hook: one call per `data` tool call (ADR 0038, D9). */
+export interface McpAuthorizeInput {
+  principal: Principal;
+  /** The HTTP operation name of the tool (`file.list`, `jobs.retry`, `usage.read.owner`, ...). */
+  operation: FileOperation;
+  /** Always `null`: MCP authorizes the operation before any file is read. */
+  file: null;
+  /** The HTTP request (HTTP transport only). */
+  request?: Request;
+  via: 'mcp';
+  /** The catalog tool name. */
+  tool: string;
+}
+
+/** Allow (`true`) or deny a `data` tool call. A throw counts as a deny. */
+export type McpAuthorize = (
+  input: McpAuthorizeInput,
+) => boolean | Promise<boolean>;
+
+/** Server-owned upload limits for a principal (`RequestContext.policy`). */
+export type McpPolicy = (input: {
+  principal: Principal;
+  request?: Request;
+}) => UploadPolicy | Promise<UploadPolicy>;
+
 export interface McpRuntime {
   transport: McpTransportKind;
   /** The server's own resolved config; `null` when it does not resolve (diagnostics still work). */
   config: ResolvedConfig | null;
+  /** Why `config` is `null`: code and (redacted) message. */
+  configError?: { code: string; message: string };
+  /** The options overlay the config was resolved from (stdio: the CLI flags). */
+  options: FilesOptions;
+  /** The server's own environment (never tool arguments). */
+  env: NodeJS.ProcessEnv;
   /** The server-configured (stdio) or authenticated (HTTP) identity; `null` when none is configured. */
   identity: McpIdentity | null;
   /** Granted scopes: they decide which `data` tools are registered. */
   scopes: readonly McpScope[];
-  /** Lazily created and closed by the owner of the runtime (stdio: one per process). */
+  /** Decides every `data` tool call (stdio default: allow; scopes gate). */
+  authorize: McpAuthorize;
+  /** Optional upload policy for `RequestContext.policy`. */
+  policy?: McpPolicy;
+  /** Lazily created from `config` on the first `data` call; closed by the owner of the runtime. */
   files?: Files;
   /** Diagnostics sink. Never stdout on stdio. */
   stderr: (line: string) => void;
@@ -36,6 +73,20 @@ export interface McpCallContext {
   progress?: (update: McpProgress) => Promise<void>;
 }
 
+/** What a `data` tool handler receives besides its arguments. */
+export interface McpDataContext extends McpCallContext {
+  identity: McpIdentity;
+  files: Files;
+  /** `RequestContext` for the service call (principal, owner, policy). */
+  request: {
+    principal: Principal;
+    ownerId?: string;
+    policy?: UploadPolicy;
+  };
+  /** Runs an extra `authorize` check (e.g. `usage.read.owner`); throws `FORBIDDEN` on deny. */
+  authorizeExtra: (operation: FileOperation) => Promise<void>;
+}
+
 // A type alias (not an interface) so it is assignable to the SDK's indexed result type.
 export type McpToolResult = {
   content: Array<{ type: 'text'; text: string }>;
@@ -46,4 +97,9 @@ export type McpToolResult = {
 export type McpToolHandler = (
   args: Record<string, unknown>,
   ctx: McpCallContext,
+) => Promise<McpToolResult>;
+
+export type McpDataToolHandler = (
+  args: Record<string, unknown>,
+  ctx: McpDataContext,
 ) => Promise<McpToolResult>;

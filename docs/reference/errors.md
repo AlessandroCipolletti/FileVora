@@ -34,6 +34,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`LIST_QUERY_INVALID`](../errors/LIST_QUERY_INVALID.md) | 400 | no |
 | [`MALWARE_DETECTED`](../errors/MALWARE_DETECTED.md) | 422 | no |
 | [`MALWARE_SCAN_FAILED`](../errors/MALWARE_SCAN_FAILED.md) | 503 | yes |
+| [`MCP_IDENTITY_REQUIRED`](../errors/MCP_IDENTITY_REQUIRED.md) | 401 | no |
 | [`MIME_MISMATCH`](../errors/MIME_MISMATCH.md) | 415 | no |
 | [`NOT_FOUND`](../errors/NOT_FOUND.md) | 404 | no |
 | [`OCR_NOT_CONFIGURED`](../errors/OCR_NOT_CONFIGURED.md) | 422 | no |

@@ -8,7 +8,7 @@ Filevora is a library. The host authenticates. Filevora stores library items (bi
 
 Your domain tables should store Filevora asset ids. Do not copy encode paths or a second asset table for the same bytes.
 
-Confirm a feature in `docs/agents/capabilities.json` before you tell a user it works. `tested` means a test in this repo asserts it. `npx filevora manifest --json` and `import { readManifest } from 'filevora/manifest'` return the same document, including every HTTP route and error code. `npx filevora doctor --json` checks the host machine. `npx filevora mcp` exposes `manifest_lookup`, `validate_config`, `doctor`, `list_files`, `semantic_search_files`, and `describe_file` on stdio.
+Confirm a feature in `docs/agents/capabilities.json` before you tell a user it works. `tested` means a test in this repo asserts it. `npx filevora manifest --json` and `import { readManifest } from 'filevora/manifest'` return the same document, including every HTTP route and error code. `npx filevora doctor --json` checks the host machine. `npx filevora mcp` exposes the diagnostic tools `manifest_lookup`, `validate_config`, `doctor`, `validate_list_query`, and `descriptions_status` on stdio; its experimental data tools (`list_files`, `semantic_search_files`, `get_usage`, ...) act on the tenant the server is started with (`--tenant` / `FILEVORA_MCP_TENANT`) and never take `tenantId` or `env` arguments.
 
 ## Wire the host
 

@@ -9,6 +9,7 @@ import {
   MCP_NEVER_EXPOSED,
   MCP_PROTOCOL_VERSIONS,
   MCP_TOOL_SPECS,
+  toolSpecs,
 } from '../dist/mcp/catalog.js';
 import { readManifest } from '../dist/manifest/index.js';
 import { FILEVORA_VERSION } from '../dist/version.js';
@@ -63,9 +64,12 @@ test('legacy client initializes while stdin stays open', T, async () => {
   try {
     assert.equal(mcp.client.getProtocolEra(), 'legacy');
     const { tools } = await mcp.client.listTools();
+    // Default scope `read`: the diagnostics plus the read data tools.
     assert.deepEqual(
       tools.map((tool) => tool.name),
-      MCP_TOOL_SPECS.map((spec) => spec.name),
+      toolSpecs({ scopes: ['read'], transport: 'stdio' }).map(
+        (spec) => spec.name,
+      ),
     );
     const doctor = tools.find((tool) => tool.name === 'doctor');
     assert.equal(doctor?.annotations?.readOnlyHint, false);
@@ -85,26 +89,33 @@ test('legacy client initializes while stdin stays open', T, async () => {
 });
 
 test(
-  'legacy tool schemas accept the 1.5.0 arguments over the wire',
+  'tool schemas are validated over the wire (diagnostics take no arguments)',
   T,
   async () => {
-    const mcp = await spawnMcpStdio();
+    const env = { ...process.env };
+    delete env.FILEVORA_GEMINI_API_KEY;
+    const mcp = await spawnMcpStdio({ env });
     try {
-      const describe = await mcp.client.callTool({
-        name: 'describe_file',
-        arguments: { env: { FILEVORA_ENV: 'test' } },
+      const status = await mcp.client.callTool({
+        name: 'descriptions_status',
+        arguments: {},
       });
-      assert.notEqual(describe.isError, true, firstText(describe));
+      assert.notEqual(status.isError, true, firstText(status));
       assert.equal(
-        (JSON.parse(firstText(describe)) as { ready: boolean }).ready,
+        (JSON.parse(firstText(status)) as { ready: boolean }).ready,
+        false,
+      );
+      assert.equal(
+        (status.structuredContent as { ready: boolean }).ready,
         false,
       );
       // A missing required property fails input validation (an error result).
       const missing = await mcp.client.callTool({
         name: 'get_job',
-        arguments: { jobId: 'job_1' },
+        arguments: {},
       });
       assert.equal(missing.isError, true);
+      assert.match(firstText(missing), /jobId is required\./);
     } finally {
       await mcp.close();
     }
@@ -148,7 +159,10 @@ test(
       assert.equal(mcp.client.getNegotiatedProtocolVersion(), MODERN);
       assert.equal(mcp.client.getServerVersion()?.version, FILEVORA_VERSION);
       const { tools } = await mcp.client.listTools();
-      assert.equal(tools.length, MCP_TOOL_SPECS.length);
+      assert.equal(
+        tools.length,
+        toolSpecs({ scopes: ['read'], transport: 'stdio' }).length,
+      );
       const result = await mcp.client.callTool({
         name: 'manifest_lookup',
         arguments: { section: 'version' },
@@ -383,10 +397,7 @@ test(
         jsonrpc: '2.0',
         id: 2,
         method: 'tools/call',
-        params: {
-          name: 'doctor',
-          arguments: { env: { FILEVORA_DATABASE_URL: 'nope://broken' } },
-        },
+        params: { name: 'doctor', arguments: {} },
       });
       const responses = await raw.waitForResponses(2, 20_000);
       assert.equal(responses.length, 2, raw.stderr());
@@ -511,7 +522,7 @@ test(
   { timeout: 40_000 },
   async () => {
     // A database and Redis that accept connections and never answer: the
-    // legacy `get_usage` call hangs inside the driver.
+    // `get_usage` call (server-configured tenant) hangs inside the driver.
     const sockets = new Set<Socket>();
     const silent = createServer((socket) => {
       sockets.add(socket);
@@ -521,7 +532,17 @@ test(
       silent.listen(0, '127.0.0.1', resolve),
     );
     const { port } = silent.address() as AddressInfo;
-    const raw = spawnRaw();
+    const raw = spawnRaw({
+      ...process.env,
+      FILEVORA_MCP_TENANT: 'tenant_hang',
+      FILEVORA_DATABASE_URL: `postgres://u:p@127.0.0.1:${port}/db`,
+      REDIS_URL: `redis://127.0.0.1:${port}`,
+      FILEVORA_S3_ENDPOINT: `http://127.0.0.1:${port}`,
+      FILEVORA_S3_BUCKET: 'hang',
+      FILEVORA_S3_REGION: 'us-east-1',
+      FILEVORA_S3_ACCESS_KEY_ID: 'hang',
+      FILEVORA_S3_SECRET_ACCESS_KEY: 'hang',
+    });
     try {
       raw.send(INITIALIZE);
       raw.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
@@ -529,21 +550,7 @@ test(
         jsonrpc: '2.0',
         id: 2,
         method: 'tools/call',
-        params: {
-          name: 'get_usage',
-          arguments: {
-            tenantId: 'tenant_hang',
-            env: {
-              FILEVORA_DATABASE_URL: `postgres://u:p@127.0.0.1:${port}/db`,
-              REDIS_URL: `redis://127.0.0.1:${port}`,
-              FILEVORA_S3_ENDPOINT: `http://127.0.0.1:${port}`,
-              FILEVORA_S3_BUCKET: 'hang',
-              FILEVORA_S3_REGION: 'us-east-1',
-              FILEVORA_S3_ACCESS_KEY_ID: 'hang',
-              FILEVORA_S3_SECRET_ACCESS_KEY: 'hang',
-            },
-          },
-        },
+        params: { name: 'get_usage', arguments: {} },
       });
       const responses = await raw.waitForResponses(1, 10_000);
       assert.equal(responses.length, 1, JSON.stringify(raw.lines));
@@ -575,12 +582,13 @@ for (const era of ['legacy', 'modern'] as const) {
       );
       try {
         assert.equal(mcp.client.getProtocolEra(), era);
+        // No tenant configured: a data tool answers MCP_IDENTITY_REQUIRED.
         const result = await mcp.client.callTool({
-          name: 'validate_config',
-          arguments: { env: { FILEVORA_DATABASE_URL: 'nope://broken' } },
+          name: 'list_files',
+          arguments: {},
         });
         assert.equal(result.isError, true);
-        assert.match(firstText(result), /^INVALID_CONFIG: /);
+        assert.match(firstText(result), /^MCP_IDENTITY_REQUIRED: /);
         const error = (
           result.structuredContent as {
             error?: {
@@ -590,9 +598,12 @@ for (const era of ['legacy', 'modern'] as const) {
             };
           }
         ).error;
-        assert.equal(error?.code, 'INVALID_CONFIG');
+        assert.equal(error?.code, 'MCP_IDENTITY_REQUIRED');
         assert.equal(error?.retryable, false);
-        assert.equal(error?.documentationPath, 'docs/errors/INVALID_CONFIG.md');
+        assert.equal(
+          error?.documentationPath,
+          'docs/errors/MCP_IDENTITY_REQUIRED.md',
+        );
         await assert.rejects(
           mcp.client.callTool({ name: 'no_such_tool', arguments: {} }),
           /no_such_tool/,

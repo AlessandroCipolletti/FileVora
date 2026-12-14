@@ -154,4 +154,4 @@ The Gemini key is `FILEVORA_GEMINI_API_KEY` (`descriptions.apiKey`). `search.emb
 
 ## SDK and MCP
 
-`createUploadClient().semanticSearch('animali che giocano')` or `.semanticSearch({ query, minScore, maxResults, limit, cursor })`. The `filevora mcp` tool `semantic_search_files` runs the search live against `FILEVORA_DATABASE_URL` and `FILEVORA_GEMINI_API_KEY` from the MCP process environment (or its `env` argument). It requires `tenantId`, because the MCP process has no signed-in user.
+`createUploadClient().semanticSearch('animali che giocano')` or `.semanticSearch({ query, minScore, maxResults, limit, cursor })`. The `filevora mcp` tool `semantic_search_files` runs the search live against `FILEVORA_DATABASE_URL` and `FILEVORA_GEMINI_API_KEY` from the MCP process environment. Start the server with `--tenant` (or `FILEVORA_MCP_TENANT`): the MCP process has no signed-in user, and tools never take `tenantId` or `env` (since 1.6.0; without a tenant the tool answers `MCP_IDENTITY_REQUIRED`).

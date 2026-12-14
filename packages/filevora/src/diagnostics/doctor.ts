@@ -1,8 +1,14 @@
 import { spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type ResolvedConfig, resolveConfig } from '../config/load.js';
+import {
+  type ResolvedConfig,
+  type ResolvedMcp,
+  resolveConfig,
+  resolveMcpConfig,
+} from '../config/load.js';
 import { ENV_OPTION_MAP, type FilesOptions } from '../config/schema.js';
 import { isFileSdkError } from '../errors/error.js';
 import { openBackend } from '../metadata/backend.js';
@@ -17,6 +23,7 @@ import {
   selectPosterEncoder,
 } from '../processors/ffmpeg.js';
 import { FILEVORA_VERSION, METADATA_EXPORT_VERSION } from '../version.js';
+import { mcpSdkInfo, mcpSdkInstallHint } from '../mcp/sdk.js';
 import { listPresets } from '../presets/catalog.js';
 import type { TelemetryDescription } from '../telemetry/index.js';
 
@@ -379,6 +386,7 @@ export async function runDoctor(
     );
   }
   checks.push(...(await telemetryChecks(config, env)));
+  checks.push(...mcpChecks(options, config, env));
   return {
     ok: checks.every((check) => !check.required || check.status === 'pass'),
     version: FILEVORA_VERSION,
@@ -1349,6 +1357,144 @@ const OTEL_EXPERIMENTAL =
  * providers, privacy flags, and the worker setup. Never required, never
  * change `ok`, and never print paths or URLs (setup modules by basename).
  */
+const MCP_EXPERIMENTAL = 'Experimental MCP.';
+
+/**
+ * `filevora mcp` checks (ADR 0038), all optional. They never print the
+ * tenant, principal, owner, or upload root value.
+ */
+function mcpChecks(
+  options: FilesOptions,
+  config: ResolvedConfig | undefined,
+  env: NodeJS.ProcessEnv,
+): DoctorCheck[] {
+  let mcp: ResolvedMcp;
+  try {
+    mcp = config?.mcp ?? resolveMcpConfig(options, env);
+  } catch {
+    // The config check already reports the invalid MCP options.
+    return [];
+  }
+  const production = (config?.env ?? env.FILEVORA_ENV) === 'production';
+  return [
+    mcpSdkCheck(mcp),
+    mcpIdentityCheck(mcp),
+    mcpScopesCheck(mcp),
+    mcpUploadRootCheck(mcp, production),
+  ];
+}
+
+function mcpSdkCheck(mcp: ResolvedMcp): DoctorCheck {
+  const sdk = mcpSdkInfo();
+  if (sdk.installed) {
+    return described({
+      id: 'mcp-sdk',
+      status: 'pass',
+      required: false,
+      message: `MCP server SDK ${sdk.version ?? '(unknown version)'} installed`,
+      code: 'OK',
+      explanation: `${MCP_EXPERIMENTAL} filevora mcp loads the optional MCP server SDK peer when it starts.`,
+      fix: 'No change is required.',
+    });
+  }
+  const wanted =
+    mcp.tenant !== undefined || mcp.scopes.some((scope) => scope !== 'read');
+  return described({
+    id: 'mcp-sdk',
+    status: wanted ? 'warn' : 'pass',
+    required: false,
+    message: wanted
+      ? 'MCP server SDK not installed, but FILEVORA_MCP_* settings are configured'
+      : 'MCP server SDK not installed; only needed for filevora mcp / createFilesMcpHandler',
+    code: wanted ? 'DOCTOR_MCP_SDK' : 'OK',
+    explanation: `${MCP_EXPERIMENTAL} The MCP server SDK is an optional peer dependency. Without it filevora mcp prints an install hint and exits 1.`,
+    fix: wanted ? mcpSdkInstallHint() : 'No change is required.',
+  });
+}
+
+function mcpIdentityCheck(mcp: ResolvedMcp): DoctorCheck {
+  const configured = mcp.tenant !== undefined;
+  return described({
+    id: 'mcp-identity',
+    status: 'pass',
+    required: false,
+    message: configured
+      ? 'filevora mcp data tools use the configured tenant'
+      : 'no FILEVORA_MCP_TENANT: filevora mcp serves diagnostic tools only; data tools return MCP_IDENTITY_REQUIRED.',
+    code: 'OK',
+    explanation: `${MCP_EXPERIMENTAL} The tenant, principal, and owner of filevora mcp come only from --tenant/--principal/--owner or FILEVORA_MCP_TENANT/PRINCIPAL/OWNER. Tools never accept tenantId, ownerId, or env arguments.`,
+    fix: configured
+      ? 'No change is required.'
+      : 'No change is required unless you run filevora mcp for data tools: then start it with --tenant <id> or set FILEVORA_MCP_TENANT.',
+  });
+}
+
+function mcpScopesCheck(mcp: ResolvedMcp): DoctorCheck {
+  const elevated = mcp.scopes.filter((scope) => scope !== 'read');
+  return described({
+    id: 'mcp-scopes',
+    status: elevated.length > 0 ? 'warn' : 'pass',
+    required: false,
+    message: `scopes: ${mcp.scopes.join(', ')}`,
+    code: elevated.length > 0 ? 'DOCTOR_MCP_SCOPES' : 'OK',
+    explanation:
+      elevated.length > 0
+        ? `${MCP_EXPERIMENTAL} The ${elevated.join(' and ')} scope lets an MCP client change files or mint delivery links. Grant it only to agents you trust with that tenant.`
+        : `${MCP_EXPERIMENTAL} filevora mcp registers read tools only (least privilege).`,
+    fix:
+      elevated.length > 0
+        ? 'Set FILEVORA_MCP_SCOPES=read (or --scopes read) unless the agent needs to write or share files.'
+        : 'No change is required.',
+  });
+}
+
+function mcpUploadRootCheck(
+  mcp: ResolvedMcp,
+  production: boolean,
+): DoctorCheck {
+  if (mcp.uploadRoot === undefined) {
+    return described({
+      id: 'mcp-upload-root',
+      status: 'pass',
+      required: false,
+      message: 'upload_local_file disabled',
+      code: 'OK',
+      explanation: `${MCP_EXPERIMENTAL} Without FILEVORA_MCP_UPLOAD_ROOT the stdio server never reads local files.`,
+      fix: 'No change is required.',
+    });
+  }
+  let directory: boolean;
+  try {
+    directory = statSync(mcp.uploadRoot).isDirectory();
+  } catch {
+    directory = false;
+  }
+  if (!directory) {
+    return described({
+      id: 'mcp-upload-root',
+      status: 'fail',
+      required: false,
+      message: 'FILEVORA_MCP_UPLOAD_ROOT is not an existing directory',
+      code: 'DOCTOR_MCP_UPLOAD_ROOT',
+      explanation: `${MCP_EXPERIMENTAL} upload_local_file is registered only when the upload root names an existing directory.`,
+      fix: 'Point FILEVORA_MCP_UPLOAD_ROOT (or --upload-root) at an existing directory, or unset it.',
+    });
+  }
+  return described({
+    id: 'mcp-upload-root',
+    status: production ? 'warn' : 'pass',
+    required: false,
+    message: production
+      ? 'upload_local_file enabled in production'
+      : 'upload_local_file enabled',
+    code: production ? 'DOCTOR_MCP_UPLOAD_ROOT' : 'OK',
+    explanation: `${MCP_EXPERIMENTAL} An MCP client can upload any regular file inside the upload root.`,
+    fix: production
+      ? 'Unset FILEVORA_MCP_UPLOAD_ROOT on production hosts unless an operator runs filevora mcp there on purpose.'
+      : 'No change is required.',
+  });
+}
+
 async function telemetryChecks(
   config: ResolvedConfig | undefined,
   env: NodeJS.ProcessEnv,

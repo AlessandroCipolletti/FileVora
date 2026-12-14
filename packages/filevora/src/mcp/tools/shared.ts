@@ -6,21 +6,39 @@ export function text(value: string): McpToolResult {
   return { content: [{ type: 'text', text: value }] };
 }
 
+/** A successful result whose text is the JSON of `value`, also sent as `structuredContent`. */
+export function structured(value: Record<string, unknown>): McpToolResult {
+  return {
+    content: [{ type: 'text', text: JSON.stringify(value) }],
+    structuredContent: value,
+  };
+}
+
 /** Throws `CANCELLED` when the client cancelled the call; checked before service work starts. */
 export function throwIfCancelled(signal: AbortSignal): void {
   if (signal.aborted) throw fail('CANCELLED');
 }
 
 /**
- * The 1.5.0 `env` tool argument (a string map), or `{}`. Interim: step 02b
- * removes every `env` argument (D7).
+ * A string argument, or `undefined`. Arguments are schema-validated before
+ * handlers run; only own properties count (an inherited value was never
+ * validated).
  */
-export function envArgument(
+export function stringArg(
   args: Record<string, unknown>,
-): Record<string, string> {
-  const value = args.env;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  if (!Object.values(value).every((item) => typeof item === 'string'))
-    return {};
-  return value as Record<string, string>;
+  key: string,
+): string | undefined {
+  if (!Object.hasOwn(args, key)) return undefined;
+  const value = args[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** A number argument (own property), or `undefined`. */
+export function numberArg(
+  args: Record<string, unknown>,
+  key: string,
+): number | undefined {
+  if (!Object.hasOwn(args, key)) return undefined;
+  const value = args[key];
+  return typeof value === 'number' ? value : undefined;
 }

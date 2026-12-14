@@ -2842,6 +2842,14 @@
         "fix": "Update the application authorization rule for this principal and operation."
       },
       {
+        "code": "MCP_IDENTITY_REQUIRED",
+        "httpStatus": 401,
+        "category": "auth",
+        "retryable": false,
+        "cause": "A filevora mcp data tool was called on a server started without a tenant.",
+        "fix": "Start `filevora mcp --tenant <tenantId> [--principal <id>] [--owner <ownerId>]`, or set `FILEVORA_MCP_TENANT` (optionally `FILEVORA_MCP_PRINCIPAL`, `FILEVORA_MCP_OWNER`) in the server environment."
+      },
+      {
         "code": "NOT_FOUND",
         "httpStatus": 404,
         "category": "internal",

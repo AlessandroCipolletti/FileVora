@@ -28,4 +28,4 @@ Find speech audio in Italian:
 
 SDK: `client.list({ type: 'video', tags: 'emotion:joyful', createdFrom: '2026-10-01', createdTo: '2026-10-31' })`.
 
-MCP tool `list_files` validates this query for the current env and returns the `GET /files` URL. It does not query the database.
+MCP tool `list_files` (experimental) runs this query for the tenant the server is started with (`--tenant` / `FILEVORA_MCP_TENANT`). The diagnostic tool `validate_list_query` only validates a query against the server's configuration and does not query the database.

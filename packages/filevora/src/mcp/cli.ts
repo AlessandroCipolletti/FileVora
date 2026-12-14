@@ -7,6 +7,7 @@ import {
   type McpToolAnnotations,
   toolSpecs,
 } from './catalog.js';
+import { loadAuthorizeModule } from './authorize-module.js';
 import {
   assertMcpIdentifier,
   type McpIdentity,
@@ -126,11 +127,6 @@ export function resolveMcpSetup(
   flags: McpCliFlags,
   env: NodeJS.ProcessEnv,
 ): McpSetup {
-  if (flags.authorize !== undefined) {
-    throw fail('INVALID_CONFIG', {
-      message: '--authorize is not supported yet',
-    });
-  }
   if (flags.tenant !== undefined) assertMcpIdentifier(flags.tenant, '--tenant');
   if (flags.principal !== undefined)
     assertMcpIdentifier(flags.principal, '--principal');
@@ -164,7 +160,6 @@ const ANNOTATION_LABELS: Array<[keyof McpToolAnnotations, string]> = [
  */
 export function listTools(setup: McpSetup, json: boolean): string {
   const specs = toolSpecs({
-    identity: setup.identity !== null,
     scopes: setup.scopes,
     transport: 'stdio',
   });
@@ -232,10 +227,20 @@ export async function runMcpCommand(
     return 0;
   }
   const setup = resolveMcpSetup(flags, env);
+  // The module path comes only from the operator's flag, never from a tool call.
+  // Loaded for --list-tools too, so a bad module is refused in both modes.
+  const hooks =
+    flags.authorize !== undefined
+      ? await loadAuthorizeModule(flags.authorize, process.cwd())
+      : undefined;
   if (flags.listTools) {
     io.stdout(listTools(setup, json));
     return 0;
   }
   const { serveMcp } = await import('./stdio.js');
-  return serveMcp({ env, stderr: io.stderr, setup });
+  return serveMcp({
+    env,
+    stderr: io.stderr,
+    setup: { ...setup, ...(hooks ?? {}) },
+  });
 }

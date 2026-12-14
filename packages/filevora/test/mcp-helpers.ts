@@ -98,3 +98,49 @@ export function isAlive(pid: number): boolean {
     return false;
   }
 }
+
+/**
+ * `process.env` without any Filevora setting (`FILEVORA_*`, `REDIS_URL`), plus
+ * `extra`: a child server then sees only the configuration a test chooses.
+ */
+export function serverEnv(
+  extra: Record<string, string> = {},
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith('FILEVORA_') || key === 'REDIS_URL') continue;
+    env[key] = value;
+  }
+  return { ...env, ...extra };
+}
+
+/**
+ * Server environment for a child `filevora mcp` that uses a
+ * `startLocalStack(dir)` stack: its SQLite file, S3 emulator, and Redis.
+ */
+export function stackEnv(
+  dir: string,
+  emulatorUrl: string,
+  extra: Record<string, string> = {},
+): NodeJS.ProcessEnv {
+  return serverEnv({
+    FILEVORA_ENV: 'test',
+    FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
+    REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
+    FILEVORA_S3_ENDPOINT: emulatorUrl,
+    FILEVORA_S3_BUCKET: 'filevora-test',
+    FILEVORA_S3_REGION: 'us-east-1',
+    FILEVORA_S3_ACCESS_KEY_ID: 'test',
+    FILEVORA_S3_SECRET_ACCESS_KEY: 'test-secret-value',
+    FILEVORA_S3_FORCE_PATH_STYLE: 'true',
+    FILEVORA_SIGNING_SECRET: 'test-signing-secret-value',
+    FILEVORA_PROCESSING_MODE: 'sync',
+    FILEVORA_WORKER_AUTOSPAWN: 'false',
+    ...extra,
+  });
+}
+
+/** The first text block of a tool result. */
+export function firstText(result: { content: unknown }): string {
+  return (result.content as Array<{ text?: string }>)[0]?.text ?? '';
+}

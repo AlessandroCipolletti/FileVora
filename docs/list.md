@@ -70,4 +70,4 @@ const page = await client.list({
 });
 ```
 
-The browser client method is `createUploadClient().list`. The same query string works through the Next, Express, Fastify, and Hono handlers. `list_files` on `filevora mcp` checks the query and does not open the database.
+The browser client method is `createUploadClient().list`. The same query string works through the Next, Express, Fastify, and Hono handlers. On `filevora mcp`, `list_files` (experimental) lists the files of the tenant the server is started with (`--tenant`); `validate_list_query` checks a query and does not open the database.

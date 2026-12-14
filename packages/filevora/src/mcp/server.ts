@@ -6,6 +6,7 @@ import type {
 import { FILEVORA_VERSION } from '../version.js';
 import {
   type JsonSchemaObject,
+  listedDescription,
   MCP_SERVER_NAME,
   type McpToolSpec,
 } from './catalog.js';
@@ -18,6 +19,7 @@ import type {
   McpToolHandler,
   McpToolResult,
 } from './types.js';
+import { assertSupportedSchema, validateMcpArguments } from './validate.js';
 
 type SdkServerModule = McpSdk['server'];
 type SdkMcpServer = InstanceType<SdkServerModule['McpServer']>;
@@ -27,13 +29,45 @@ type SdkToolContext = Parameters<
 type WrappedSchema = ReturnType<SdkServerModule['fromJsonSchema']>;
 
 /** Wrapped schemas, memoised per catalog schema object (the HTTP factory builds a server per request). */
-const wrapped = new WeakMap<JsonSchemaObject, WrappedSchema>();
+const wrappedInputs = new WeakMap<JsonSchemaObject, WrappedSchema>();
+const wrappedOutputs = new WeakMap<JsonSchemaObject, WrappedSchema>();
 
-function wrap(sdk: McpSdk, schema: JsonSchemaObject): WrappedSchema {
-  let value = wrapped.get(schema);
+/**
+ * An input schema validated by Filevora's own validator (`validate.ts`)
+ * through the SDK's `fromJsonSchema(schema, validator)` hook, so the SDK path
+ * rejects a removed `tenantId`/`ownerId`/`env` argument with the same hinted
+ * text as the registry, never with a generic schema error.
+ */
+function wrapInput(sdk: McpSdk, schema: JsonSchemaObject): WrappedSchema {
+  let value = wrappedInputs.get(schema);
+  if (!value) {
+    // Refuse at registration a keyword the validator would not enforce.
+    assertSupportedSchema(schema);
+    value = sdk.server.fromJsonSchema(schema as JsonSchemaType, {
+      getValidator:
+        <T>() =>
+        (input: unknown) => {
+          const problem = validateMcpArguments(schema, input);
+          return problem === null
+            ? {
+                valid: true as const,
+                data: input as T,
+                errorMessage: undefined,
+              }
+            : { valid: false as const, data: undefined, errorMessage: problem };
+        },
+    });
+    wrappedInputs.set(schema, value);
+  }
+  return value;
+}
+
+/** An output schema validated by the SDK's default (AJV) validator. */
+function wrapOutput(sdk: McpSdk, schema: JsonSchemaObject): WrappedSchema {
+  let value = wrappedOutputs.get(schema);
   if (!value) {
     value = sdk.server.fromJsonSchema(schema as JsonSchemaType);
-    wrapped.set(schema, value);
+    wrappedOutputs.set(schema, value);
   }
   return value;
 }
@@ -101,10 +135,10 @@ export function buildMcpServer(
       spec.name,
       {
         title: spec.title,
-        description: spec.description,
-        inputSchema: wrap(sdk, spec.inputSchema),
+        description: listedDescription(spec, runtime.identity !== null),
+        inputSchema: wrapInput(sdk, spec.inputSchema),
         ...(spec.outputSchema
-          ? { outputSchema: wrap(sdk, spec.outputSchema) }
+          ? { outputSchema: wrapOutput(sdk, spec.outputSchema) }
           : {}),
         annotations: { title: spec.title, ...spec.annotations },
       },

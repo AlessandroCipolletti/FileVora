@@ -15,8 +15,11 @@ if (!sdk) {
 const runtime = {
   transport: 'stdio',
   config: null,
+  options: {},
+  env: process.env,
   identity: null,
   scopes: [],
+  authorize: () => true,
   stderr: (line) => process.stderr.write(line),
 };
 

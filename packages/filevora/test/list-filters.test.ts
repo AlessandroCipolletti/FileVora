@@ -11,6 +11,7 @@ import {
   hostStatements,
   postMigrateStatements,
 } from '../dist/metadata/host-schema.js';
+import { resolveConfig } from '../dist/config/load.js';
 import { handleMcpMessage } from '../dist/mcp/stdio.js';
 import { createFiles } from '../dist/server/index.js';
 import { parseListQuery, storedListSql } from '../dist/server/list-query.js';
@@ -401,26 +402,67 @@ test('the client and MCP tool expose the list query', async () => {
   assert.match(urls[0] ?? '', /type=video/);
   assert.match(urls[0] ?? '', /type=audio/);
   assert.match(urls[0] ?? '', /tagsAll=kind%3Aspeech/);
-  const listed = await handleMcpMessage({
-    jsonrpc: '2.0',
-    id: 7,
-    method: 'tools/call',
-    params: {
-      name: 'list_files',
-      arguments: {
-        env: {
-          FILEVORA_ENV: 'test',
-          FILEVORA_DATABASE_URL: 'sqlite://./meta.sqlite',
-          REDIS_URL: 'redis://127.0.0.1:6379',
-          FILEVORA_S3_BUCKET: 'filevora-test',
-        },
-        query: { q: 'joyful' },
+  // Query validation against the server's own config (no Gemini key) is the
+  // diagnostic tool validate_list_query.
+  const runtime = {
+    scopes: ['read' as const],
+    config: resolveConfig(
+      {},
+      {
+        FILEVORA_ENV: 'test',
+        FILEVORA_DATABASE_URL: 'sqlite://./meta.sqlite',
+        REDIS_URL: 'redis://127.0.0.1:6379',
+        FILEVORA_S3_BUCKET: 'filevora-test',
+      },
+    ),
+  };
+  const listed = await handleMcpMessage(
+    {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: {
+        name: 'validate_list_query',
+        arguments: { query: { q: 'joyful' } },
       },
     },
-  });
+    { runtime },
+  );
   const text = (
     listed?.result as { content: Array<{ text: string }>; isError?: boolean }
   ).content[0]?.text;
   assert.equal((listed?.result as { isError?: boolean }).isError, true);
   assert.match(text ?? '', /DESCRIPTION_NOT_CONFIGURED/);
+  const valid = await handleMcpMessage(
+    {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: {
+        name: 'validate_list_query',
+        arguments: { query: { tags: 'joyful', trashed: 'only' } },
+      },
+    },
+    { runtime },
+  );
+  const validResult = valid?.result as {
+    structuredContent: { query: { trashed: string }; descriptions: boolean };
+  };
+  assert.equal(validResult.structuredContent.query.trashed, 'only');
+  assert.equal(validResult.structuredContent.descriptions, false);
+  // list_files is the real listing: without a server tenant it refuses.
+  const noIdentity = await handleMcpMessage(
+    {
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: { name: 'list_files', arguments: { q: 'joyful' } },
+    },
+    { runtime },
+  );
+  assert.match(
+    (noIdentity?.result as { content: Array<{ text: string }> }).content[0]
+      ?.text ?? '',
+    /^MCP_IDENTITY_REQUIRED: /,
+  );
 });

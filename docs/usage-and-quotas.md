@@ -76,7 +76,7 @@ Quota is enforced on every path that adds counted original/pending bytes:
 | CLI | `filevora usage --tenant <id> [--owner <id>] [--json]`; `filevora usage --all [--json]` (NDJSON pages, does not load all tenants into memory) |
 | Client | `createUploadClient().getUsage({ ownerId?, fresh? })` |
 | React | `useUsage(client, { ownerId? })` → `{ usage, loading, error, refresh }` (no UI) |
-| MCP | read-only `get_usage` when tenant context exists |
+| MCP | read-only `get_usage` for the server-configured tenant (`filevora mcp --tenant`); optional `ownerId` filter (another owner needs `usage.read.owner`); default owner `--owner` |
 | Schema | [`schemas/usage-report.schema.json`](../schemas/usage-report.schema.json) |
 
 Authorize: `usage.read` for the tenant (or own `ownerId`). Reading another owner's usage requires `usage.read.owner`; a deny returns 403.

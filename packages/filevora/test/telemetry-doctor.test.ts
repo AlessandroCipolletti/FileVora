@@ -141,10 +141,13 @@ describe('otel-api and otel-providers', () => {
     assert.equal(providersCheck.code, 'DOCTOR_OTEL_PROVIDERS');
     assert.equal(providersCheck.message, 'tracer: none; meter: none');
     assert.match(providersCheck.explanation, /checks the process it runs in/);
-    // Appended at the end, in this order; never required.
-    assert.deepEqual(
-      report.checks.slice(-OTEL_IDS.length).map((item) => item.id),
-      OTEL_IDS,
+    // Appended after the other checks (only the 1.6.0 mcp-* checks follow),
+    // in this order; never required.
+    const ids = report.checks.map((item) => item.id);
+    const first = ids.indexOf(OTEL_IDS[0]!);
+    assert.deepEqual(ids.slice(first, first + OTEL_IDS.length), OTEL_IDS);
+    assert.ok(
+      ids.slice(first + OTEL_IDS.length).every((id) => id.startsWith('mcp-')),
     );
     for (const id of OTEL_IDS) assert.equal(check(report, id).required, false);
     const disabled = await doctor({ telemetry: { enabled: false } });

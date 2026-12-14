@@ -97,6 +97,27 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  MCP_IDENTITY_REQUIRED: {
+    httpStatus: 401,
+    category: 'auth',
+    retryable: false,
+    message:
+      'This MCP tool needs a tenant configured on the server; tools never accept tenantId, ownerId, or env arguments.',
+    resolution: resolution(
+      'docs/errors/MCP_IDENTITY_REQUIRED.md',
+      'A filevora mcp data tool was called on a server started without a tenant.',
+      [
+        action(
+          'configure_tenant',
+          'Start `filevora mcp --tenant <tenantId> [--principal <id>] [--owner <ownerId>]`, or set `FILEVORA_MCP_TENANT` (optionally `FILEVORA_MCP_PRINCIPAL`, `FILEVORA_MCP_OWNER`) in the server environment.',
+        ),
+        action(
+          'use_http_auth',
+          'Over HTTP, return the tenant from the host `authenticate` callback.',
+        ),
+      ],
+    ),
+  },
   NOT_FOUND: {
     httpStatus: 404,
     category: 'internal',

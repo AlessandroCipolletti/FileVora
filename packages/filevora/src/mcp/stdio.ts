@@ -1,14 +1,23 @@
 import { Console } from 'node:console';
-import { resolveConfig, type ResolvedConfig } from '../config/load.js';
+import { resolveConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
+import { isFileSdkError } from '../errors/error.js';
+import {
+  redactSecrets,
+  redactString,
+  scrubSecretValues,
+  secretValues,
+} from '../redact.js';
 import { FILEVORA_VERSION } from '../version.js';
 import {
+  listedDescription,
   MCP_PROTOCOL_VERSIONS,
   MCP_SERVER_NAME,
   type McpScope,
 } from './catalog.js';
 import type { McpIdentity } from './identity.js';
 import {
+  allowAll,
   callMcpTool,
   errorResult,
   selectTools,
@@ -16,7 +25,7 @@ import {
 } from './registry.js';
 import { loadSupportedMcpSdk } from './sdk.js';
 import { buildMcpServer } from './server.js';
-import type { McpRuntime } from './types.js';
+import type { McpAuthorize, McpPolicy, McpRuntime } from './types.js';
 
 /**
  * `filevora mcp`: MCP over stdio on the official SDK (ADR 0038, D2). Newline-
@@ -37,7 +46,33 @@ export interface ServeMcpOptions {
     overlay: FilesOptions;
     identity: McpIdentity | null;
     scopes: readonly McpScope[];
+    /** From `--authorize <module>`; default: allow (scopes gate). */
+    authorize?: McpAuthorize;
+    policy?: McpPolicy;
   };
+}
+
+/**
+ * The server's own config (never tool arguments), or the redacted reason it
+ * did not resolve: diagnostic tools still work with a broken config.
+ */
+function resolveServerConfig(
+  overlay: FilesOptions,
+  env: NodeJS.ProcessEnv,
+): Pick<McpRuntime, 'config' | 'configError'> {
+  try {
+    return { config: resolveConfig(overlay, env) };
+  } catch (error) {
+    return {
+      config: null,
+      configError: isFileSdkError(error)
+        ? { code: error.code, message: redactString(error.message) }
+        : {
+            code: 'INVALID_CONFIG',
+            message: 'The MCP server configuration did not resolve.',
+          },
+    };
+  }
 }
 
 function writeStderr(line: string): void {
@@ -87,7 +122,12 @@ function guardConsole(): () => void {
 /** Serves MCP on stdin/stdout until stdin closes. Resolves with the exit code. */
 export async function serveMcp(options: ServeMcpOptions = {}): Promise<number> {
   const env = options.env ?? process.env;
-  const stderr = options.stderr ?? writeStderr;
+  const sink = options.stderr ?? writeStderr;
+  // SDK and transport diagnostics may quote a request or a driver error:
+  // redact credential shapes and the server's own secret values.
+  const secrets = secretValues(env);
+  const stderr = (line: string): void =>
+    sink(scrubSecretValues(redactSecrets(line), secrets));
   const loaded = loadSupportedMcpSdk();
   if ('problem' in loaded) {
     stderr(`${loaded.problem}\n`);
@@ -99,17 +139,15 @@ export async function serveMcp(options: ServeMcpOptions = {}): Promise<number> {
     identity: null,
     scopes: ['read'],
   };
-  let config: ResolvedConfig | null = null;
-  try {
-    config = resolveConfig(setup.overlay, env);
-  } catch {
-    // Diagnostic tools still work with a broken config.
-  }
   const runtime: McpRuntime = {
     transport: 'stdio',
-    config,
+    ...resolveServerConfig(setup.overlay, env),
+    options: setup.overlay,
+    env,
     identity: setup.identity,
     scopes: setup.scopes,
+    authorize: setup.authorize ?? allowAll,
+    ...(setup.policy ? { policy: setup.policy } : {}),
     stderr,
   };
   const restoreConsole = guardConsole();
@@ -139,6 +177,7 @@ export async function serveMcp(options: ServeMcpOptions = {}): Promise<number> {
   } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
+    // The one `Files` of this process (created on the first data call).
     await runtime.files?.close().catch(() => undefined);
     restoreConsole();
   }
@@ -154,7 +193,8 @@ interface RpcRequest {
 
 /**
  * @internal Test shim: answers one JSON-RPC message through the same registry
- * as the SDK path, without a transport and without the SDK.
+ * as the SDK path, without a transport and without the SDK. Pass a full
+ * `runtime` object to keep its lazily created `files` (the caller closes it).
  */
 export async function handleMcpMessage(
   message: RpcRequest,
@@ -163,14 +203,21 @@ export async function handleMcpMessage(
   if (!message.method || message.method.startsWith('notifications/'))
     return null;
   const id = message.id ?? null;
-  const runtime: McpRuntime = {
+  const defaults: McpRuntime = {
     transport: 'stdio',
     config: null,
+    options: {},
+    env: process.env,
     identity: null,
     scopes: [],
+    authorize: allowAll,
     stderr: writeStderr,
-    ...options.runtime,
   };
+  // Fill the caller's object in place, so `runtime.files` stays visible to it.
+  const runtime = (options.runtime ?? {}) as McpRuntime;
+  for (const [key, value] of Object.entries(defaults)) {
+    if (!(key in runtime)) Object.assign(runtime, { [key]: value });
+  }
   if (message.method === 'initialize') {
     return {
       jsonrpc: '2.0',
@@ -189,7 +236,7 @@ export async function handleMcpMessage(
     const tools = selectTools(runtime).map((spec) => ({
       name: spec.name,
       title: spec.title,
-      description: spec.description,
+      description: listedDescription(spec, runtime.identity !== null),
       inputSchema: spec.inputSchema,
       annotations: spec.annotations,
     }));

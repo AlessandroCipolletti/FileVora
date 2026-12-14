@@ -9,6 +9,7 @@ import { ERROR_CODES } from '../dist/errors/catalog.js';
 import { HTTP_ROUTES } from '../dist/http/route-table.js';
 import { buildManifest } from '../dist/manifest/build.js';
 import { readManifest } from '../dist/manifest/index.js';
+import { resolveConfig } from '../dist/config/load.js';
 import { handleMcpMessage } from '../dist/mcp/stdio.js';
 
 const repoRoot = path.resolve(
@@ -144,11 +145,10 @@ test('filevora manifest --json prints the catalog', async () => {
 });
 
 test('the MCP server lists its tools', async () => {
-  const listed = await handleMcpMessage({
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'tools/list',
-  });
+  const listed = await handleMcpMessage(
+    { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    { runtime: { scopes: ['read', 'write'] } },
+  );
   const names = (
     (listed?.result as { tools: Array<{ name: string }> }).tools ?? []
   ).map((tool) => tool.name);
@@ -156,6 +156,8 @@ test('the MCP server lists its tools', async () => {
     'manifest_lookup',
     'validate_config',
     'doctor',
+    'validate_list_query',
+    'descriptions_status',
     'list_files',
     'semantic_search_files',
     'describe_file',
@@ -166,15 +168,28 @@ test('the MCP server lists its tools', async () => {
     'retry_job',
     'get_hls_info',
   ]);
-  const describe = await handleMcpMessage({
-    jsonrpc: '2.0',
-    id: 4,
-    method: 'tools/call',
-    params: {
-      name: 'describe_file',
-      arguments: { env: { FILEVORA_ENV: 'test' } },
+  // The old describe_file meaning (description config status) is descriptions_status.
+  const describe = await handleMcpMessage(
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'descriptions_status', arguments: {} },
     },
-  });
+    {
+      runtime: {
+        config: resolveConfig(
+          {},
+          {
+            FILEVORA_ENV: 'test',
+            FILEVORA_DATABASE_URL: 'sqlite://./meta.sqlite',
+            REDIS_URL: 'redis://127.0.0.1:6379',
+            FILEVORA_S3_BUCKET: 'filevora-test',
+          },
+        ),
+      },
+    },
+  );
   const describeText = (
     describe?.result as { content: Array<{ text: string }> }
   ).content[0]?.text;
@@ -196,23 +211,29 @@ test('the MCP server lists its tools', async () => {
   );
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-mcp-'));
   try {
-    const validated = await handleMcpMessage({
-      jsonrpc: '2.0',
-      id: 3,
-      method: 'tools/call',
-      params: {
-        name: 'validate_config',
-        arguments: {
-          env: {
-            FILEVORA_ENV: 'test',
-            FILEVORA_RUNTIME: 'long-running',
-            FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
-            REDIS_URL: 'redis://127.0.0.1:6379',
-            FILEVORA_S3_BUCKET: 'filevora-test',
-          },
+    // validate_config checks the server's own config (never an env argument).
+    const validated = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'validate_config', arguments: {} },
+      },
+      {
+        runtime: {
+          config: resolveConfig(
+            {},
+            {
+              FILEVORA_ENV: 'test',
+              FILEVORA_RUNTIME: 'long-running',
+              FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
+              REDIS_URL: 'redis://127.0.0.1:6379',
+              FILEVORA_S3_BUCKET: 'filevora-test',
+            },
+          ),
         },
       },
-    });
+    );
     const configText = (
       validated?.result as { content: Array<{ text: string }> }
     ).content[0]?.text;

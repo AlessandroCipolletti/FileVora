@@ -18,7 +18,7 @@ import { FileSdkError } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
 import { hostStatements } from '../dist/metadata/host-schema.js';
 import { handleMcpMessage } from '../dist/mcp/stdio.js';
-import type { Files } from '../dist/server/index.js';
+import { createFiles, type Files } from '../dist/server/index.js';
 import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 import {
   decodeSearchCursor,
@@ -1145,58 +1145,92 @@ withFiles(
 );
 
 test('the MCP semantic_search_files tool is listed and runs live', async () => {
-  const listed = await handleMcpMessage({
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'tools/list',
-  });
+  // 1.6.0: the tenant comes from the server identity, the config from the
+  // server (never tenantId / env arguments).
+  const identity = {
+    principal: { id: 'mcp', tenantId: 'tenant-a' },
+    source: 'stdio-config' as const,
+  };
+  const listed = await handleMcpMessage(
+    { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    { runtime: { scopes: ['read'], identity } },
+  );
   const tools = (listed?.result as { tools: Array<{ name: string }> }).tools;
   assert.ok(tools.some((tool) => tool.name === 'semantic_search_files'));
 
-  const call = async (args: Record<string, unknown>) => {
-    const reply = await handleMcpMessage({
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/call',
-      params: { name: 'semantic_search_files', arguments: args },
-    });
+  const call = async (
+    runtime: NonNullable<Parameters<typeof handleMcpMessage>[1]>['runtime'],
+    args: Record<string, unknown>,
+  ) => {
+    const reply = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'semantic_search_files', arguments: args },
+      },
+      { runtime },
+    );
     return reply?.result as {
       content: Array<{ text: string }>;
       isError?: boolean;
     };
   };
-  const noTenant = await call({ query: 'dogs' });
+  const noTenant = await call({ scopes: ['read'] }, { query: 'dogs' });
   assert.equal(noTenant.isError, true);
-  assert.match(noTenant.content[0]?.text ?? '', /tenantId/);
-  const incomplete = await call({
-    tenantId: 'tenant-a',
-    query: 'dogs',
-    env: { FILEVORA_GEMINI_API_KEY: 'k' },
-  });
+  assert.match(noTenant.content[0]?.text ?? '', /^MCP_IDENTITY_REQUIRED:/);
+  const removed = await call(
+    { scopes: ['read'], identity },
+    { tenantId: 'tenant-b', query: 'dogs' },
+  );
+  assert.equal(removed.isError, true);
+  assert.match(removed.content[0]?.text ?? '', /tenantId is not accepted/);
+  assert.ok(!(removed.content[0]?.text ?? '').includes('tenant-b'));
+  const incomplete = await call(
+    { scopes: ['read'], identity, config: null },
+    { query: 'dogs' },
+  );
   assert.match(incomplete.content[0]?.text ?? '', /INVALID_CONFIG/);
 
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-search-mcp-'));
   const gemini = createMockGemini();
   const opened = await openSearchFiles(dir, gemini);
   const realFetch = globalThis.fetch;
+  let keylessFiles: Files | undefined;
   try {
     await uploadText(opened.files, 'dog.txt', 'A dog in the park.');
     await uploadText(opened.files, 'invoice.txt', 'Invoice with VAT.');
-    const env = {
-      FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'meta.sqlite')}`,
-      FILEVORA_S3_BUCKET: 'filevora-test',
-      REDIS_URL: TEST_REDIS_URL,
-      FILEVORA_ENV: 'test',
-      FILEVORA_PROCESSING_MODE: 'sync',
-    };
-    const keyless = await call({ tenantId: 'tenant-a', query: 'dogs', env });
+    // A server whose config has no Gemini key.
+    keylessFiles = createFiles(
+      {},
+      {
+        FILEVORA_DATABASE_URL: `sqlite://${path.join(dir, 'keyless.sqlite')}`,
+        FILEVORA_S3_BUCKET: 'filevora-test',
+        REDIS_URL: TEST_REDIS_URL,
+        FILEVORA_ENV: 'test',
+        FILEVORA_PROCESSING_MODE: 'sync',
+      },
+    );
+    const keyless = await call(
+      {
+        scopes: ['read'],
+        identity,
+        config: keylessFiles.config,
+        files: keylessFiles,
+      },
+      { query: 'dogs' },
+    );
     assert.match(keyless.content[0]?.text ?? '', /DESCRIPTION_NOT_CONFIGURED/);
     globalThis.fetch = gemini.fetchImpl;
-    const live = await call({
-      tenantId: 'tenant-a',
-      query: 'cani',
-      env: { ...env, FILEVORA_GEMINI_API_KEY: 'test-key' },
-    });
+    const live = await call(
+      {
+        scopes: ['read'],
+        identity,
+        config: opened.files.config,
+        files: opened.files,
+      },
+      { query: 'cani' },
+    );
     assert.equal(live.isError, undefined, live.content[0]?.text);
     const page = JSON.parse(live.content[0]?.text ?? '{}') as {
       items: Array<{ file: { originalName: string } }>;
@@ -1205,8 +1239,28 @@ test('the MCP semantic_search_files tool is listed and runs live', async () => {
       page.items.map((item) => item.file.originalName),
       ['dog.txt'],
     );
+    // Another server tenant sees none of tenant-a's files.
+    const otherTenant = await call(
+      {
+        scopes: ['read'],
+        identity: {
+          ...identity,
+          principal: { id: 'mcp', tenantId: 'tenant-b' },
+        },
+        config: opened.files.config,
+        files: opened.files,
+      },
+      { query: 'cani' },
+    );
+    assert.equal(otherTenant.isError, undefined, otherTenant.content[0]?.text);
+    assert.deepEqual(
+      (JSON.parse(otherTenant.content[0]?.text ?? '{}') as { items: unknown[] })
+        .items,
+      [],
+    );
   } finally {
     globalThis.fetch = realFetch;
+    await keylessFiles?.close();
     await opened.close();
     rmSync(dir, { recursive: true, force: true });
   }

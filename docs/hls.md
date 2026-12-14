@@ -451,7 +451,7 @@ Details: [docs/jobs.md](jobs.md).
 npx filevora hls inspect file_123 --tenant acme --json
 ```
 
-Prints package id, segment length and format, audio mode, segment count, total bytes, duration, and renditions; no URLs or storage keys. Exit 1 with `NOT_FOUND` when the file has no ready package, `FILE_NOT_FOUND` when the file does not exist in that tenant. The same data comes from `files.getHlsInfo(fileId, ctx)` (`HlsInfo`) and the read-only MCP tool `get_hls_info` (`{ tenantId, fileId }`). There is no MCP tool that encodes.
+Prints package id, segment length and format, audio mode, segment count, total bytes, duration, and renditions; no URLs or storage keys. Exit 1 with `NOT_FOUND` when the file has no ready package, `FILE_NOT_FOUND` when the file does not exist in that tenant. The same data comes from `files.getHlsInfo(fileId, ctx)` (`HlsInfo`) and the read-only MCP tool `get_hls_info` (`{ fileId }`, on the tenant the server is started with). There is no MCP tool that encodes.
 
 ## Configuration
 

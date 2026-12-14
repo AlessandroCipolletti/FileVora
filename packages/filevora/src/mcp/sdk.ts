@@ -16,6 +16,14 @@ export const MCP_SDK_PACKAGE = '@modelcontextprotocol/server';
 export const MCP_SDK_PEER_RANGE = '^2.5.0';
 export const MCP_SDK_INSTALL_HINT = `filevora mcp needs the optional peer ${MCP_SDK_PACKAGE} (${MCP_SDK_PEER_RANGE}). Install it: npm i ${MCP_SDK_PACKAGE}`;
 
+/**
+ * The install hint, as a function so modules outside this file (doctor) never
+ * inline the package name into their `dist` file.
+ */
+export function mcpSdkInstallHint(): string {
+  return MCP_SDK_INSTALL_HINT;
+}
+
 export interface McpSdk {
   server: typeof import('@modelcontextprotocol/server');
   stdio: typeof import('@modelcontextprotocol/server/stdio');

@@ -23,7 +23,7 @@ import { handleMcpMessage } from '../dist/mcp/stdio.js';
 import { migrate } from '../dist/metadata/migrate.js';
 import { openPostgres } from '../dist/metadata/postgres-sql.js';
 import { probeFfmpegHlsSupport } from '../dist/processors/ffmpeg.js';
-import type { Files } from '../dist/server/index.js';
+import { createFiles, type Files } from '../dist/server/index.js';
 import { startS3Emulator } from '../dist/storage/s3-emulator.js';
 import type { FileRecord } from '../dist/types/index.js';
 import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
@@ -820,67 +820,119 @@ test(
       assert.match(help.stdout, /filevora hls inspect <fileId> --tenant <id>/);
       assert.match(help.stdout, /reprocess .*\[--preset <name>\]/);
 
-      // MCP: read-only tool, same metadata, no URLs.
-      const listed = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/list',
-      });
-      const tool = (
-        listed?.result as {
-          tools: Array<{ name: string; description: string }>;
-        }
-      ).tools.find((item) => item.name === 'get_hls_info');
-      assert.ok(tool);
-      assert.ok(tool.description.startsWith('[Experimental]'));
-      const called = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'tools/call',
-        params: {
-          name: 'get_hls_info',
-          arguments: { tenantId: tenant, fileId: uploaded.id, env },
-        },
-      });
-      const result = called?.result as {
-        content: Array<{ text: string }>;
-        isError?: boolean;
-      };
-      assert.notEqual(result.isError, true, result.content[0]?.text);
-      const text = result.content[0]?.text ?? '';
-      assert.ok(!text.includes('http'));
+      // MCP: read-only tool, same metadata, no URLs. The tenant is the
+      // server identity (1.6.0); the config is the server's own. The CLI
+      // reads first, before this process opens the same SQLite file.
       const current = await cli(
         ['hls', 'inspect', uploaded.id, '--tenant', tenant, '--json'],
         env,
       );
-      assert.deepEqual(JSON.parse(text), JSON.parse(current.stdout));
-      assert.equal(
-        (JSON.parse(text) as { packageId: string }).packageId,
-        rebuiltPackage,
-      );
-
-      const wrongTenant = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 3,
-        method: 'tools/call',
-        params: {
-          name: 'get_hls_info',
-          arguments: { tenantId: 'tenant-other', fileId: uploaded.id, env },
+      const mcpFiles = createFiles({}, env);
+      const runtime = {
+        scopes: ['read' as const],
+        config: mcpFiles.config,
+        files: mcpFiles,
+        identity: {
+          principal: { id: 'mcp', tenantId: tenant },
+          source: 'stdio-config' as const,
         },
-      });
-      const denied = wrongTenant?.result as {
-        content: Array<{ text: string }>;
-        isError?: boolean;
       };
-      assert.equal(denied.isError, true);
-      assert.match(denied.content[0]?.text ?? '', /^FILE_NOT_FOUND:/);
-      const noArgs = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 4,
-        method: 'tools/call',
-        params: { name: 'get_hls_info', arguments: { env } },
-      });
-      assert.equal((noArgs?.result as { isError?: boolean }).isError, true);
+      try {
+        const listed = await handleMcpMessage(
+          { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+          { runtime },
+        );
+        const tool = (
+          listed?.result as {
+            tools: Array<{ name: string; description: string }>;
+          }
+        ).tools.find((item) => item.name === 'get_hls_info');
+        assert.ok(tool);
+        assert.ok(tool.description.startsWith('[Experimental]'));
+        const called = await handleMcpMessage(
+          {
+            jsonrpc: '2.0',
+            id: 2,
+            method: 'tools/call',
+            params: {
+              name: 'get_hls_info',
+              arguments: { fileId: uploaded.id },
+            },
+          },
+          { runtime },
+        );
+        const result = called?.result as {
+          content: Array<{ text: string }>;
+          isError?: boolean;
+        };
+        assert.notEqual(result.isError, true, result.content[0]?.text);
+        const text = result.content[0]?.text ?? '';
+        assert.ok(!text.includes('http'));
+        assert.deepEqual(JSON.parse(text), JSON.parse(current.stdout));
+        assert.equal(
+          (JSON.parse(text) as { packageId: string }).packageId,
+          rebuiltPackage,
+        );
+
+        // A server configured for another tenant cannot see the file.
+        const wrongTenant = await handleMcpMessage(
+          {
+            jsonrpc: '2.0',
+            id: 3,
+            method: 'tools/call',
+            params: {
+              name: 'get_hls_info',
+              arguments: { fileId: uploaded.id },
+            },
+          },
+          {
+            runtime: {
+              ...runtime,
+              identity: {
+                principal: { id: 'mcp', tenantId: 'tenant-other' },
+                source: 'stdio-config' as const,
+              },
+            },
+          },
+        );
+        const denied = wrongTenant?.result as {
+          content: Array<{ text: string }>;
+          isError?: boolean;
+        };
+        assert.equal(denied.isError, true);
+        assert.match(denied.content[0]?.text ?? '', /^FILE_NOT_FOUND:/);
+        // A model-chosen tenant is refused before any lookup.
+        const removed = await handleMcpMessage(
+          {
+            jsonrpc: '2.0',
+            id: 4,
+            method: 'tools/call',
+            params: {
+              name: 'get_hls_info',
+              arguments: { tenantId: 'tenant-other', fileId: uploaded.id },
+            },
+          },
+          { runtime },
+        );
+        assert.equal((removed?.result as { isError?: boolean }).isError, true);
+        assert.match(
+          (removed?.result as { content: Array<{ text: string }> }).content[0]
+            ?.text ?? '',
+          /tenantId is not accepted/,
+        );
+        const noArgs = await handleMcpMessage(
+          {
+            jsonrpc: '2.0',
+            id: 5,
+            method: 'tools/call',
+            params: { name: 'get_hls_info', arguments: {} },
+          },
+          { runtime },
+        );
+        assert.equal((noArgs?.result as { isError?: boolean }).isError, true);
+      } finally {
+        await mcpFiles.close();
+      }
     } finally {
       await stack.files.close().catch(() => undefined);
       await stack.closeEmulator();
