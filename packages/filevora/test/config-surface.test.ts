@@ -505,7 +505,7 @@ test('every FilesOptions leaf and env var is documented in docs/configuration.md
   }
 });
 
-test('zero legacy FILES_* env var names remain outside CHANGELOG.md, docs/migrating-to-1.0.md, and adr/', () => {
+test('zero legacy FILES_* env var names remain outside CHANGELOG.md, docs/migrating-to-1.0.md, adr/, and prompts/', () => {
   const skippedDirs = new Set([
     '.git',
     'node_modules',
@@ -524,7 +524,9 @@ test('zero legacy FILES_* env var names remain outside CHANGELOG.md, docs/migrat
       const rel = path.relative(repoRoot, full);
       const stats = statSync(full);
       if (stats.isDirectory()) {
-        if (rel === 'adr') continue;
+        // adr/ and prompts/ are historical records (decisions and the
+        // original feature prompts) and keep the names they were written with.
+        if (rel === 'adr' || rel === 'prompts') continue;
         walk(full);
         continue;
       }
