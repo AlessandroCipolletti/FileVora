@@ -12,6 +12,13 @@ import {
 import { ERROR_CATALOG } from '../errors/catalog.js';
 import { HTTP_ROUTES } from '../http/route-table.js';
 import { PROGRESS_EVENT_FIELDS } from '../progress/event.js';
+import {
+  TELEMETRY_ATTRIBUTES,
+  TELEMETRY_METRICS,
+  TELEMETRY_SCOPE,
+  TELEMETRY_SPAN_EVENTS,
+  TELEMETRY_SPANS,
+} from '../telemetry/catalog.js';
 import { FILEVORA_VERSION } from '../version.js';
 
 export interface ProductionUsageEntry {
@@ -193,6 +200,48 @@ function deriveProductionVerified(
   );
 }
 
+/**
+ * The telemetry catalog as plain JSON (ADR 0037, experimental): span, span
+ * event, metric, and attribute names from `src/telemetry/catalog.ts`.
+ * Attribute patterns are written as their `RegExp` source.
+ */
+function telemetryCatalog(): Record<string, unknown> {
+  return {
+    scope: TELEMETRY_SCOPE.name,
+    experimental: true,
+    spans: TELEMETRY_SPANS.map((span) => ({
+      name: span.name,
+      kind: span.kind,
+      description: span.description,
+      attributes: [...span.attributes],
+    })),
+    spanEvents: TELEMETRY_SPAN_EVENTS.map((event) => ({
+      name: event.name,
+      description: event.description,
+      attributes: [...event.attributes],
+    })),
+    metrics: TELEMETRY_METRICS.map((metric) => ({
+      name: metric.name,
+      instrument: metric.instrument,
+      unit: metric.unit,
+      description: metric.description,
+      attributes: [...metric.attributes],
+      ...(metric.buckets ? { buckets: [...metric.buckets] } : {}),
+    })),
+    attributes: TELEMETRY_ATTRIBUTES.map((attribute) => ({
+      key: attribute.key,
+      type: attribute.type,
+      spans: attribute.spans,
+      metrics: attribute.metrics,
+      ...(attribute.gate ? { gate: attribute.gate } : {}),
+      ...(attribute.metricGate ? { metricGate: attribute.metricGate } : {}),
+      ...(attribute.values ? { values: [...attribute.values] } : {}),
+      ...(attribute.pattern ? { pattern: attribute.pattern.source } : {}),
+      description: attribute.description,
+    })),
+  };
+}
+
 export function buildManifest(hand: ManifestHand): Record<string, unknown> {
   const allowedStatuses = new Set<string>(FEATURE_STATUSES);
   for (const [feature, status] of Object.entries(hand.features)) {
@@ -286,6 +335,7 @@ export function buildManifest(hand: ManifestHand): Record<string, unknown> {
         fix: spec.resolution.actions[0]?.description ?? spec.message,
       })),
       progress: PROGRESS_EVENT_FIELDS,
+      telemetry: telemetryCatalog(),
     },
   };
 }

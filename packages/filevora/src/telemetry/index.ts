@@ -8,8 +8,8 @@ import type {
 } from '@opentelemetry/api';
 import { ERROR_CATALOG } from '../errors/catalog.js';
 import { isFileSdkError } from '../errors/error.js';
-import { loadOtelApi, type OtelApi } from './api.js';
-import { MetricInstruments } from './metrics.js';
+import { loadOtelApi, otelApiInfo, type OtelApi } from './api.js';
+import { isNoopMeter, MetricInstruments } from './metrics.js';
 import {
   type AttrInput,
   spanAttributes,
@@ -920,6 +920,64 @@ export function linkFromCarrier(
     traceFlags: Number.parseInt(flags, 16),
     isRemote: true,
   };
+}
+
+/** What `filevora doctor` reports about OpenTelemetry in this process. */
+export interface TelemetryDescription {
+  apiInstalled: boolean;
+  apiVersion: string | null;
+  /** A tracer provider other than the API no-op (explicit option or global delegate). */
+  tracerRegistered: boolean;
+  /** A meter provider other than the API no-op (explicit option or global). */
+  meterRegistered: boolean;
+}
+
+/** A tracer provider that only does the API's no-op (constructor-name heuristic, D17). */
+function isNoopTracerProvider(provider: unknown): boolean {
+  if (!provider || typeof provider !== 'object') return true;
+  const name = (provider as { constructor?: { name?: unknown } }).constructor
+    ?.name;
+  return typeof name === 'string' && name.startsWith('Noop');
+}
+
+/**
+ * Doctor view of OpenTelemetry (ADR 0037): whether the API resolves, its
+ * version, and whether real providers are registered. Explicit providers in
+ * `settings` win over the globals; the global tracer provider is the API's
+ * `ProxyTracerProvider`, so its delegate is inspected. Loads the API only when
+ * `settings.enabled`; never registers or starts anything except asking the
+ * meter provider for the `filevora` meter, as the handle would.
+ */
+export function describeTelemetry(
+  settings: ResolvedTelemetry | undefined,
+): TelemetryDescription {
+  const info = otelApiInfo();
+  const description: TelemetryDescription = {
+    apiInstalled: info.installed,
+    apiVersion: info.version,
+    tracerRegistered: false,
+    meterRegistered: false,
+  };
+  if (!info.installed || !settings?.enabled) return description;
+  const api = loadOtelApi();
+  if (!api) return { ...description, apiInstalled: false, apiVersion: null };
+  const tracerProvider =
+    settings.tracerProvider ??
+    safe(() => {
+      const proxy = api.trace.getTracerProvider() as TracerProvider & {
+        getDelegate?: () => unknown;
+      };
+      return proxy.getDelegate?.() ?? proxy;
+    });
+  description.tracerRegistered = !isNoopTracerProvider(tracerProvider);
+  const meterProvider =
+    settings.meterProvider ?? safe(() => api.metrics.getMeterProvider());
+  const meter = safe(() =>
+    meterProvider?.getMeter(TELEMETRY_SCOPE.name, TELEMETRY_SCOPE.version),
+  );
+  description.meterRegistered =
+    meterProvider !== undefined && !isNoopMeter(api, meterProvider, meter);
+  return description;
 }
 
 /**

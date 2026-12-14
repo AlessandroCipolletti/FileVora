@@ -295,8 +295,14 @@
       {
         "module": "filevora/testing",
         "symbols": [
+          "CaptureTelemetryOptions",
+          "CapturedMetric",
+          "CapturedMetricPoint",
+          "CapturedSpan",
+          "CapturedTelemetry",
           "TestFiles",
           "assertProgress",
+          "captureTelemetry",
           "createTestFiles",
           "sampleMp4",
           "samplePdf",
@@ -3131,6 +3137,1908 @@
       "errorCode": "string?",
       "versions": "Record<version, { version, status, url?, mime?, bytes?, hls? }>? (hls: experimental package details on versions.hls)",
       "description": "{ status: pending | done | failed, terminal: boolean, errorCode?: DESCRIPTION_FAILED }? (only when a description was requested)"
+    },
+    "telemetry": {
+      "scope": "filevora",
+      "experimental": true,
+      "spans": [
+        {
+          "name": "filevora.upload.create",
+          "kind": "internal",
+          "description": "Operation span for `upload.create` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.read",
+          "kind": "internal",
+          "description": "Operation span for `upload.read` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.write",
+          "kind": "internal",
+          "description": "Operation span for `upload.write` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.complete",
+          "kind": "internal",
+          "description": "Operation span for `upload.complete` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.abort",
+          "kind": "internal",
+          "description": "Operation span for `upload.abort` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.read",
+          "kind": "internal",
+          "description": "Operation span for `file.read` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.list",
+          "kind": "internal",
+          "description": "Operation span for `file.list` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.delete",
+          "kind": "internal",
+          "description": "Operation span for `file.delete` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.trash",
+          "kind": "internal",
+          "description": "Operation span for `file.trash` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.restore",
+          "kind": "internal",
+          "description": "Operation span for `file.restore` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.purge",
+          "kind": "internal",
+          "description": "Operation span for `file.purge` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.visibility",
+          "kind": "internal",
+          "description": "Operation span for `file.visibility` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.import",
+          "kind": "internal",
+          "description": "Operation span for `file.import` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.delivery.sign",
+          "kind": "internal",
+          "description": "Operation span for `delivery.sign` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.delivery.revoke",
+          "kind": "internal",
+          "description": "Operation span for `delivery.revoke` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.process.request",
+          "kind": "internal",
+          "description": "Operation span for `process.request` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.job.read",
+          "kind": "internal",
+          "description": "Operation span for `job.read` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.jobs.read",
+          "kind": "internal",
+          "description": "Operation span for `jobs.read` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.jobs.retry",
+          "kind": "internal",
+          "description": "Operation span for `jobs.retry` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.jobs.retry.bulk",
+          "kind": "internal",
+          "description": "Operation span for `jobs.retry.bulk` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.jobs.cancel",
+          "kind": "internal",
+          "description": "Operation span for `jobs.cancel` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.files.reprocess",
+          "kind": "internal",
+          "description": "Operation span for `files.reprocess` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.events.read",
+          "kind": "internal",
+          "description": "Operation span for `events.read` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.retention.run",
+          "kind": "internal",
+          "description": "Operation span for `retention.run` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.trash.empty",
+          "kind": "internal",
+          "description": "Operation span for `trash.empty` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.usage.read",
+          "kind": "internal",
+          "description": "Operation span for `usage.read` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.delivery.serve",
+          "kind": "internal",
+          "description": "Serves bytes or a redirect for a token, public, or HLS delivery request.",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.delivery.kind",
+            "filevora.delivery.range",
+            "filevora.bytes",
+            "filevora.file.id",
+            "filevora.tenant.id",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.events.stream",
+          "kind": "internal",
+          "description": "Sets up a server-sent event stream. Inner polling is not traced.",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.sniff",
+          "kind": "internal",
+          "description": "Reads the first bytes of an upload to detect its type.",
+          "attributes": [
+            "filevora.bytes",
+            "filevora.file.kind",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.assemble",
+          "kind": "internal",
+          "description": "Joins uploaded parts and computes the checksum. `filevora.count` is the number of parts.",
+          "attributes": [
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.scan",
+          "kind": "internal",
+          "description": "Runs the configured malware scanner on an original.",
+          "attributes": [
+            "filevora.bytes",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.upload.download",
+          "kind": "client",
+          "description": "Downloads a remote URL for an import. Records the host only.",
+          "attributes": [
+            "server.address",
+            "filevora.bytes",
+            "filevora.duration_ms",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.job.enqueue",
+          "kind": "producer",
+          "description": "Adds a processing job to the BullMQ queue.",
+          "attributes": [
+            "messaging.system",
+            "messaging.operation.type",
+            "messaging.operation.name",
+            "messaging.destination.name",
+            "messaging.message.id",
+            "filevora.job.type",
+            "filevora.job.id",
+            "filevora.file.id",
+            "filevora.tenant.id",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.job.process",
+          "kind": "consumer",
+          "description": "Runs one processing job attempt. Linked to the enqueue span, not parented.",
+          "attributes": [
+            "messaging.system",
+            "messaging.operation.type",
+            "messaging.operation.name",
+            "messaging.destination.name",
+            "messaging.message.id",
+            "filevora.job.type",
+            "filevora.job.id",
+            "filevora.job.attempt",
+            "filevora.job.terminal",
+            "filevora.preset",
+            "filevora.file.kind",
+            "filevora.file.id",
+            "filevora.tenant.id",
+            "filevora.outcome",
+            "filevora.link.type",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.processing.probe",
+          "kind": "internal",
+          "description": "Runs the probe processing step. Arguments and output are never recorded.",
+          "attributes": [
+            "filevora.processing.step",
+            "filevora.ffmpeg.operation",
+            "filevora.preset",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.processing.ffmpeg",
+          "kind": "internal",
+          "description": "Runs the ffmpeg processing step. Arguments and output are never recorded.",
+          "attributes": [
+            "filevora.processing.step",
+            "filevora.ffmpeg.operation",
+            "filevora.preset",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.processing.sharp",
+          "kind": "internal",
+          "description": "Runs the sharp processing step. Arguments and output are never recorded.",
+          "attributes": [
+            "filevora.processing.step",
+            "filevora.ffmpeg.operation",
+            "filevora.preset",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.processing.poppler",
+          "kind": "internal",
+          "description": "Runs the poppler processing step. Arguments and output are never recorded.",
+          "attributes": [
+            "filevora.processing.step",
+            "filevora.ffmpeg.operation",
+            "filevora.preset",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.processing.soffice",
+          "kind": "internal",
+          "description": "Runs the soffice processing step. Arguments and output are never recorded.",
+          "attributes": [
+            "filevora.processing.step",
+            "filevora.ffmpeg.operation",
+            "filevora.preset",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.hls.upload",
+          "kind": "internal",
+          "description": "Uploads HLS segments and playlists. No per-segment spans.",
+          "attributes": [
+            "filevora.hls.segments",
+            "filevora.hls.renditions",
+            "filevora.bytes",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.hls.publish",
+          "kind": "internal",
+          "description": "Encodes and publishes an HLS package.",
+          "attributes": [
+            "filevora.hls.segments",
+            "filevora.hls.renditions",
+            "filevora.bytes",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.put",
+          "kind": "client",
+          "description": "S3 put call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.get",
+          "kind": "client",
+          "description": "S3 get call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.get_range",
+          "kind": "client",
+          "description": "S3 get_range call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.head",
+          "kind": "client",
+          "description": "S3 head call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.delete",
+          "kind": "client",
+          "description": "S3 delete call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.delete_batch",
+          "kind": "client",
+          "description": "S3 delete_batch call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.list",
+          "kind": "client",
+          "description": "S3 list call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.multipart_create",
+          "kind": "client",
+          "description": "S3 multipart_create call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.multipart_complete",
+          "kind": "client",
+          "description": "S3 multipart_complete call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.multipart_abort",
+          "kind": "client",
+          "description": "S3 multipart_abort call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.ai.describe",
+          "kind": "client",
+          "description": "Gemini generateContent call for a file description.",
+          "attributes": [
+            "gen_ai.operation.name",
+            "gen_ai.request.model",
+            "gen_ai.usage.input_tokens",
+            "gen_ai.usage.output_tokens",
+            "filevora.ai.inline",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.ai.embed",
+          "kind": "client",
+          "description": "Gemini embedContent call.",
+          "attributes": [
+            "gen_ai.operation.name",
+            "gen_ai.request.model",
+            "gen_ai.usage.input_tokens",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.webhook.deliver",
+          "kind": "client",
+          "description": "Posts one webhook. The URL and host are never recorded.",
+          "attributes": [
+            "filevora.webhook.event",
+            "http.response.status_code",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.db.migrate",
+          "kind": "internal",
+          "description": "Applies metadata database migrations.",
+          "attributes": [
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.retention.sweep",
+          "kind": "internal",
+          "description": "Runs one retention cleanup sweep.",
+          "attributes": [
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.trash.purge_expired",
+          "kind": "internal",
+          "description": "Purges trashed files past their retention.",
+          "attributes": [
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.jobs.reconcile",
+          "kind": "internal",
+          "description": "Marks lost jobs and reconciles job and event rows.",
+          "attributes": [
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.usage.compute",
+          "kind": "internal",
+          "description": "Aggregates tenant or owner storage usage.",
+          "attributes": [
+            "filevora.usage.cache_hit",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        }
+      ],
+      "spanEvents": [
+        {
+          "name": "filevora.event.written",
+          "description": "An event-log row was written. Lets a trace backend find the trace for an event id.",
+          "attributes": [
+            "filevora.event.type",
+            "filevora.event.id"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "filevora.upload.count",
+          "instrument": "counter",
+          "unit": "{upload}",
+          "description": "Upload completions by mode and outcome. Counted once the upload is known (session found, URL import started); `filevora.error.code` on failures.",
+          "attributes": [
+            "filevora.upload.mode",
+            "filevora.outcome",
+            "filevora.error.code"
+          ]
+        },
+        {
+          "name": "filevora.upload.size",
+          "instrument": "histogram",
+          "unit": "By",
+          "description": "Size of successfully completed uploads.",
+          "attributes": [
+            "filevora.upload.mode",
+            "filevora.file.kind"
+          ],
+          "buckets": [
+            1024,
+            10240,
+            102400,
+            1048576,
+            10485760,
+            52428800,
+            104857600,
+            524288000,
+            1073741824,
+            5368709120,
+            10737418240
+          ]
+        },
+        {
+          "name": "filevora.upload.duration",
+          "instrument": "histogram",
+          "unit": "s",
+          "description": "Time from upload creation (session `created_at`) to completion; URL imports: download start to stored; text files: the call.",
+          "attributes": [
+            "filevora.upload.mode",
+            "filevora.outcome"
+          ],
+          "buckets": [
+            0.005,
+            0.01,
+            0.025,
+            0.05,
+            0.1,
+            0.25,
+            0.5,
+            1,
+            2.5,
+            5,
+            10,
+            30,
+            60,
+            120,
+            300,
+            600,
+            1800,
+            3600,
+            7200,
+            14400
+          ]
+        },
+        {
+          "name": "filevora.job.count",
+          "instrument": "counter",
+          "unit": "{job}",
+          "description": "Job attempt outcomes (`retried` = failed attempt with a retry left; `lost` from reconciliation).",
+          "attributes": [
+            "filevora.job.type",
+            "filevora.outcome",
+            "filevora.error.code"
+          ]
+        },
+        {
+          "name": "filevora.job.duration",
+          "instrument": "histogram",
+          "unit": "s",
+          "description": "Duration of one processing job attempt.",
+          "attributes": [
+            "filevora.job.type",
+            "filevora.outcome"
+          ],
+          "buckets": [
+            0.005,
+            0.01,
+            0.025,
+            0.05,
+            0.1,
+            0.25,
+            0.5,
+            1,
+            2.5,
+            5,
+            10,
+            30,
+            60,
+            120,
+            300,
+            600,
+            1800,
+            3600,
+            7200,
+            14400
+          ]
+        },
+        {
+          "name": "filevora.job.wait",
+          "instrument": "histogram",
+          "unit": "s",
+          "description": "Time a job waited in the queue before an attempt started (includes retry backoff).",
+          "attributes": [
+            "filevora.job.type"
+          ],
+          "buckets": [
+            0.005,
+            0.01,
+            0.025,
+            0.05,
+            0.1,
+            0.25,
+            0.5,
+            1,
+            2.5,
+            5,
+            10,
+            30,
+            60,
+            120,
+            300,
+            600,
+            1800,
+            3600,
+            7200,
+            14400
+          ]
+        },
+        {
+          "name": "filevora.job.attempts",
+          "instrument": "histogram",
+          "unit": "{attempt}",
+          "description": "Attempts used by a job when it reaches a terminal outcome.",
+          "attributes": [
+            "filevora.job.type"
+          ],
+          "buckets": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            10,
+            20
+          ]
+        },
+        {
+          "name": "filevora.queue.depth",
+          "instrument": "observableGauge",
+          "unit": "{job}",
+          "description": "Jobs in the processing queue by state, read at most every 15 s. Reported by worker processes only: several workers report the same queue, so aggregate with max, not sum. The retention scheduler keeps one run in `delayed`.",
+          "attributes": [
+            "filevora.queue.state"
+          ]
+        },
+        {
+          "name": "filevora.processing.step.duration",
+          "instrument": "histogram",
+          "unit": "s",
+          "description": "Duration of one processing step. S3 calls (also from uploads and delivery) count here as step `s3` and again, per operation, in `filevora.storage.operation.duration`: exclude step `s3` when adding step times.",
+          "attributes": [
+            "filevora.processing.step",
+            "filevora.outcome"
+          ],
+          "buckets": [
+            0.005,
+            0.01,
+            0.025,
+            0.05,
+            0.1,
+            0.25,
+            0.5,
+            1,
+            2.5,
+            5,
+            10,
+            30,
+            60,
+            120,
+            300,
+            600,
+            1800,
+            3600,
+            7200,
+            14400
+          ]
+        },
+        {
+          "name": "filevora.delivery.count",
+          "instrument": "counter",
+          "unit": "{request}",
+          "description": "HTTP delivery requests (token, public, HLS routes) by kind and status class, including HLS segments without spans and error responses. Direct SDK `open*` calls are not requests and are not counted.",
+          "attributes": [
+            "filevora.delivery.kind",
+            "filevora.status_class"
+          ]
+        },
+        {
+          "name": "filevora.delivery.bytes",
+          "instrument": "counter",
+          "unit": "By",
+          "description": "Content-Length of proxied 200/206 delivery responses (an aborted download still counts in full; 302 redirects count nothing).",
+          "attributes": [
+            "filevora.delivery.kind"
+          ]
+        },
+        {
+          "name": "filevora.storage.operation.duration",
+          "instrument": "histogram",
+          "unit": "s",
+          "description": "Duration of S3 calls (`get` is time to first byte), also inside suppressed scopes such as HLS segment uploads.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.outcome"
+          ],
+          "buckets": [
+            0.001,
+            0.0025,
+            0.005,
+            0.01,
+            0.025,
+            0.05,
+            0.1,
+            0.25,
+            0.5,
+            1,
+            2.5,
+            5,
+            10,
+            30,
+            60
+          ]
+        },
+        {
+          "name": "filevora.webhook.delivery.count",
+          "instrument": "counter",
+          "unit": "{delivery}",
+          "description": "Webhook POST attempts. Blocked targets and network errors are `failed` without a status class.",
+          "attributes": [
+            "filevora.outcome",
+            "filevora.status_class"
+          ]
+        },
+        {
+          "name": "filevora.quota.rejections",
+          "instrument": "counter",
+          "unit": "{rejection}",
+          "description": "Requests rejected by a storage quota.",
+          "attributes": [
+            "filevora.upload.mode",
+            "filevora.quota.source"
+          ]
+        },
+        {
+          "name": "filevora.trash.operations",
+          "instrument": "counter",
+          "unit": "{operation}",
+          "description": "Trash, restore, purge, and empty operations.",
+          "attributes": [
+            "filevora.trash.operation",
+            "filevora.trash.reason"
+          ]
+        },
+        {
+          "name": "filevora.events.written",
+          "instrument": "counter",
+          "unit": "{event}",
+          "description": "Event-log rows written.",
+          "attributes": [
+            "filevora.event.type"
+          ]
+        }
+      ],
+      "attributes": [
+        {
+          "key": "filevora.operation",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^[a-z][a-z0-9._]{0,63}$",
+          "description": "Route-table operation name, e.g. `upload.complete`."
+        },
+        {
+          "key": "filevora.route",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^[a-z][A-Za-z0-9-]{0,63}$",
+          "description": "Route name from the HTTP route table (HTTP only)."
+        },
+        {
+          "key": "filevora.file.kind",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "image",
+            "video",
+            "audio",
+            "document",
+            "text",
+            "other"
+          ],
+          "description": "Coarse file kind derived from the MIME type."
+        },
+        {
+          "key": "filevora.preset",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Preset name."
+        },
+        {
+          "key": "filevora.job.type",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Processing job type, e.g. `preset`, `transform`, `hls`."
+        },
+        {
+          "key": "filevora.job.attempt",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "Attempt number, starting at 1."
+        },
+        {
+          "key": "filevora.job.terminal",
+          "type": "boolean",
+          "spans": true,
+          "metrics": false,
+          "description": "Whether this attempt ended the job (no retry follows)."
+        },
+        {
+          "key": "filevora.error.code",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "pattern": "^(?:_OTHER|[A-Z][A-Z0-9_]{1,63})$",
+          "description": "Filevora error code from the error catalog (`_OTHER` on metric points for errors outside it)."
+        },
+        {
+          "key": "error.type",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^(?:_OTHER|[A-Z][A-Z0-9_]{1,63})$",
+          "description": "Error code, or `_OTHER` for errors outside the catalog."
+        },
+        {
+          "key": "filevora.delivery.kind",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "content",
+            "proxy",
+            "public",
+            "redirect",
+            "hls_playlist",
+            "hls_segment"
+          ],
+          "description": "Delivery request kind."
+        },
+        {
+          "key": "filevora.delivery.range",
+          "type": "boolean",
+          "spans": true,
+          "metrics": false,
+          "description": "Whether the request asked for a byte range."
+        },
+        {
+          "key": "filevora.delivery.cache_hit",
+          "type": "boolean",
+          "spans": true,
+          "metrics": false,
+          "description": "Whether delivery URLs came from the Redis cache."
+        },
+        {
+          "key": "filevora.bytes",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "Bytes handled by the operation."
+        },
+        {
+          "key": "filevora.duration_ms",
+          "type": "double",
+          "spans": true,
+          "metrics": false,
+          "description": "Duration of a sub-step in milliseconds."
+        },
+        {
+          "key": "filevora.upload.mode",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "chunked",
+            "direct",
+            "url",
+            "text",
+            "transform"
+          ],
+          "description": "How the file arrived (`transform` only on quota rejections)."
+        },
+        {
+          "key": "filevora.outcome",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "succeeded",
+            "failed",
+            "retried",
+            "cancelled",
+            "lost",
+            "skipped",
+            "success",
+            "error"
+          ],
+          "description": "Result of the operation."
+        },
+        {
+          "key": "filevora.storage.operation",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "put",
+            "get",
+            "get_range",
+            "head",
+            "delete",
+            "delete_batch",
+            "list",
+            "multipart_create",
+            "multipart_complete",
+            "multipart_abort"
+          ],
+          "description": "S3 operation."
+        },
+        {
+          "key": "filevora.processing.step",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "values": [
+            "probe",
+            "ffmpeg",
+            "sharp",
+            "poppler",
+            "soffice",
+            "gemini",
+            "embedding",
+            "s3"
+          ],
+          "description": "Processing step."
+        },
+        {
+          "key": "filevora.ffmpeg.operation",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "values": [
+            "transcode",
+            "audio",
+            "poster",
+            "thumbnails",
+            "sprite",
+            "frames",
+            "waveform",
+            "hls",
+            "recipe",
+            "transform",
+            "other"
+          ],
+          "description": "What an FFmpeg run produces (ffprobe has its own `filevora.processing.probe` span). Arguments are never recorded."
+        },
+        {
+          "key": "filevora.hls.segments",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "HLS segments uploaded."
+        },
+        {
+          "key": "filevora.hls.renditions",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "HLS renditions encoded."
+        },
+        {
+          "key": "filevora.events.long_poll",
+          "type": "boolean",
+          "spans": true,
+          "metrics": false,
+          "description": "Whether `GET /events` was a long poll."
+        },
+        {
+          "key": "filevora.events.wait_ms",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "Bounded long-poll wait requested, in milliseconds."
+        },
+        {
+          "key": "filevora.events.count",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "Events returned."
+        },
+        {
+          "key": "filevora.event.type",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Event-log event type."
+        },
+        {
+          "key": "filevora.link.type",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "values": [
+            "enqueue",
+            "retry_of"
+          ],
+          "description": "Why a job span links to another span (link attribute)."
+        },
+        {
+          "key": "filevora.webhook.event",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "Event type carried by a webhook."
+        },
+        {
+          "key": "filevora.usage.cache_hit",
+          "type": "boolean",
+          "spans": true,
+          "metrics": false,
+          "description": "Whether the usage report came from the Redis cache."
+        },
+        {
+          "key": "filevora.count",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "Items affected (files, rows, keys)."
+        },
+        {
+          "key": "filevora.ai.inline",
+          "type": "boolean",
+          "spans": true,
+          "metrics": false,
+          "description": "Whether the file was sent inline instead of uploaded."
+        },
+        {
+          "key": "filevora.queue.state",
+          "type": "string",
+          "spans": false,
+          "metrics": true,
+          "values": [
+            "waiting",
+            "active",
+            "delayed",
+            "failed"
+          ],
+          "description": "Queue state (`waiting` includes prioritized jobs)."
+        },
+        {
+          "key": "filevora.status_class",
+          "type": "string",
+          "spans": false,
+          "metrics": true,
+          "values": [
+            "1xx",
+            "2xx",
+            "3xx",
+            "4xx",
+            "5xx"
+          ],
+          "description": "HTTP status class."
+        },
+        {
+          "key": "filevora.quota.source",
+          "type": "string",
+          "spans": false,
+          "metrics": true,
+          "values": [
+            "policy",
+            "config"
+          ],
+          "description": "Where the rejecting quota came from."
+        },
+        {
+          "key": "filevora.trash.operation",
+          "type": "string",
+          "spans": false,
+          "metrics": true,
+          "values": [
+            "trash",
+            "restore",
+            "purge",
+            "empty"
+          ],
+          "description": "Trash operation."
+        },
+        {
+          "key": "filevora.trash.reason",
+          "type": "string",
+          "spans": false,
+          "metrics": true,
+          "values": [
+            "user",
+            "retention",
+            "expired"
+          ],
+          "description": "Why the trash operation ran."
+        },
+        {
+          "key": "server.address",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^[A-Za-z0-9.-]{1,253}$|^\\[?[0-9a-fA-F:.]+\\]?$",
+          "description": "Remote host name for URL imports (never the path or query)."
+        },
+        {
+          "key": "http.response.status_code",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "HTTP status of an outgoing call."
+        },
+        {
+          "key": "messaging.system",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "values": [
+            "bullmq"
+          ],
+          "description": "Messaging system."
+        },
+        {
+          "key": "messaging.operation.type",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "values": [
+            "send",
+            "process"
+          ],
+          "description": "Messaging operation type."
+        },
+        {
+          "key": "messaging.operation.name",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "values": [
+            "add",
+            "process"
+          ],
+          "description": "Messaging operation name."
+        },
+        {
+          "key": "messaging.destination.name",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "description": "Queue name."
+        },
+        {
+          "key": "gen_ai.operation.name",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "values": [
+            "generate_content",
+            "embeddings"
+          ],
+          "description": "GenAI operation."
+        },
+        {
+          "key": "gen_ai.request.model",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "pattern": "^[A-Za-z0-9._/-]{1,80}$",
+          "description": "GenAI model name."
+        },
+        {
+          "key": "gen_ai.usage.input_tokens",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "Input tokens reported by the model."
+        },
+        {
+          "key": "gen_ai.usage.output_tokens",
+          "type": "int",
+          "spans": true,
+          "metrics": false,
+          "description": "Output tokens reported by the model."
+        },
+        {
+          "key": "filevora.file.id",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "gate": "recordIds",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "File id (spans only; `recordIds`)."
+        },
+        {
+          "key": "filevora.job.id",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "gate": "recordIds",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "Job id (spans only; `recordIds`)."
+        },
+        {
+          "key": "messaging.message.id",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "gate": "recordIds",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "BullMQ job id (spans only; `recordIds`)."
+        },
+        {
+          "key": "filevora.event.id",
+          "type": "string",
+          "spans": true,
+          "metrics": false,
+          "gate": "recordIds",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "Event-log id (span events only; `recordIds`)."
+        },
+        {
+          "key": "filevora.tenant.id",
+          "type": "string",
+          "spans": true,
+          "metrics": true,
+          "gate": "recordTenant",
+          "metricGate": "metricTenantAttribute",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "description": "Tenant id. Spans need `recordTenant`; metric points need `metricTenantAttribute`."
+        }
+      ]
     }
   }
 }

@@ -3021,7 +3021,18 @@ export class FileService {
   /** The `filevora doctor` report for this instance's config. `GET /health` serves it. */
   async doctor(): Promise<DoctorReport> {
     const { runDoctor } = await import('../diagnostics/doctor.js');
-    return runDoctor(filesOptionsFromResolved(this.config));
+    const options = filesOptionsFromResolved(this.config);
+    // The worker options carry telemetry flags only; the doctor's provider
+    // check needs this instance's explicit providers too.
+    const { tracerProvider, meterProvider } = this.config.telemetry ?? {};
+    if (options.telemetry && (tracerProvider || meterProvider)) {
+      options.telemetry = {
+        ...options.telemetry,
+        ...(tracerProvider ? { tracerProvider } : {}),
+        ...(meterProvider ? { meterProvider } : {}),
+      };
+    }
+    return runDoctor(options);
   }
 
   /** Create the Filevora tables in the host database, like `filevora migrate`. Stored mode only. */

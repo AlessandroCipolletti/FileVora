@@ -64,7 +64,11 @@ function safe<T>(call: () => T): T | undefined {
  * compared with that singleton and, for other no-op implementations, the
  * constructor name is checked (`Noop…`).
  */
-function isNoop(api: OtelApi, provider: unknown, meter: unknown): boolean {
+export function isNoopMeter(
+  api: OtelApi,
+  provider: unknown,
+  meter: unknown,
+): boolean {
   if (!meter || typeof meter !== 'object') return true;
   if (meter === safe(() => api.createNoopMeter())) return true;
   const name = (value: unknown) =>
@@ -106,7 +110,7 @@ export class MetricInstruments {
     const meter = safe(() =>
       provider.getMeter(TELEMETRY_SCOPE.name, TELEMETRY_SCOPE.version),
     );
-    if (isNoop(this.api, provider, meter)) {
+    if (isNoopMeter(this.api, provider, meter)) {
       this.noopProvider = provider;
       return undefined;
     }

@@ -20,6 +20,7 @@ import {
   renderEnvTable,
   renderErrorsTable,
   renderRestApiTable,
+  renderTelemetryTables,
 } from './build-schemas.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -196,6 +197,20 @@ const nextConfigDoc = replaceMarked(
   renderEnvTable(),
 );
 
+const telemetryRefPath = path.join(root, 'docs/reference/telemetry.md');
+const currentTelemetryRef = readFileSync(telemetryRefPath, 'utf8');
+const nextTelemetryRef = replaceMarked(
+  currentTelemetryRef,
+  'telemetry-catalog',
+  renderTelemetryTables(
+    (
+      manifest.catalog as {
+        telemetry: Parameters<typeof renderTelemetryTables>[0];
+      }
+    ).telemetry,
+  ),
+);
+
 const check = process.argv.includes('--check');
 if (check) {
   const stale = generatedFiles
@@ -209,6 +224,8 @@ if (check) {
   if (currentErrorsRef !== nextErrorsRef)
     stale.push('docs/reference/errors.md');
   if (currentConfigDoc !== nextConfigDoc) stale.push('docs/configuration.md');
+  if (currentTelemetryRef !== nextTelemetryRef)
+    stale.push('docs/reference/telemetry.md');
   if (stale.length > 0) {
     process.stderr.write(
       `Generated manifest, schemas, reference docs, or README regions are out of date: ${stale.join(', ')}. Run pnpm manifest.\n`,
@@ -225,4 +242,6 @@ if (check) {
     writeFileSync(errorsRefPath, nextErrorsRef);
   if (currentConfigDoc !== nextConfigDoc)
     writeFileSync(configDocPath, nextConfigDoc);
+  if (currentTelemetryRef !== nextTelemetryRef)
+    writeFileSync(telemetryRefPath, nextTelemetryRef);
 }

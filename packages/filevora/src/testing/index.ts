@@ -10,6 +10,15 @@ import { createFiles, type Files } from '../server/index.js';
 import { startS3Emulator } from '../storage/s3-emulator.js';
 import type { FileRecord, Principal } from '../types/index.js';
 
+export {
+  captureTelemetry,
+  type CapturedMetric,
+  type CapturedMetricPoint,
+  type CapturedSpan,
+  type CapturedTelemetry,
+  type CaptureTelemetryOptions,
+} from './telemetry.js';
+
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
