@@ -95,7 +95,7 @@ A `FileSdkError` with an HTTP status below 500 (404, 403, 409, 413, 422, 429, ..
 
 ### D16. Experimental names, no schema URL
 
-Scope name `filevora`, version = the package version. Attributes are mostly `filevora.*`, plus a few semantic-convention keys (`http.route`, `error.type`, `server.address`, `http.response.status_code`, `messaging.*`, `gen_ai.*`), several of which are still in development upstream. No schema URL in 1.5.0. Every span, span event, metric, and attribute is declared in `src/telemetry/catalog.ts`, published in `filevora manifest --json` (`catalog.telemetry`) and [docs/reference/telemetry.md](../docs/reference/telemetry.md); tests fail when the code emits a name outside it. Attribute values pass per-key shape checks (id, code, enum, preset, hostname, tenant patterns) and `redactString`; anything else is dropped.
+Scope name `filevora`, version = the package version. Attributes are mostly `filevora.*`, plus a few semantic-convention keys (`http.route`, `error.type`, `server.address`, `http.response.status_code`, `messaging.*`, `gen_ai.*`), several of which are still in development upstream. No schema URL in 1.5.0. Every span, span event, metric, and attribute is declared in `src/telemetry/catalog.ts`, published in `filevora manifest --json` (`catalog.telemetry`) and [docs/reference/telemetry.md](../docs/reference/telemetry.md); tests fail when the code emits a name outside it. Attribute values pass per-key shape checks (id, code, enum, preset, hostname, tenant patterns); a value that fails them, or that `redactString` would change, is dropped rather than rewritten.
 
 ### D17. Metric collection
 

@@ -49,7 +49,11 @@ function validValue(spec: AttributeSpec, value: unknown): AttrValue | null {
       if ('pattern' in spec && spec.pattern && !spec.pattern.test(value)) {
         return null;
       }
-      return redactString(value);
+      // A value that looks like a secret (or would be truncated) is dropped,
+      // not rewritten: `wh_job_[redacted]` would no longer match the key's
+      // shape. Random ids collide with the secret patterns only rarely
+      // (`createId` output starting with `sk-`), so the loss is negligible.
+      return redactString(value) === value ? value : null;
     }
   }
 }

@@ -410,7 +410,7 @@ More than 1% of delivery requests returned 5xx over 10 minutes. Usually storage 
 - IP addresses; webhook URLs and hosts; remote import paths and queries (the host name only, as `server.address`).
 - FFmpeg, Poppler, and LibreOffice arguments and output; error messages and stacks other than the catalog message.
 
-Every attribute passes an allowlist with a value shape per key (ids, error codes, enums, preset names, model names, host names) and `redactString`; anything else is dropped. A test runs every flow (uploads of every mode, URL import, transforms, delivery of every kind including HLS, trash, usage, jobs, events, webhooks, AI) with seeded secrets and asserts that none of them, in plain, URL-encoded, base64, or hex form, appears in any span, attribute, event, status, or metric.
+Every attribute passes an allowlist with a value shape per key (ids, error codes, enums, preset names, model names, host names); a value that fails its shape, or that `redactString` would change (it looks like a key or token), is dropped, never rewritten. A test runs every flow (uploads of every mode, URL import, transforms, delivery of every kind including HLS, trash, usage, jobs, events, webhooks, AI) with seeded secrets and asserts that none of them, in plain, URL-encoded, base64, or hex form, appears in any span, attribute, event, status, or metric.
 
 ### Flags
 

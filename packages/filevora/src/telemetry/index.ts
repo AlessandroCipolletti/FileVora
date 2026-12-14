@@ -259,6 +259,11 @@ const STEP_TAGGED = new Set<string>(
 const STORAGE_SPAN_PREFIX = 'filevora.storage.';
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+
+/** A W3C `traceparent` header value (version `00`). */
+export function isTraceparent(value: unknown): value is string {
+  return typeof value === 'string' && TRACEPARENT.test(value);
+}
 /** W3C limit for `tracestate` (512 characters); longer values are dropped. */
 const MAX_TRACESTATE = 512;
 

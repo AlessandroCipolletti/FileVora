@@ -1,3 +1,4 @@
+import { isTraceparent } from '../telemetry/index.js';
 import {
   optionalRedisUrl,
   processingQueue,
@@ -25,7 +26,6 @@ import {
 
 const READ_TIMEOUT_MS = 500;
 const WRITE_TIMEOUT_MS = 2500;
-const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
 
 interface LinkTarget {
   env: string;
@@ -82,7 +82,7 @@ export async function writeJobTraceLink(
   jobId: string,
   traceparent: string,
 ): Promise<void> {
-  if (!TRACEPARENT.test(traceparent)) return;
+  if (!isTraceparent(traceparent)) return;
   const ttl = Math.max(
     1,
     Math.floor((target.failedRetentionDays ?? 7) * 86_400),
@@ -133,7 +133,5 @@ export async function readJobTraceLink(
     READ_TIMEOUT_MS,
     (client, key) => client.get(key),
   );
-  return typeof value === 'string' && TRACEPARENT.test(value)
-    ? value
-    : undefined;
+  return isTraceparent(value) ? value : undefined;
 }

@@ -885,10 +885,23 @@ describe('attribute filter', () => {
       'test',
     );
     assert.deepEqual(out, {
-      'gen_ai.request.model': '[redacted]',
       'filevora.job.attempt': 2,
       'error.type': '_OTHER',
     });
+    // An id-shaped value that matches a secret pattern is dropped, never
+    // rewritten to `…[redacted]` (which would break the key's shape).
+    assert.deepEqual(
+      spanAttributes(
+        {
+          'messaging.message.id': 'wh_job_sk-0123456789abcdef',
+          'filevora.job.id': 'job_AKIAABCDEFGHIJKLMNOP',
+          'filevora.file.id': 'file_ok-123',
+        },
+        DEFAULTS,
+        'test',
+      ),
+      { 'filevora.file.id': 'file_ok-123' },
+    );
   });
 
   test('fileKindOf and statusClass', () => {

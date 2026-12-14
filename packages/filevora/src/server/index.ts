@@ -84,6 +84,15 @@ export type {
   UsageTypeBucket,
 } from '../types/index.js';
 export type { FilesOptions, ResolvedConfig };
+/**
+ * @experimental The `telemetry` section of `FilesOptions` (OpenTelemetry
+ * traces and metrics, ADR 0037). Not covered by the 1.x semver promise.
+ */
+export type TelemetryOptions = NonNullable<FilesOptions['telemetry']>;
+export type {
+  TelemetryMeterProvider,
+  TelemetryTracerProvider,
+} from '../telemetry/types.js';
 export { redactConfig } from '../config/load.js';
 export { FileSdkError, isFileSdkError } from '../errors/error.js';
 export { listPresets, type PresetSummary } from '../presets/catalog.js';
