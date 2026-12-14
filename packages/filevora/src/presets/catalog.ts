@@ -366,6 +366,18 @@ export function publishesHls(preset: NamedPreset): boolean {
 }
 
 /**
+ * Names of the custom presets that publish HLS next to other outputs (frame
+ * stills). They run as `preset` jobs, so the stale-package sweep finds their
+ * files by `files.preset` rather than by an `hls` job or row. @experimental
+ */
+export function combinedHlsPresetNames(custom: CustomPresetMap = {}): string[] {
+  return Object.entries(custom)
+    .map(([name, preset]) => customToNamed(name, preset))
+    .filter((preset) => publishesHls(preset) && !isHlsOnlyPreset(preset))
+    .map((preset) => preset.name);
+}
+
+/**
  * True when the preset's only work is one `video.hls` package (`video-hls`, a
  * custom preset with a lone `video.hls`, or the synthesized `hls` transform
  * preset). Such work runs as job type `hls`. @experimental

@@ -20,6 +20,7 @@ Read storage used against a plan limit. Full guide: [docs/usage-and-quotas.md](.
 | Pending uploads (reserved bytes) | Yes |
 | Trashed originals | Yes until purge / empty trash |
 | Derived versions / variants | No — only in `storage.versionBytes` |
+| HLS packages (experimental version `hls`) | No — the whole package counts in `storage.versionBytes`; roughly doubles a video's stored bytes |
 
 `quota.usedBytes` is what enforcement uses. `storage.totalBytes` is the physical footprint (originals + versions + pending).
 

@@ -25,6 +25,7 @@ Image versions are WebP. `contain` does not enlarge the source. `cover` crops to
 | `poster` | video | `poster` | One WebP frame from the start, at most 1280 wide. A custom preset can set `atMs` or `atPercent`. |
 | `thumbnails` | video | `thumb-1` … `thumb-4` | Four WebP frames spread across the duration, 160 wide. |
 | `sprites` | video | `sprite`, `sprite-vtt`, `sprite-json` | A 4×2 WebP contact sheet, a WebVTT cue file, and a JSON timeline. |
+| `video-hls` (experimental) | video | `hls` | Adaptive HLS VOD package: H.264 renditions 360/480/720/1080 by short side (never upscaled), shared AAC audio, fMP4 segments, master playlist. Job type `hls`. See [docs/hls.md](hls.md). |
 | `pdf-pages` | pdf | `page-1` … | One PNG per page, 72 DPI, at most 640 wide. Needs `pdftoppm` from Poppler. |
 | `pdf-cover` | pdf | `page-1` | Page 1 as WebP, at most 800 wide. |
 | `pdf-text` | pdf | `text` | JSON with document metadata and the text of each page. |
@@ -100,6 +101,28 @@ createFiles({
 ```
 
 Or `FILEVORA_PRESETS` as the same JSON object. Explicit `presets` in code wins over the environment variable. Names must be lowercase and must not reuse a built-in name. Each operation must match `family` (`image`, `video`, or `pdf`) and the transform schema (`image.resize`, `image.crop`, `video.resize`, `video.crop`, `video.trim`, `video.poster`, `video.thumbnails`, `video.sprite`, `pdf.removePages`, `pdf.pages`). `video.resize` may omit `width`; height is scaled and the width stays even. Poster, thumbnail, and sprite operations are stored as versions and cannot be mixed with a resize, crop, or trim in the same custom preset.
+
+### Custom HLS presets (experimental)
+
+A custom preset may hold **one** `video.hls` operation ([options](hls.md#with-custom-options-the-videohls-transform-operation)), alone or together with `video.poster`, `video.thumbnails`, and `video.sprite`. It cannot be combined with `video.resize`, `video.crop`, or `video.trim`, and `version` must be absent or `hls`; anything else is `INVALID_CONFIG`. The package is always version `hls`. Stills are named like the built-in presets (`poster`, `thumb`, `sprite`, repeats `-2`, …) and run before the encode:
+
+```ts
+createFiles({
+  presets: {
+    'stream-kit': {
+      family: 'video',
+      operations: [
+        { op: 'video.hls', renditions: [360, 720] },
+        { op: 'video.poster', atPercent: 10, width: 640 },
+        { op: 'video.sprite', columns: 5, rows: 5, cellWidth: 160 },
+      ],
+    },
+  },
+});
+// versions: poster, sprite, sprite-vtt, sprite-json, hls
+```
+
+A preset whose only operation is `video.hls` runs as job type `hls`; a combined one runs as a `preset` job. `listPresets()` marks HLS presets `experimental: true`. HLS is experimental ([ADR 0036](../adr/0036-hls-output.md)).
 
 `filevora doctor` reports the default preset, the thumbnail width, and any custom names. `filevora init` writes `FILEVORA_DEFAULT_PRESET=web-optimized` and `FILEVORA_THUMBNAIL_WIDTH=480` into the env template.
 

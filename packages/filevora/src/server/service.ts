@@ -166,6 +166,7 @@ import type {
 import type { FileTransformInput } from '../transform/schema.js';
 import type { DoctorReport } from '../diagnostics/doctor.js';
 import {
+  combinedHlsPresetNames,
   isHlsOnlyPreset,
   listPresets,
   publishesHls,
@@ -1355,6 +1356,7 @@ export class FileService {
       retention: this.config.retention,
       uploadTtlSeconds: this.config.upload.ttlSeconds,
       ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+      hlsPresetNames: combinedHlsPresetNames(this.config.presets),
       purgeEmbeddings: true,
       dryRun: Boolean(input.dryRun),
       // No `remove` hook: cleanup deletes orphans through `storage` in batches.

@@ -10,7 +10,7 @@ import { createFiles } from 'filevora/server';
 import { createNextHandlers } from 'filevora/next';
 
 const files = createFiles();
-export const { GET, POST, PUT, PATCH, DELETE } = createNextHandlers({
+export const { GET, HEAD, POST, PUT, PATCH, DELETE } = createNextHandlers({
   files,
   health: true,
   basePath: '/api/files',
@@ -28,6 +28,8 @@ export const { GET, POST, PUT, PATCH, DELETE } = createNextHandlers({
   },
 });
 ```
+
+`createNextHandlers` also returns `HEAD` (since 1.4.0; the same handler). Exporting it is optional: Next.js answers `HEAD` with the `GET` handler when it is missing.
 
 ```ts
 // app/actions.ts

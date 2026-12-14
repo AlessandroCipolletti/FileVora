@@ -50,6 +50,11 @@ export async function runCleanup(input: {
   dryRun?: boolean;
   nowMs?: number;
   storage?: StorageDriver;
+  /**
+   * Custom presets that combine stills with `video.hls` (`combinedHlsPresetNames`):
+   * the stale HLS package sweep also visits files with one of these presets.
+   */
+  hlsPresetNames?: readonly string[];
   remove?: (key: string) => Promise<void>;
   /**
    * Prefer FileService.purgeFile so audit/delivery cache stay consistent.
@@ -112,6 +117,7 @@ export async function runCleanup(input: {
         storage: input.storage,
         now: new Date(now),
         ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+        ...(input.hlsPresetNames ? { presetNames: input.hlsPresetNames } : {}),
       }).catch(() => undefined);
       hlsPackagesDeleted = swept?.deletedPackages ?? 0;
     }

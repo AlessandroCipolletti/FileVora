@@ -28,8 +28,11 @@ export interface HlsSweepReport {
 
 /**
  * @experimental
- * Visit every live file that has an `hls` version row (any status) or an `hls`
- * job, `limit` files (default 200) per database page, and delete each package
+ * Visit every live file that has an `hls` version row (any status), an `hls`
+ * job, or a `files.preset` in `presetNames` (custom presets that combine stills
+ * with `video.hls` and run as `preset` jobs, so a crash during their first
+ * publish leaves neither a row nor an `hls` job), `limit` files (default 200)
+ * per database page, and delete each package
  * under `{tenant}/{fileId}_hls/` other than the current one. A package is kept
  * while a `hls`, `preset`, or `transform` job of the file is queued or running,
  * and while its newest object is younger than `graceMs` (default 1 hour; skipped
@@ -43,6 +46,8 @@ export async function sweepStaleHlsPackages(input: {
   graceMs?: number;
   tenantId?: string;
   dryRun?: boolean;
+  /** Preset names whose files are candidates even without an `hls` row or job. */
+  presetNames?: readonly string[];
 }): Promise<HlsSweepReport> {
   const page = Math.max(1, Math.floor(input.limit ?? DEFAULT_PAGE));
   const nowMs = (input.now ?? new Date()).getTime();
@@ -52,11 +57,12 @@ export async function sweepStaleHlsPackages(input: {
     deletedPackages: 0,
     deletedObjects: 0,
   };
+  const presetNames = [...new Set(input.presetNames ?? [])];
   let after = '';
   for (;;) {
     const params: unknown[] = [after];
     if (input.tenantId) params.push(input.tenantId);
-    params.push(HLS_VERSION_NAME, page);
+    params.push(HLS_VERSION_NAME, ...presetNames, page);
     const rows = await input.sql.all<{ id: string; tenant_id: string }>(
       `SELECT f.id, f.tenant_id FROM files f
        WHERE f.deleted_at IS NULL AND f.trashed_at IS NULL AND f.id > ?
@@ -64,6 +70,7 @@ export async function sweepStaleHlsPackages(input: {
          AND (
            EXISTS (SELECT 1 FROM variants v WHERE v.file_id = f.id AND v.name = ?)
            OR EXISTS (SELECT 1 FROM filevora_jobs j WHERE j.file_id = f.id AND j.type = 'hls')
+           ${presetNames.length > 0 ? `OR f.preset IN (${presetNames.map(() => '?').join(', ')})` : ''}
          )
        ORDER BY f.id
        LIMIT ?`,

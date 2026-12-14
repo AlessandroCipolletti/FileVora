@@ -43,7 +43,7 @@ The config is one object. `operations` is a list of discriminated steps. Unknown
 Valid operations depend on the sniffed original, not the filename:
 
 - `image/*`: `image.resize`, `image.crop`
-- `video/*`: `video.resize`, `video.crop`, `video.trim`, `video.poster`, `video.thumbnails`, `video.sprite`
+- `video/*`: `video.resize`, `video.crop`, `video.trim`, `video.poster`, `video.thumbnails`, `video.sprite`, `video.hls` (experimental)
 - `application/pdf`: `pdf.removePages`, `pdf.pages`, `pdf.text`
 - Office documents (Word, PowerPoint, Excel): `office.toPdf`
 - `audio/*`: `audio.transcode`, `audio.loudnorm`, `audio.waveform`, `audio.describe`
@@ -51,6 +51,22 @@ Valid operations depend on the sniffed original, not the filename:
 `pdf.pages` renders selected pages, or every page when `pages` is omitted, with Poppler's `pdftoppm`. `format` is `png`, `jpeg`, or `webp`. `dpi` is 36–300. `width` and `height` bound the image. Presets `pdf-pages` and `pdf-cover` do the same. A missing `pdftoppm` is `PROCESSOR_UNAVAILABLE`. Install Poppler (`poppler-utils` on Debian and Ubuntu, `brew install poppler` on macOS). Text extraction does not need it. More than 50 pages requires an explicit `pages` list.
 
 `video.poster`, `video.thumbnails`, and `video.sprite` publish versions on the same asset. They can be sent alone, or as the `poster`, `thumbnails`, and `sprites` presets. Mixing one of them with `video.resize`, `video.crop`, or `video.trim` is `TRANSFORM_REJECTED`. `video.poster` takes `atMs` or `atPercent`. `video.thumbnails` takes `count`, `intervalMs`, `atMs`, or `atPercent`. `video.sprite` takes `columns`, `rows`, and optional `cellWidth` and `intervalMs`, and also writes `{version}-vtt` (`text/vtt`) and `{version}-json`.
+
+`video.hls` (**experimental**, [ADR 0036](../../adr/0036-hls-output.md), guide [docs/hls.md](../hls.md)) encodes an HLS VOD package stored as the version `hls` on the same file (no new `fileId`; the original and other versions stay). It **must be the only operation** of the transform; anything next to it is `TRANSFORM_REJECTED` ("video.hls must be the only operation."). Send stills in a separate transform, or use a custom preset that combines them. Every key is optional and unknown keys are rejected:
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `renditions` | 1–6 even integers, 144–2160 (short side in pixels; larger than the source or `FILEVORA_VIDEO_MAX_OUTPUT_HEIGHT` are dropped) | `FILEVORA_HLS_RENDITIONS` (`360,480,720,1080`) |
+| `segmentSeconds` | integer 2–10 | `FILEVORA_HLS_SEGMENT_SECONDS` (`6`) |
+| `audio` | `shared` or `muxed` | `shared` |
+| `segmentFormat` | `fmp4` or `ts` | `fmp4` |
+| `bitrates` | object, key a 3–4 digit short side (`"720"`), value 100000–50000000 bps | `FILEVORA_HLS_BITRATES` over the built-in table |
+
+```json
+{ "operations": [{ "op": "video.hls", "renditions": [360, 720], "segmentSeconds": 4 }] }
+```
+
+Each `video.hls` transform runs as job type `hls` and always encodes a new package, which replaces the previous one atomically; old private HLS URLs then answer `DELIVERY_REVOKED`. The file's preset becomes `hls`, and a later `reprocessFile(id, { onlyFailed: false })` re-encodes with the same options. Read the URL with `files.getHlsUrl` or `versions.hls.url`; never sign `/content/:token` for `hls`.
 
 The source asset is read from the metadata database. A missing row is `FILE_NOT_FOUND`.
 

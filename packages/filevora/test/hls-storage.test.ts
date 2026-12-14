@@ -865,6 +865,72 @@ test(
 );
 
 test(
+  'the sweep finds an orphan left by the first publish of a combined custom preset',
+  SLOW,
+  async (t) => {
+    if (skipWithoutFfmpeg(t)) return;
+    const h = await harness({
+      presets: {
+        'stream-kit': {
+          family: 'video',
+          operations: [
+            { op: 'video.hls', renditions: [240] },
+            { op: 'video.poster' },
+          ],
+        },
+      },
+    });
+    try {
+      const file = await uploadVideo(h, media.land);
+      // A worker died during the first publish of the combined preset: its
+      // `preset` job is no longer active, no `hls` row and no `hls` job exist.
+      await h.sql.run('UPDATE files SET preset = ? WHERE id = ?', [
+        'stream-kit',
+        file.id,
+      ]);
+      const jobId = createId('job');
+      await insertJobRow(h.sql, {
+        id: jobId,
+        tenantId: file.tenant_id,
+        fileId: file.id,
+        type: 'preset',
+        maxAttempts: 1,
+      });
+      await touchJobRow(h.sql, jobId, { state: 'running' });
+      const orphan = `${hlsFilePrefix(file.tenant_id, file.id)}hlp_crashed/360p/seg_00000.m4s`;
+      await h.storage.putObject({
+        key: orphan,
+        body: Buffer.from('stale'),
+        contentType: 'video/iso.segment',
+      });
+      assert.deepEqual(await hlsRows(h, file.id), []);
+
+      // Without the preset names the file is not a candidate (pre-fix behaviour).
+      const blind = await sweepStaleHlsPackages({
+        sql: h.sql,
+        storage: h.storage,
+        graceMs: 0,
+      });
+      assert.equal(blind.checkedFiles, 0);
+
+      // The running `preset` job may still be writing: kept.
+      const busy = await h.testFiles.files.retentionSweep({}, h.ctx);
+      assert.equal(busy.hlsPackagesDeleted, 0);
+      assert.ok(await h.storage.headObject(orphan), 'an active job keeps it');
+
+      await touchJobRow(h.sql, jobId, { state: 'failed' });
+      // The emulator reports no modification time, so the grace period does
+      // not hold the package back once no job is active.
+      const report = await h.testFiles.files.retentionSweep({}, h.ctx);
+      assert.equal(report.hlsPackagesDeleted, 1);
+      assert.equal(await h.storage.headObject(orphan), null);
+    } finally {
+      await h.close();
+    }
+  },
+);
+
+test(
   'permanent delete removes every HLS package of the file',
   SLOW,
   async (t) => {

@@ -55,6 +55,20 @@ Trashing a file also rotates `url_salt` and invalidates the delivery cache, so H
 
 **S3 presigned caveat:** S3 cannot revoke an already-issued presigned URL before its TTL ends. Those URLs remain valid until expiry. Hosts that need instant cut-off should use proxy delivery (`signProxyUrl` / `POST /files/:id/proxy`) instead of direct S3 presigns.
 
+## HLS package tokens (experimental)
+
+HLS output ([docs/hls.md](hls.md), [ADR 0036](../adr/0036-hls-output.md)) is **experimental** and uses its own token type. One HLS master URL authorizes every playlist and segment of one package:
+
+- Private: `GET /content/hls/{token}/{path}`. The token is `base64url(payload).hmac` with payload `{ v, f: fileId, p: packageId, exp, s: url_salt, vis: visibility }`, signed with the first `FILEVORA_SIGNING_SECRET` key and verified against every key. The MAC input is prefixed with `filevora.hls.v1.`, so an HLS token is never accepted by `/content/:token` and a delivery token is never accepted by `/content/hls/…`.
+- Public: `GET /public/{fileId}/hls/{path}`, no token, no expiry, refused (`DELIVERY_PRIVATE`) unless the file is live and `public`.
+- The token is in the **path**, so the relative URIs inside the playlists resolve under it and playlists are never rewritten. HLS routes refuse any query string (`DELIVERY_NOT_FOUND`).
+- Lifetime: `hls.urlTtlSeconds` (`FILEVORA_HLS_URL_TTL_SECONDS`, default 14400, max 86400), or `expiresIn` on `files.getHlsUrl` (30–86400). It is longer than `FILEVORA_DELIVERY_URL_TTL_SECONDS` because a viewing session outlasts a download.
+- Minting uses the normal delivery path (`files.getHlsUrl`, or `getDeliveryUrls` / `POST /files/:fileId/delivery`, operation `delivery.sign`). The tenant always comes from the file row.
+
+Every HLS request re-checks the file: a changed salt (`revokeUrls`, restore), a changed visibility, or a replaced package (reprocess, `video.hls` transform) is `DELIVERY_REVOKED`; a trashed, deleted, or package-less file is `DELIVERY_NOT_FOUND`; an expired token is `DELIVERY_EXPIRED`. Visibility is part of the token, so `setVisibility` ends private HLS URLs even though it does not rotate the salt. `last_accessed_at` is set only when `master.m3u8` is fetched.
+
+With `hls.segmentDelivery: 'redirect'` (default) segments are `302` redirects to S3 presigned URLs valid `hls.segmentUrlTtlSeconds` (default 300 s); the same presigned caveat applies to those (below). `proxy` streams segments through Filevora and gives an instant cut-off. A `/content/:token` URL signed for the `hls` version answers `DELIVERY_NOT_FOUND`.
+
 ## What a client receives
 
 Private assets: progress events, webhooks, and the versions route return signed `/content` URLs. The original is an S3 presigned URL instead of a raw object URL. A URL with no signature cannot read the object. Cold `GET /content` and `GET /public` read the object through S3, including `Range`.

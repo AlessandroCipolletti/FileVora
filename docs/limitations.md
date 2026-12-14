@@ -24,3 +24,22 @@ Everything unsupported or out of scope in `filevora` is listed here. Trust [docs
 - **No raw shell or FFmpeg arguments:** Requests may only select built-in presets or allowlisted catalog transform operations.
 - **No bulk semantic reindex command:** Changing `FILEVORA_EMBEDDING_MODEL` requires re-running describe (`POST /files/:fileId/describe`) on existing assets.
 - **No binary downloads on install:** `ffmpeg`, `pdftoppm`, and `soffice` must be installed on the host when those features are used.
+
+## HLS output (experimental)
+
+HLS output ([docs/hls.md](hls.md), [ADR 0036](../adr/0036-hls-output.md)) is **experimental**: excluded from the 1.x semver promise; options, defaults, routes, and metadata may change in a minor release.
+
+- **VOD output only:** no HLS or DASH import, no live streaming or LL-HLS, no DASH output, no server-side ad insertion.
+- **No encryption or DRM:** no AES-128, SAMPLE-AES, FairPlay, or Widevine. Access control is the package-scoped URL token only.
+- **No I-frame playlists:** use the `sprites` preset (`sprite-vtt`) for scrubbing previews.
+- **No player:** no UI component and no React player hook; the host uses native HLS or hls.js.
+- **First audio track only;** subtitle and data tracks are not packaged. Audio-only sources fail with `HLS_UNSUPPORTED_SOURCE`.
+- **Ladder bounds:** at most 6 renditions, short side 144–2160, frame rate at most 60 fps. HDR and 10-bit sources become 8-bit `yuv420p` without tone mapping.
+- **Software encoding only** (`libx264 -preset veryfast`); no hardware encoders.
+- **Object count:** about `duration ÷ segmentSeconds` objects per rendition plus audio; a 2-hour video at 6 s with the default ladder is about 6 000 objects. Storage per video roughly doubles.
+- **Temp disk:** the worker downloads the whole original and keeps segments until they are uploaded; there is no backpressure on FFmpeg and `FILEVORA_WORKER_TEMP_MAX_BYTES` is not enforced for HLS.
+- **Encode time vs timeout:** the whole encode must fit in `FILEVORA_JOB_TIMEOUT_SECONDS`, and sources longer than `FILEVORA_VIDEO_MAX_DURATION_SECONDS` (default 600) are rejected. `filevora doctor` (`hls-limits`) estimates the timeout to set.
+- **No query strings on HLS URLs:** any query string is `DELIVERY_NOT_FOUND`.
+- **Stale-package sweep scope:** cleanup visits files with an `hls` version, an `hls` job, or a combined custom HLS preset as `files.preset`. A partial package from a crashed first publish of a combined preset whose file was then switched to another preset (and never got an `hls` version) stays in storage until the file is purged.
+- **Unsatisfiable `Range` in proxy mode** is `INVALID_CONFIG` (HTTP 500), as on `/content/:token`; there is no 416.
+- **Browser playback is not CI-tested:** HTTP semantics, playlist structure, and segment validity are.

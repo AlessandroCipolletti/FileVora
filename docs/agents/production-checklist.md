@@ -28,6 +28,21 @@ Verify every item below before serving production traffic with Filevora.
 - Tune `FILEVORA_WORKER_CONCURRENCY`, `FILEVORA_JOB_TIMEOUT_SECONDS`, and `FILEVORA_WORKER_TEMP_MAX_BYTES` for your host CPU, RAM, and scratch disk.
 - Confirm `ffmpeg`, `ffprobe`, `pdftoppm`, and `soffice` availability with `npx filevora doctor --json` if your workload uses video, audio, PDF page thumbnails, or Office conversion.
 
+## HLS output (experimental)
+
+Only when using `video-hls` / `video.hls` (**experimental**, [docs/agents/hls.md](hls.md)):
+
+- `npx filevora doctor --json`: `ffmpeg-hls` passes on every worker (FFmpeg 4.2+, 6.1+ recommended, `hls` muxer with fMP4, `libx264`, `aac`) and `hls-limits` passes for your longest allowed video.
+- Raise `FILEVORA_VIDEO_MAX_DURATION_SECONDS` (default 600) and `FILEVORA_JOB_TIMEOUT_SECONDS` together for long videos; use at least the value `hls-limits` names. A timeout is retried from the start up to `FILEVORA_JOB_MAX_ATTEMPTS` times, so a too-short timeout wastes whole encodes.
+- Worker sizing: each encode keeps several cores busy; set `FILEVORA_WORKER_CONCURRENCY` to what the machine can encode in parallel. Size `FILEVORA_WORKER_TEMP_DIR` for the largest original plus a segment backlog (`FILEVORA_WORKER_TEMP_MAX_BYTES` is not enforced for HLS).
+- Redirect mode (default `FILEVORA_HLS_SEGMENT_DELIVERY=redirect`): bucket CORS allows `GET` and `HEAD` from the player origin (`"*"` when the player page is on a different origin than the API; see [docs/hls.md](../hls.md#bucket-cors-for-redirect-mode)). Or set `proxy` and serve segment bytes through the API.
+- Your API's CORS middleware allows `GET`/`HEAD` on `/content/hls/*` and `/public/*/hls/*` when the player page is on another origin. Proxies and CDNs pass the path unchanged and add no query string.
+- TTLs: `FILEVORA_HLS_URL_TTL_SECONDS` (default 14400) covers your longest viewing session, or the player refreshes the master URL; keep `FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS` short (default 300), it bounds how long a revoked viewer can still fetch redirected segments.
+- Keep every signing secret that signed live HLS URLs in `FILEVORA_SIGNING_SECRET` for `FILEVORA_HLS_URL_TTL_SECONDS` after rotating, not only for the delivery TTL.
+- Storage cost: plan for roughly 2× stored bytes per HLS video and thousands of objects per long video (PUT, LIST, DELETE costs). HLS bytes show in `storage.versionBytes`, not in quotas.
+- Keep a worker running: its scheduled cleanup (every `FILEVORA_CLEANUP_INTERVAL_MINUTES`, all tenants) also sweeps stale HLS packages left by an interrupted publish. `npx filevora cleanup --tenant <id>` does the same for one tenant.
+- Do not raise CDN cache times above the response headers (public HLS: 60 s; private HLS: never in shared caches).
+
 ## Upload safety, retention, trash, and webhooks
 
 - Keep `FILEVORA_EXIF_STRIP=gps` (default) or `all` to strip location metadata from image derivatives.

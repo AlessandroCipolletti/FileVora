@@ -29,10 +29,28 @@ Filevora does not download binaries on install. `npx filevora doctor --json` che
 
 | Binary | Used for | Behavior when missing |
 | --- | --- | --- |
-| `ffmpeg` / `ffprobe` | Video transcoding, audio tools, video posters/thumbnails/sprites | `doctor` warns. Video and audio jobs fail with `FFMPEG_NOT_FOUND` or `PROCESSOR_UNAVAILABLE`. If FFmpeg lacks `libwebp`, `selectPosterEncoder` falls back to Sharp and `doctor` warns on `ffmpeg-webp`. |
+| `ffmpeg` / `ffprobe` | Video transcoding, audio tools, video posters/thumbnails/sprites, HLS output (experimental) | `doctor` warns. Video and audio jobs fail with `FFMPEG_NOT_FOUND` or `PROCESSOR_UNAVAILABLE`. If FFmpeg lacks `libwebp`, `selectPosterEncoder` falls back to Sharp and `doctor` warns on `ffmpeg-webp`. |
 | `pdftoppm` (Poppler) | PDF page thumbnails (`pdf.pages`, `pdf-pages`, `pdf-cover`) and page-1 normalize preview | `doctor` warns. Text extraction (`pdf.text`), merge, and split keep working. Page-image jobs fail with `PROCESSOR_UNAVAILABLE`. |
 | `soffice` (LibreOffice) | Office-to-PDF conversion | `doctor` warns. Office conversion jobs fail with `PROCESSOR_UNAVAILABLE`. |
 | `clamd` (ClamAV) | Optional malware scan when `FILEVORA_MALWARE_SCAN=clamav` | Disabled by default (`FILEVORA_MALWARE_SCAN=off`). When enabled and unreachable, uploads fail closed. |
+
+## HLS output (experimental)
+
+HLS output ([docs/hls.md](hls.md), [ADR 0036](../adr/0036-hls-output.md)) is **experimental**.
+
+**FFmpeg.** The worker's FFmpeg needs the `hls` muxer with the `fmp4` segment type, the `libx264` encoder, and the native `aac` encoder.
+
+| | Version | Basis |
+| --- | --- | --- |
+| Minimum | **4.2** | Feature analysis of FFmpeg's release-branch sources: fMP4 HLS segments and `temp_file` arrived in 3.4; `-var_stream_map` with `agroup:`, `-master_pl_name`, `independent_segments`, and `CODECS` in the master in 4.0; the `name:` and `default:yes` keys of `-var_stream_map` that Filevora uses in **4.2**. No older binary was run. |
+| Recommended | 6.1 or newer | Current distribution packages; FFmpeg 6.1 also fixed the master playlist `CODECS` for H.264 (Filevora fills `CODECS` itself, so older versions still produce a valid master). |
+| Tested | 9.1 (local development) and the `ffmpeg` package of the GitHub Actions Ubuntu runner (CI) | The FFmpeg-dependent HLS tests skip when `ffmpeg`/`ffprobe` are missing. |
+
+Distribution packages for reference: Ubuntu 20.04 ships 4.2, Debian 11 4.3, Ubuntu 22.04 4.4, Debian 12 5.1, Ubuntu 24.04 6.1. `npx filevora doctor --json` checks all of this on the actual binary (`ffmpeg-hls`, warn `DOCTOR_FFMPEG_HLS`): muxer, fMP4, `libx264`, `aac`, and version (git snapshots without a release number are judged by their libavformat version, 58.29 or newer). Filevora never downloads FFmpeg.
+
+**Players.** Packages are standard HLS VOD with fMP4 (CMAF) segments, H.264 High profile, and AAC-LC. They are meant for Safari and iOS native playback, hls.js 1.4 or newer, and video.js 8 (VHS). MPEG-TS segments (`segmentFormat: 'ts'`) and muxed audio are available for older players. Playlists are validated with `m3u8-parser` and segments with `ffprobe` in the tests; **playback in browsers and players is not tested automatically.**
+
+**Storage.** Redirect mode (default) needs `signDownload` (the S3 driver has it) and bucket CORS allowing `GET`/`HEAD` from the player's origin. HLS packages were tested on the in-process S3 emulator and MinIO.
 
 ## Optional external services
 

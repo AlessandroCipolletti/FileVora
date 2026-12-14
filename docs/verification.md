@@ -29,6 +29,22 @@ Tests use Node's built-in test runner (`node --test`) with TypeScript strip type
 - **Full Docker suite (recommended)**: `pnpm test:docker` starts Redis, MinIO (with buckets), PostgreSQL, and MySQL from `docker-compose.test.yml` (non-default host ports `16379`, `19000`, `15432`, `13306`), runs `pnpm test` with all networked service variables from `scripts/test-env.ts` so no networked test skips, and tears down the containers afterwards.
 - **Browser bundle check**: `packages/filevora/test/foundations.test.ts` bundles both `src/client/index.ts` and `dist/client/index.js` with esbuild and fails if any Node built-in is imported.
 
+## HLS output tests (experimental)
+
+HLS output ([docs/hls.md](hls.md)) is experimental. Its tests live in `packages/filevora/test/hls-*.test.ts` plus `storage-batch-delete.test.ts`:
+
+- `hls-ladder.test.ts` and `hls-config.test.ts`: pure (ladder, levels, bitrates, FFmpeg argument arrays, master playlist rendering, config and env validation).
+- `hls-encode.test.ts`, `hls-storage.test.ts`, `hls-preset.test.ts`, `hls-delivery.test.ts`, `hls-jobs.test.ts`, `hls-doctor-cli.test.ts`: need `ffmpeg` and `ffprobe` on `PATH` and **skip** without them. Inputs are generated at test time with FFmpeg `lavfi` (`testsrc2`, `sine`); nothing is committed. Playlists are parsed with `m3u8-parser` (dev dependency) and segments probed with `ffprobe`.
+- MinIO cases (`publish and switch on MinIO`, `HLS on MinIO: presigned redirects…`, `DeleteObjects removes 2500 keys on MinIO`) run when `FILEVORA_S3_ENDPOINT` is set (`pnpm test:docker` sets it); the PostgreSQL and MySQL concurrent-publish cases run when `FILEVORA_POSTGRES_URL` / `FILEVORA_MYSQL_URL` are set. Otherwise they skip and the in-process S3 emulator and SQLite cover the same paths.
+- CI installs FFmpeg from the Ubuntu runner's apt in the test jobs. Browser playback (hls.js, Safari) is **not** tested; HTTP semantics are.
+
+Run one file after `pnpm build`:
+
+```bash
+cd packages/filevora
+REDIS_URL=redis://127.0.0.1:16379 node --experimental-strip-types --test test/hls-delivery.test.ts
+```
+
 ## Runnable recipes
 
 ```bash

@@ -36,7 +36,9 @@ A worker DB write failure never crashes the job. Filevora emits a process warnin
 | Event log (`listEvents` / `watchEvents`) | **No** — versions keep name, mime, bytes, dimensions only |
 | Live webhook POST | **Yes** — unchanged `schemaVersion: 1` body |
 
-Consumers that need URLs call `getDeliveryUrls` / `POST /files/:fileId/delivery` with a fresh TTL. Deduplicate across channels with `eventId` / event `id` (they are the same).
+Consumers that need URLs call `getDeliveryUrls` / `POST /files/:fileId/delivery` with a fresh TTL.
+
+Experimental HLS output ([docs/hls.md](hls.md)): when a file has an HLS package, `versions.hls` in the webhook body carries the master playlist `url` (valid `hls.urlTtlSeconds`) and an additive `hls` object (`packageId`, `segmentSeconds`, `segmentFormat`, `audio`, `renditions`). Stored events keep the `hls` object without the URL. Deduplicate across channels with `eventId` / event `id` (they are the same).
 
 ## Cursor and ordering
 

@@ -76,6 +76,8 @@ Set `defaults.preset` or `FILEVORA_DEFAULT_PRESET` to `media-library` when the p
 
 Request those names in `signUrl`, `signProxyUrl`, and `mintDownloadTicket`. An unknown name is `DELIVERY_NOT_FOUND`. HEIC and HEIF are converted to PNG before the image ladder. If Sharp cannot decode them the job fails with `PROCESSOR_UNAVAILABLE`. A video container with no picture (microphone WebM) is encoded as audio. Pass `createFromUrl` one progressive http(s) file. Do not pass a YouTube watch page, an HLS playlist, or DASH. Resolve those to a file URL in the host first. The importer downloads the bytes and sniffs them. It does not extract a stream.
 
+`media-library` writes no HLS. For adaptive streaming of long videos, add the **experimental** `hls` version with `reprocessFile(fileId, { preset: 'video-hls' })` and play `versions.hls.url`; never sign `/content/:token` for `hls`. See [docs/agents/hls.md](hls.md).
+
 ## Product fields
 
 `attrs` are string keys on the asset. At most 64 keys, each value at most 4000 characters, 32 KB together. Keys must match `^[A-Za-z0-9_.:-]{1,64}$`. A key starting with `filevora` is rejected. Read them on `FileRecord.attrs`. Internal keys never appear there.

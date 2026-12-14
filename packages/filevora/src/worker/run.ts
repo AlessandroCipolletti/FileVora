@@ -22,7 +22,7 @@ import { publishNamedPreset } from '../presets/publish.js';
 import { HLS_JOB_TYPE, hlsJobOptions, stateAfterHlsStop } from '../hls/job.js';
 import { resolveHlsOptions } from '../hls/options.js';
 import { publishHlsPackage } from '../hls/publish.js';
-import { findPreset } from '../presets/catalog.js';
+import { combinedHlsPresetNames, findPreset } from '../presets/catalog.js';
 import {
   framePresetFromPayload,
   hlsPresetFromPayload,
@@ -342,6 +342,7 @@ async function executeJobInner(
         storage,
         retention: config.retention,
         uploadTtlSeconds: config.upload.ttlSeconds,
+        hlsPresetNames: combinedHlsPresetNames(config.presets),
         dryRun,
         purgeEmbeddings: true,
       });
