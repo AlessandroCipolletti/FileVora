@@ -33,6 +33,10 @@ import type { ResolvedTelemetry } from './types.js';
 export type { AttrInput } from './attributes.js';
 
 type SpanKindName = 'internal' | 'client' | 'producer' | 'consumer';
+
+/** `filevora.delivery.kind` values (D18). */
+export type TelemetryDeliveryKind =
+  'content' | 'proxy' | 'public' | 'redirect' | 'hls_playlist' | 'hls_segment';
 type AttrSource = AttrInput | (() => AttrInput);
 
 /** A span handed to instrumented code. All methods are safe no-ops when not recording. */
@@ -85,6 +89,16 @@ export interface Telemetry {
     attrs: AttrSource,
     fn: (span: TelemetrySpan) => Promise<T> | T,
   ): Promise<T>;
+  /**
+   * `filevora.delivery.serve` span (D8): reuses an active serve span (the
+   * HTTP handler's) so HTTP plus service give one span; otherwise starts one
+   * with `filevora.operation = delivery.sign` and the given kind.
+   */
+  serveSpan<T>(
+    kind: TelemetryDeliveryKind,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T>;
   /** Run `fn` with Filevora spans suppressed (SSE polling, HLS segment uploads). */
   suppressed<T>(fn: () => Promise<T> | T): Promise<T>;
   /** Set `http.route` on the host's active span (never on a Filevora span). */
@@ -110,7 +124,8 @@ const NOOP_SETTINGS: ResolvedTelemetry = Object.freeze({
   propagateWebhooks: false,
 });
 
-const NOOP_SPAN: TelemetrySpan = Object.freeze({
+/** The span handed out when nothing records. */
+export const NOOP_SPAN: TelemetrySpan = Object.freeze({
   recording: false,
   set() {},
   event() {},
@@ -132,6 +147,13 @@ export const NOOP_TELEMETRY: Telemetry = Object.freeze({
   },
   async operation<T>(
     _op: string,
+    _attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T> {
+    return fn(NOOP_SPAN);
+  },
+  async serveSpan<T>(
+    _kind: TelemetryDeliveryKind,
     _attrs: AttrSource,
     fn: (span: TelemetrySpan) => Promise<T> | T,
   ): Promise<T> {
@@ -169,6 +191,7 @@ function spanKind(api: OtelApi, kind: SpanKindName | undefined) {
 interface Keys {
   telemetry: symbol;
   operation: symbol;
+  serve: symbol;
   span: symbol;
   suppress: symbol;
 }
@@ -179,6 +202,7 @@ function contextKeys(api: OtelApi): Keys {
   keys ??= {
     telemetry: api.createContextKey('filevora.telemetry'),
     operation: api.createContextKey('filevora.telemetry.operation'),
+    serve: api.createContextKey('filevora.delivery.serve'),
     span: api.createContextKey('filevora.telemetry.span'),
     suppress: api.createContextKey('filevora.telemetry.suppress'),
   };
@@ -349,7 +373,7 @@ class OtelTelemetry implements Telemetry {
     fn: (span: TelemetrySpan) => Promise<T> | T,
     opts?: TelemetrySpanOptions,
   ): Promise<T> {
-    return this.start(name, attrs, fn, opts, false);
+    return this.start(name, attrs, fn, opts);
   }
 
   private async start<T>(
@@ -357,7 +381,7 @@ class OtelTelemetry implements Telemetry {
     attrs: AttrSource,
     fn: (span: TelemetrySpan) => Promise<T> | T,
     opts: TelemetrySpanOptions | undefined,
-    operation: boolean,
+    role?: 'operation' | 'serve',
   ): Promise<T> {
     const api = this.api;
     const parent = this.activeContext();
@@ -400,7 +424,7 @@ class OtelTelemetry implements Telemetry {
         .setSpan(parent, span)
         .setValue(this.keys.telemetry, this)
         .setValue(this.keys.span, wrapped);
-      if (operation) next = next.setValue(this.keys.operation, wrapped);
+      if (role) next = next.setValue(this.keys[role], wrapped);
       return next;
     });
     try {
@@ -448,12 +472,53 @@ class OtelTelemetry implements Telemetry {
       () => ({ 'filevora.operation': op, ...resolveAttrs(attrs) }),
       fn,
       undefined,
-      true,
+      'operation',
+    );
+  }
+
+  async serveSpan<T>(
+    kind: TelemetryDeliveryKind,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T> {
+    const ctx = this.activeContext();
+    const existing = ctx?.getValue(this.keys.serve) as
+      RecordingSpan | undefined;
+    // Same reuse rule as operations: the HTTP handler's serve span is reused
+    // by the service method it calls; an ended one never is.
+    if (
+      existing &&
+      !existing.ended &&
+      ctx?.getValue(this.keys.suppress) !== true
+    ) {
+      if (existing.recording) {
+        const input = safe(() => resolveAttrs(attrs));
+        if (input) existing.set(input);
+      }
+      return fn(existing);
+    }
+    return this.start(
+      'filevora.delivery.serve',
+      () => ({
+        'filevora.operation': 'delivery.sign',
+        'filevora.delivery.kind': kind,
+        ...resolveAttrs(attrs),
+      }),
+      fn,
+      undefined,
+      'serve',
     );
   }
 
   async suppressed<T>(fn: () => Promise<T> | T): Promise<T> {
     const parent = this.activeContext();
+    // Already suppressed (HLS segments: HTTP route, then service): no new context.
+    if (
+      parent?.getValue(this.keys.suppress) === true &&
+      parent.getValue(this.keys.telemetry) === this
+    ) {
+      return fn();
+    }
     const ctx = safe(() =>
       parent
         ?.setValue(this.keys.suppress, true)

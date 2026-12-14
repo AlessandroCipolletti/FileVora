@@ -93,6 +93,7 @@ import {
 } from '../metadata/version-columns.js';
 import {
   assertHlsSubPath,
+  isPlaylist,
   loadHlsTarget,
   openHlsObject,
   type HlsTarget,
@@ -185,9 +186,11 @@ import {
 import { toAssetInfo } from './asset-info.js';
 import { fileKindOf, hostnameOnly } from '../telemetry/attributes.js';
 import {
+  NOOP_SPAN,
   telemetryFor,
   type AttrInput,
   type Telemetry,
+  type TelemetrySpan,
 } from '../telemetry/index.js';
 
 export interface RequestContext {
@@ -242,6 +245,25 @@ export interface OpenedContent {
   fileName: string;
   /** `attachment` forces a download. `inline` is for proxy playback. */
   disposition?: 'inline' | 'attachment';
+}
+
+/** HLS segment or init file with `segmentSpans` off: served without spans (D14). */
+function quietSegment(tel: Telemetry, subPath: unknown): boolean {
+  return (
+    !tel.settings.segmentSpans &&
+    !(typeof subPath === 'string' && isPlaylist(subPath))
+  );
+}
+
+/** Serve-span numbers: the response `Content-Length`, never headers or names. */
+function servedBytes(
+  opened: OpenedContent,
+  range: { start: number; end?: number } | undefined,
+): AttrInput {
+  return {
+    'filevora.delivery.range': Boolean(range),
+    'filevora.bytes': range ? opened.end - opened.start + 1 : opened.total,
+  };
 }
 
 export interface WatchProgressOptions {
@@ -503,7 +525,7 @@ export class FileService {
     baseUrl: string,
     ctx: RequestContext,
   ): Promise<ProgressEvent['versions']> {
-    const delivery = await this.getDeliveryUrls(fileId, { baseUrl }, ctx);
+    const delivery = await this.mintDeliveryUrls(fileId, { baseUrl }, ctx);
     const versions: NonNullable<ProgressEvent['versions']> = {};
     if (delivery.original) {
       versions._original = {
@@ -596,7 +618,7 @@ export class FileService {
     input: { delayMs?: number; transforms?: MediaTransform[] },
     ctx: RequestContext,
   ): Promise<ProcessingJob> {
-    const record = await this.get(fileId, ctx);
+    const record = await this.readFile(fileId, ctx);
     if (input.delayMs !== undefined && this.config.env !== 'test') {
       throw fail('INVALID_RECIPE', {
         message: 'delayMs is only available when env is test.',
@@ -1032,7 +1054,7 @@ export class FileService {
     }
     await this.finishDescribe(session.file_id);
     await this.bumpUsageCache(ctx.principal.tenantId);
-    return this.get(session.file_id, ctx);
+    return this.readFile(session.file_id, ctx);
   }
 
   /** Merge PDF assets into one new PDF. The sources stay in place. */
@@ -1069,7 +1091,7 @@ export class FileService {
     }
     let estimateBytes = 0;
     for (const assetId of assetIds) {
-      const record = await this.get(assetId, ctx);
+      const record = await this.readFile(assetId, ctx);
       if (record.detectedMime !== 'application/pdf') {
         throw fail('TRANSFORM_REJECTED', {
           message: `File ${assetId} is not a PDF.`,
@@ -1141,7 +1163,7 @@ export class FileService {
     fileIds: string[];
     jobId: string;
   }> {
-    const source = await this.get(assetId, ctx);
+    const source = await this.readFile(assetId, ctx);
     if (source.detectedMime !== 'application/pdf') {
       throw fail('TRANSFORM_REJECTED', {
         message: 'Split applies to PDF assets.',
@@ -1475,7 +1497,7 @@ export class FileService {
   }
 
   async touch(fileId: string, ctx: RequestContext): Promise<void> {
-    await this.get(fileId, ctx);
+    await this.readFile(fileId, ctx);
     const now = nowIso();
     await (
       await this.db()
@@ -1611,7 +1633,7 @@ export class FileService {
     },
     ctx: RequestContext,
   ) {
-    const record = await this.get(fileId, ctx);
+    const record = await this.readFile(fileId, ctx);
     const row = await (
       await this.db()
     ).get<FileRow>('SELECT * FROM files WHERE id = ? AND tenant_id = ?', [
@@ -1922,7 +1944,7 @@ export class FileService {
     } = {},
     ctx: RequestContext,
   ): Promise<import('../types/index.js').JobSummary> {
-    const record = await this.get(fileId, ctx);
+    const record = await this.readFile(fileId, ctx);
     const state = record.processingState;
     if (
       state !== 'failed' &&
@@ -2424,7 +2446,7 @@ export class FileService {
     ctx: RequestContext,
     opts?: { baseUrl?: string },
   ): Promise<ProgressEvent> {
-    const record = await this.get(fileId, ctx);
+    const record = await this.readFile(fileId, ctx);
     const jobId = record.metadata.filevoraJobId ?? null;
     const errorCode =
       record.metadata.filevoraImportError ??
@@ -2888,7 +2910,7 @@ export class FileService {
       this.remoteProgress.delete(fileId);
     });
     await this.bumpUsageCache(ctx.principal.tenantId);
-    return this.get(fileId, ctx);
+    return this.readFile(fileId, ctx);
   }
 
   private async finishRemote(
@@ -3215,7 +3237,7 @@ export class FileService {
     }
     await this.finishDescribe(session.file_id);
     await this.bumpUsageCache(ctx.principal.tenantId);
-    return this.get(session.file_id, ctx);
+    return this.readFile(session.file_id, ctx);
   }
 
   async getUpload(id: string, ctx: RequestContext): Promise<Upload> {
@@ -3325,7 +3347,8 @@ export class FileService {
       'filevora.upload.mode': sessionUploadMode(session.transport),
       'filevora.file.id': session.file_id,
     });
-    if (session.status === 'verified') return this.get(session.file_id, ctx);
+    if (session.status === 'verified')
+      return this.readFile(session.file_id, ctx);
     await this.assertSessionOpen(session);
     if (session.transport === 's3-multipart')
       return this.completeS3(session, input, ctx);
@@ -3473,7 +3496,7 @@ export class FileService {
     }
     await this.finishDescribe(session.file_id);
     await this.bumpUsageCache(ctx.principal.tenantId);
-    return this.get(session.file_id, ctx);
+    return this.readFile(session.file_id, ctx);
   }
 
   async abortUpload(sessionId: string, ctx: RequestContext): Promise<void> {
@@ -3528,6 +3551,22 @@ export class FileService {
     ctx: RequestContext,
     opts?: GetFileOptions & { detailed?: boolean },
   ): Promise<FileRecord> {
+    // Public entry point only: service methods and background work call the
+    // private `readFile`, so a `get` never nests a `file.read` span inside
+    // another operation or a worker job.
+    return this.traced(
+      ctx,
+      'file.read',
+      () => ({ 'filevora.file.id': fileId }),
+      () => this.readFile(fileId, ctx, opts),
+    );
+  }
+
+  private async readFile(
+    fileId: string,
+    ctx: RequestContext,
+    opts?: GetFileOptions & { detailed?: boolean },
+  ): Promise<FileRecord> {
     const visibility = opts?.includeTrashed
       ? NOT_TOMBSTONE_PREDICATE
       : LIVE_FILE_PREDICATE;
@@ -3563,6 +3602,16 @@ export class FileService {
     ctx: RequestContext,
     opts?: GetFileOptions,
   ): Promise<FileRecord[]> {
+    return this.traced(ctx, 'file.read', {}, () =>
+      this.readMany(assetIds, ctx, opts),
+    );
+  }
+
+  private async readMany(
+    assetIds: string[],
+    ctx: RequestContext,
+    opts?: GetFileOptions,
+  ): Promise<FileRecord[]> {
     const ids = Array.isArray(assetIds) ? assetIds : [];
     const detailed = ids.length <= SUMMARY_BATCH_CAP;
     const assets: FileRecord[] = [];
@@ -3570,7 +3619,7 @@ export class FileService {
       if (typeof id !== 'string') continue;
       try {
         assets.push(
-          await this.get(id, ctx, {
+          await this.readFile(id, ctx, {
             detailed,
             ...(opts?.includeTrashed ? { includeTrashed: true } : {}),
           }),
@@ -3587,7 +3636,7 @@ export class FileService {
     query: { limit?: number; cursor?: string },
     ctx: RequestContext,
   ): Promise<{ fileIds: string[]; nextCursor: string | null }> {
-    const page = await this.list(query, ctx);
+    const page = await this.listPage(query, ctx);
     return {
       fileIds: page.items.map((item) => item.id),
       nextCursor: page.nextCursor,
@@ -3595,6 +3644,13 @@ export class FileService {
   }
 
   async list(
+    query: ListQueryInput,
+    ctx: RequestContext,
+  ): Promise<Page<FileRecord>> {
+    return this.traced(ctx, 'file.list', {}, () => this.listPage(query, ctx));
+  }
+
+  private async listPage(
     query: ListQueryInput,
     ctx: RequestContext,
   ): Promise<Page<FileRecord>> {
@@ -3624,6 +3680,18 @@ export class FileService {
    * @experimental Shipped and tested, but excluded from the 1.0 semver stability promise.
    */
   async semanticSearch(
+    input: SemanticSearchFilesInput,
+    ctx: RequestContext,
+  ): Promise<SemanticSearchFilesPage> {
+    // Never the query text; only the result count.
+    return this.traced(ctx, 'file.list', {}, async () => {
+      const page = await this.searchSemantic(input, ctx);
+      this.tel.setAttributes({ 'filevora.count': page.items.length });
+      return page;
+    });
+  }
+
+  private async searchSemantic(
     input: SemanticSearchFilesInput,
     ctx: RequestContext,
   ): Promise<SemanticSearchFilesPage> {
@@ -3846,7 +3914,7 @@ export class FileService {
     );
     if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
     if (row.trashed_at) {
-      return this.get(fileId, ctx, { includeTrashed: true });
+      return this.readFile(fileId, ctx, { includeTrashed: true });
     }
     if (row.upload_state !== 'verified') {
       throw fail('TRASH_INCOMPLETE_UPLOAD', {
@@ -3909,7 +3977,7 @@ export class FileService {
       await this.cancelJobsForTrashedFile(row, ctx);
       await this.deliverLifecycleEvent(trashedEvent);
     }
-    return this.get(fileId, ctx, { includeTrashed: true });
+    return this.readFile(fileId, ctx, { includeTrashed: true });
   }
 
   async restore(fileId: string, ctx: RequestContext): Promise<FileRecord> {
@@ -3920,7 +3988,7 @@ export class FileService {
     );
     if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
     if (!row.trashed_at) {
-      return this.get(fileId, ctx);
+      return this.readFile(fileId, ctx);
     }
     const now = nowIso();
     if (row.purge_after && now >= row.purge_after) {
@@ -3974,7 +4042,7 @@ export class FileService {
       await this.resumeProcessingAfterRestore(fileId, ctx);
       await this.deliverLifecycleEvent(restoredEvent);
     }
-    return this.get(fileId, ctx);
+    return this.readFile(fileId, ctx);
   }
 
   async purge(fileId: string, ctx: RequestContext): Promise<void> {
@@ -4263,7 +4331,20 @@ export class FileService {
     input: { expiresInSeconds?: number; baseUrl: string; proxy?: boolean },
     ctx: RequestContext,
   ): Promise<DeliveryResult> {
-    const record = await this.get(fileId, ctx);
+    return this.traced(
+      ctx,
+      'delivery.sign',
+      () => ({ 'filevora.file.id': fileId }),
+      () => this.mintDeliveryUrls(fileId, input, ctx),
+    );
+  }
+
+  private async mintDeliveryUrls(
+    fileId: string,
+    input: { expiresInSeconds?: number; baseUrl: string; proxy?: boolean },
+    ctx: RequestContext,
+  ): Promise<DeliveryResult> {
+    const record = await this.readFile(fileId, ctx);
     if (record.uploadState !== 'verified' || !record.checksum)
       throw fail('NOT_FOUND');
     await (
@@ -4294,6 +4375,7 @@ export class FileService {
     const cached = cacheable
       ? await readDeliveryCache<DeliveryResult>(cacheKey)
       : null;
+    this.tel.setAttributes({ 'filevora.delivery.cache_hit': Boolean(cached) });
     if (cached) return cached;
     const exp = Math.floor(Date.now() / 1000) + ttl;
     const base = input.baseUrl.replace(/\/$/, '');
@@ -4394,7 +4476,31 @@ export class FileService {
     range?: { start: number; end?: number },
     ip?: string,
   ): Promise<OpenedContent> {
+    // Telemetry (ADR 0037): one `filevora.delivery.serve` span, the HTTP
+    // handler's when it is active. Never the token, IP, or filename.
+    const tel = this.tel;
+    if (!tel.active) return this.readOriginal(token, range, ip, NOOP_SPAN);
+    return tel.serveSpan('content', {}, async (span) => {
+      const opened = await this.readOriginal(token, range, ip, span);
+      if (span.recording) span.set(servedBytes(opened, range));
+      return opened;
+    });
+  }
+
+  private async readOriginal(
+    token: string,
+    range: { start: number; end?: number } | undefined,
+    ip: string | undefined,
+    span: TelemetrySpan,
+  ): Promise<OpenedContent> {
     const claims = verifyDeliveryToken(token, this.signingKeys());
+    if (span.recording) {
+      span.set({
+        'filevora.file.id': claims.fileId,
+        'filevora.delivery.kind':
+          claims.disposition === 'inline' ? 'proxy' : 'content',
+      });
+    }
     if (claims.ip && claims.ip !== ip) {
       throw fail('DELIVERY_IP_DENIED', {
         message: `This URL is bound to ${claims.ip}.`,
@@ -4438,6 +4544,24 @@ export class FileService {
     version: string,
     range?: { start: number; end?: number },
   ): Promise<OpenedContent> {
+    const tel = this.tel;
+    if (!tel.active) return this.readPublic(assetId, version, range);
+    return tel.serveSpan(
+      'public',
+      () => ({ 'filevora.file.id': assetId }),
+      async (span) => {
+        const opened = await this.readPublic(assetId, version, range);
+        if (span.recording) span.set(servedBytes(opened, range));
+        return opened;
+      },
+    );
+  }
+
+  private async readPublic(
+    assetId: string,
+    version: string,
+    range: { start: number; end?: number } | undefined,
+  ): Promise<OpenedContent> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       `SELECT * FROM files WHERE id = ? AND ${LIVE_FILE_PREDICATE}`,
@@ -4478,8 +4602,29 @@ export class FileService {
     subPath: string,
     range?: { start: number; end?: number },
   ): Promise<HlsDeliveryResult> {
+    const tel = this.tel;
+    if (!tel.active) {
+      return this.openHlsByToken(token, subPath, range, NOOP_SPAN);
+    }
+    if (quietSegment(tel, subPath)) {
+      return tel.suppressed(() =>
+        this.openHlsByToken(token, subPath, range, NOOP_SPAN),
+      );
+    }
+    return this.serveHlsTraced(tel, subPath, range, null, (span) =>
+      this.openHlsByToken(token, subPath, range, span),
+    );
+  }
+
+  private async openHlsByToken(
+    token: string,
+    subPath: string,
+    range: { start: number; end?: number } | undefined,
+    span: TelemetrySpan,
+  ): Promise<HlsDeliveryResult> {
     assertHlsSubPath(subPath);
     const claims = verifyHlsToken(token, this.signingKeys());
+    if (span.recording) span.set({ 'filevora.file.id': claims.fileId });
     const target = await loadHlsTarget(await this.db(), claims.fileId);
     if (!target) throw fail('DELIVERY_NOT_FOUND');
     if (
@@ -4512,6 +4657,51 @@ export class FileService {
     subPath: string,
     range?: { start: number; end?: number },
   ): Promise<HlsDeliveryResult> {
+    const tel = this.tel;
+    if (!tel.active) return this.openHlsByFile(fileId, subPath, range);
+    if (quietSegment(tel, subPath)) {
+      return tel.suppressed(() => this.openHlsByFile(fileId, subPath, range));
+    }
+    return this.serveHlsTraced(tel, subPath, range, fileId, () =>
+      this.openHlsByFile(fileId, subPath, range),
+    );
+  }
+
+  /**
+   * `filevora.delivery.serve` span for one HLS object (D14): playlists always,
+   * segments and init files only with `telemetry.segmentSpans` (otherwise the
+   * callers run them suppressed through `quietSegment`, no span and no child
+   * spans). Applies to direct SDK calls as well as the HTTP routes.
+   */
+  private serveHlsTraced(
+    tel: Telemetry,
+    subPath: unknown,
+    range: { start: number; end?: number } | undefined,
+    fileId: string | null,
+    run: (span: TelemetrySpan) => Promise<HlsDeliveryResult>,
+  ): Promise<HlsDeliveryResult> {
+    const playlist = typeof subPath === 'string' && isPlaylist(subPath);
+    return tel.serveSpan(
+      playlist ? 'hls_playlist' : 'hls_segment',
+      () => ({ 'filevora.file.id': fileId }),
+      async (span) => {
+        const result = await run(span);
+        if (span.recording && result.kind === 'body') {
+          span.set({
+            'filevora.delivery.range': Boolean(range) && !playlist,
+            'filevora.bytes': result.contentLength,
+          });
+        }
+        return result;
+      },
+    );
+  }
+
+  private async openHlsByFile(
+    fileId: string,
+    subPath: string,
+    range: { start: number; end?: number } | undefined,
+  ): Promise<HlsDeliveryResult> {
     assertHlsSubPath(subPath);
     const target = await loadHlsTarget(await this.db(), fileId);
     if (!target || target.visibility !== 'public') {
@@ -4540,7 +4730,23 @@ export class FileService {
     options: { expiresIn?: number; baseUrl?: string } = {},
     ctx: RequestContext,
   ): Promise<HlsUrlResult> {
-    const record = await this.get(fileId, ctx);
+    return this.traced(
+      ctx,
+      'delivery.sign',
+      () => ({
+        'filevora.file.id': fileId,
+        'filevora.delivery.kind': 'hls_playlist',
+      }),
+      () => this.signHlsUrl(fileId, options, ctx),
+    );
+  }
+
+  private async signHlsUrl(
+    fileId: string,
+    options: { expiresIn?: number; baseUrl?: string },
+    ctx: RequestContext,
+  ): Promise<HlsUrlResult> {
+    const record = await this.readFile(fileId, ctx);
     const target = await loadHlsTarget(await this.db(), record.id);
     if (!target?.packageId) throw fail('NOT_FOUND', { message: NO_HLS });
     const ttl = options.expiresIn ?? this.config.hls.urlTtlSeconds;
@@ -4573,7 +4779,19 @@ export class FileService {
 
   /** @experimental HLS output (ADR 0030). Package metadata, without URLs or keys. */
   async getHlsInfo(fileId: string, ctx: RequestContext): Promise<HlsInfo> {
-    const record = await this.get(fileId, ctx);
+    return this.traced(
+      ctx,
+      'file.read',
+      () => ({ 'filevora.file.id': fileId }),
+      () => this.readHlsInfo(fileId, ctx),
+    );
+  }
+
+  private async readHlsInfo(
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<HlsInfo> {
+    const record = await this.readFile(fileId, ctx);
     const sql = await this.db();
     const row = await sql.get<{
       bytes: number;
@@ -4629,7 +4847,21 @@ export class FileService {
     },
     ctx: RequestContext,
   ): Promise<{ url: string; expiresAt: string }> {
-    await this.get(assetId, ctx);
+    // `download` (a filename) and `ip` go into the token, never into telemetry.
+    return this.traced(
+      ctx,
+      'delivery.sign',
+      () => ({ 'filevora.file.id': assetId }),
+      () => this.signContentUrl(assetId, options, ctx),
+    );
+  }
+
+  private async signContentUrl(
+    assetId: string,
+    options: Parameters<FileService['signUrl']>[1],
+    ctx: RequestContext,
+  ): Promise<{ url: string; expiresAt: string }> {
+    await this.readFile(assetId, ctx);
     const row = await (
       await this.db()
     ).get<FileRow>('SELECT * FROM files WHERE id = ?', [assetId]);
@@ -4668,7 +4900,22 @@ export class FileService {
     ctx: RequestContext,
     mode: 'merge' | 'replace' = 'merge',
   ): Promise<FileRecord> {
-    await this.get(assetId, ctx);
+    // Attribute keys and values are never telemetry attributes.
+    return this.traced(
+      ctx,
+      'file.visibility',
+      () => ({ 'filevora.file.id': assetId }),
+      () => this.storeAttrs(assetId, attrs, ctx, mode),
+    );
+  }
+
+  private async storeAttrs(
+    assetId: string,
+    attrs: Record<string, string>,
+    ctx: RequestContext,
+    mode: 'merge' | 'replace',
+  ): Promise<FileRecord> {
+    await this.readFile(assetId, ctx);
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       'SELECT metadata_json FROM files WHERE id = ?',
@@ -4687,7 +4934,7 @@ export class FileService {
       'UPDATE files SET metadata_json = ?, updated_at = ? WHERE id = ?',
       [JSON.stringify(next), nowIso(), assetId],
     );
-    return this.get(assetId, ctx);
+    return this.readFile(assetId, ctx);
   }
 
   async replaceTags(
@@ -4695,7 +4942,31 @@ export class FileService {
     tags: Array<{ tag: string; category?: string }>,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    await this.get(assetId, ctx);
+    return this.tagsOperation(assetId, ctx, () =>
+      this.storeReplacedTags(assetId, tags, ctx),
+    );
+  }
+
+  /** `file.visibility` span for the tag, favorite, and library-hidden writes. Never tag values. */
+  private tagsOperation(
+    assetId: string,
+    ctx: RequestContext,
+    fn: () => Promise<FileRecord>,
+  ): Promise<FileRecord> {
+    return this.traced(
+      ctx,
+      'file.visibility',
+      () => ({ 'filevora.file.id': assetId }),
+      fn,
+    );
+  }
+
+  private async storeReplacedTags(
+    assetId: string,
+    tags: Array<{ tag: string; category?: string }>,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    await this.readFile(assetId, ctx);
     const normalized = normaliseManualTags(tags);
     const sql = await this.db();
     await sql.transaction(async () => {
@@ -4710,7 +4981,7 @@ export class FileService {
         );
       }
     });
-    return this.get(assetId, ctx);
+    return this.readFile(assetId, ctx);
   }
 
   async addTags(
@@ -4718,7 +4989,17 @@ export class FileService {
     tags: Array<{ tag: string; category?: string }>,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    await this.get(assetId, ctx);
+    return this.tagsOperation(assetId, ctx, () =>
+      this.storeAddedTags(assetId, tags, ctx),
+    );
+  }
+
+  private async storeAddedTags(
+    assetId: string,
+    tags: Array<{ tag: string; category?: string }>,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    await this.readFile(assetId, ctx);
     const sql = await this.db();
     for (const tag of normaliseManualTags(tags)) {
       await sql
@@ -4733,7 +5014,7 @@ export class FileService {
           );
         });
     }
-    return this.get(assetId, ctx);
+    return this.readFile(assetId, ctx);
   }
 
   async removeTags(
@@ -4741,7 +5022,17 @@ export class FileService {
     tags: Array<{ tag: string; category?: string }>,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    await this.get(assetId, ctx);
+    return this.tagsOperation(assetId, ctx, () =>
+      this.storeRemovedTags(assetId, tags, ctx),
+    );
+  }
+
+  private async storeRemovedTags(
+    assetId: string,
+    tags: Array<{ tag: string; category?: string }>,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    await this.readFile(assetId, ctx);
     const sql = await this.db();
     for (const tag of normaliseManualTags(tags)) {
       await sql.run(
@@ -4749,7 +5040,7 @@ export class FileService {
         [assetId, tag.category, tag.tag],
       );
     }
-    return this.get(assetId, ctx);
+    return this.readFile(assetId, ctx);
   }
 
   async setFavorite(
@@ -4757,7 +5048,17 @@ export class FileService {
     favorite: boolean,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    await this.get(assetId, ctx);
+    return this.tagsOperation(assetId, ctx, () =>
+      this.storeFavorite(assetId, favorite, ctx),
+    );
+  }
+
+  private async storeFavorite(
+    assetId: string,
+    favorite: boolean,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    await this.readFile(assetId, ctx);
     const sql = await this.db();
     if (favorite) {
       await sql
@@ -4772,7 +5073,7 @@ export class FileService {
         [ctx.principal.tenantId, ctx.principal.id, assetId],
       );
     }
-    return this.get(assetId, ctx);
+    return this.readFile(assetId, ctx);
   }
 
   async setLibraryHidden(
@@ -4780,7 +5081,17 @@ export class FileService {
     hidden: boolean,
     ctx: RequestContext,
   ): Promise<FileRecord> {
-    await this.get(assetId, ctx);
+    return this.tagsOperation(assetId, ctx, () =>
+      this.storeLibraryHidden(assetId, hidden, ctx),
+    );
+  }
+
+  private async storeLibraryHidden(
+    assetId: string,
+    hidden: boolean,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    await this.readFile(assetId, ctx);
     await (
       await this.db()
     ).run('UPDATE files SET library_hidden = ?, updated_at = ? WHERE id = ?', [
@@ -4788,7 +5099,7 @@ export class FileService {
       nowIso(),
       assetId,
     ]);
-    return this.get(assetId, ctx);
+    return this.readFile(assetId, ctx);
   }
 
   async createTextFile(
@@ -4866,7 +5177,7 @@ export class FileService {
       ]);
     });
     await this.bumpUsageCache(ctx.principal.tenantId);
-    return this.get(fileId, ctx);
+    return this.readFile(fileId, ctx);
   }
 
   /** Always an HMAC URL on this service, never an S3 presign. */
@@ -4875,7 +5186,20 @@ export class FileService {
     options: { version?: string; expiresIn?: number; baseUrl?: string } = {},
     ctx: RequestContext,
   ): Promise<{ url: string; expiresAt: string }> {
-    return this.signUrl(assetId, { ...options, disposition: 'inline' }, ctx);
+    return this.traced(
+      ctx,
+      'delivery.sign',
+      () => ({
+        'filevora.file.id': assetId,
+        'filevora.delivery.kind': 'proxy',
+      }),
+      () =>
+        this.signContentUrl(
+          assetId,
+          { ...options, disposition: 'inline' },
+          ctx,
+        ),
+    );
   }
 
   async mintDownloadTicket(
@@ -4888,14 +5212,31 @@ export class FileService {
     } = {},
     ctx: RequestContext,
   ): Promise<{ url: string; expiresAt: string }> {
-    const record = await this.get(assetId, ctx);
+    // The `filename` option goes into the token claims only.
+    return this.traced(
+      ctx,
+      'delivery.sign',
+      () => ({
+        'filevora.file.id': assetId,
+        'filevora.delivery.kind': 'content',
+      }),
+      () => this.signDownloadTicket(assetId, options, ctx),
+    );
+  }
+
+  private async signDownloadTicket(
+    assetId: string,
+    options: NonNullable<Parameters<FileService['mintDownloadTicket']>[1]>,
+    ctx: RequestContext,
+  ): Promise<{ url: string; expiresAt: string }> {
+    const record = await this.readFile(assetId, ctx);
     const ttl = options.expiresIn ?? 120;
     if (ttl < 30 || ttl > 600) {
       throw fail('INVALID_CONFIG', {
         message: 'Download tickets last between 30 and 600 seconds.',
       });
     }
-    return this.signUrl(
+    return this.signContentUrl(
       assetId,
       {
         version: options.version,
@@ -4913,12 +5254,26 @@ export class FileService {
     visibility: Visibility,
     ctx: RequestContext,
   ): Promise<FileRecord> {
+    // The visibility value is not a telemetry attribute.
+    return this.traced(
+      ctx,
+      'file.visibility',
+      () => ({ 'filevora.file.id': assetId }),
+      () => this.storeVisibility(assetId, visibility, ctx),
+    );
+  }
+
+  private async storeVisibility(
+    assetId: string,
+    visibility: Visibility,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
     if (visibility !== 'public' && visibility !== 'private') {
       throw fail('INVALID_CONFIG', {
         message: 'visibility must be public or private.',
       });
     }
-    await this.get(assetId, ctx);
+    await this.readFile(assetId, ctx);
     const next = this.resolveVisibility(visibility);
     await (
       await this.db()
@@ -4928,14 +5283,26 @@ export class FileService {
       assetId,
     ]);
     await invalidateDeliveryCache(ctx.principal.tenantId, assetId);
-    return this.get(assetId, ctx);
+    return this.readFile(assetId, ctx);
   }
 
   async revokeUrls(
     assetId: string,
     ctx: RequestContext,
   ): Promise<{ fileId: string; revoked: true }> {
-    await this.get(assetId, ctx);
+    return this.traced(
+      ctx,
+      'delivery.revoke',
+      () => ({ 'filevora.file.id': assetId }),
+      () => this.rotateUrlSalt(assetId, ctx),
+    );
+  }
+
+  private async rotateUrlSalt(
+    assetId: string,
+    ctx: RequestContext,
+  ): Promise<{ fileId: string; revoked: true }> {
+    await this.readFile(assetId, ctx);
     await (
       await this.db()
     ).run('UPDATE files SET url_salt = ?, updated_at = ? WHERE id = ?', [
@@ -5245,14 +5612,14 @@ export class FileService {
       'process.request',
       () => ({ 'filevora.file.id': fileId }),
       async () => {
-        await this.get(fileId, ctx);
+        await this.readFile(fileId, ctx);
         describeIntent(true, this.config);
         await this.markDescribe(fileId);
         await this.finishDescribe(fileId, {
           retrigger: true,
           requestedBy: ctx.principal.id,
         });
-        return this.get(fileId, ctx);
+        return this.readFile(fileId, ctx);
       },
     );
   }

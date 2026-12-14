@@ -2,9 +2,12 @@ import { createRequestId, fail, isFileSdkError } from '../errors/error.js';
 import type { Files, TransformRequest } from '../server/index.js';
 import { parseListSearchParams } from '../server/list-query.js';
 import {
+  NOOP_SPAN,
   NOOP_TELEMETRY,
   telemetryFor,
   type Telemetry,
+  type TelemetryDeliveryKind,
+  type TelemetrySpan,
 } from '../telemetry/index.js';
 import { HTTP_ROUTES, matchRoute, type MatchedRoute } from './route-table.js';
 import type {
@@ -83,6 +86,11 @@ export function createFilesHandler(
   const routeTemplates = new Map<string, string>(
     HTTP_ROUTES.map((spec) => [spec.name, `${basePath}${spec.path}`]),
   );
+  /** `http.route` for a token route, on the host's span. */
+  const setRoute = (name: string) => {
+    const template = routeTemplates.get(name);
+    if (template) tel.setHttpRoute(template);
+  };
 
   return async (request) => {
     const requestId = createRequestId();
@@ -101,33 +109,60 @@ export function createFilesHandler(
       }
       // Experimental HLS routes, checked before the `/content/` catch-all and
       // the 3-segment `/public/:fileId/:version` route.
+      // Telemetry (ADR 0037, D8/D14): every token route sets `http.route` to
+      // its template (never the raw path, which carries the token) and runs
+      // in one `filevora.delivery.serve` span. HLS segment and init requests
+      // run with Filevora spans suppressed unless `segmentSpans` is on.
+      // With telemetry off each branch calls its sender directly.
       if (request.method === 'GET' || request.method === 'HEAD') {
         if (pathname.startsWith('/content/hls/')) {
+          if (tel.active) setRoute('hls-content');
           const match = HLS_PRIVATE_RE.exec(pathname);
-          if (!match?.[1] || !match[2] || url.search) throw hlsNotFound();
-          return await sendHls(
-            await options.files.openHlsPrivate(
-              match[1],
-              match[2],
-              hlsRange(request, match[2]),
-            ),
-            request,
-            requestId,
+          const token = match?.[1];
+          const subPath = match?.[2];
+          if (!token || !subPath || url.search) throw hlsNotFound();
+          if (!tel.active) {
+            return await sendHlsPrivate(
+              options.files,
+              token,
+              subPath,
+              request,
+              requestId,
+            );
+          }
+          const kind = hlsKind(subPath);
+          if (kind === 'hls_segment' && !tel.settings.segmentSpans) {
+            return await tel.suppressed(() =>
+              sendHlsPrivate(options.files, token, subPath, request, requestId),
+            );
+          }
+          return await served(tel, 'hls-content', kind, null, () =>
+            sendHlsPrivate(options.files, token, subPath, request, requestId),
           );
         }
         const publicHls = HLS_PUBLIC_RE.exec(pathname);
         if (publicHls?.[1]) {
+          if (tel.active) setRoute('hls-public');
           const fileId = decodeURIComponent(publicHls[1]);
           const subPath = publicHls[2];
           if (!subPath || url.search) throw hlsNotFound();
-          return await sendHls(
-            await options.files.openHlsPublic(
+          if (!tel.active) {
+            return await sendHlsPublic(
+              options.files,
               fileId,
               subPath,
-              hlsRange(request, subPath),
-            ),
-            request,
-            requestId,
+              request,
+              requestId,
+            );
+          }
+          const kind = hlsKind(subPath);
+          if (kind === 'hls_segment' && !tel.settings.segmentSpans) {
+            return await tel.suppressed(() =>
+              sendHlsPublic(options.files, fileId, subPath, request, requestId),
+            );
+          }
+          return await served(tel, 'hls-public', kind, fileId, () =>
+            sendHlsPublic(options.files, fileId, subPath, request, requestId),
           );
         }
       }
@@ -137,39 +172,42 @@ export function createFilesHandler(
         request.method === content.method &&
         pathname.startsWith('/content/')
       ) {
-        return await sendContent(
-          options.files,
-          pathname.slice('/content/'.length),
-          request,
-          requestId,
+        const token = pathname.slice('/content/'.length);
+        if (!tel.active) {
+          return await sendContent(options.files, token, request, requestId);
+        }
+        setRoute('content');
+        // The service sets the file id after verifying the token, and turns
+        // the kind into `proxy` for an inline (proxy) token.
+        return await served(tel, 'content', 'content', null, () =>
+          sendContent(options.files, token, request, requestId),
         );
       }
       const publicMatch = /^\/public\/([^/]+)\/([^/]+)$/.exec(pathname);
       if (request.method === 'GET' && publicMatch?.[1] && publicMatch[2]) {
+        const fileId = decodeURIComponent(publicMatch[1]);
         const version = decodeURIComponent(publicMatch[2]);
-        try {
-          return await sendPublic(
+        if (!tel.active) {
+          return await sendPublicOrHls(
             options.files,
-            decodeURIComponent(publicMatch[1]),
+            fileId,
             version,
             request,
             requestId,
+            NOOP_SPAN,
           );
-        } catch (error) {
-          // `/public/{fileId}/hls` of an HLS package: the master playlist,
-          // relative to this path. A pre-1.4 custom version named `hls` is
-          // served above exactly as before.
-          if (version !== 'hls' || !isHlsPackageSignal(error)) throw error;
-          return new Response(null, {
-            status: 302,
-            headers: {
-              location: 'hls/master.m3u8',
-              'cache-control': 'public, max-age=60',
-              'x-content-type-options': 'nosniff',
-              'x-request-id': requestId,
-            },
-          });
         }
+        setRoute('public-content');
+        return await served(tel, 'public-content', 'public', fileId, (span) =>
+          sendPublicOrHls(
+            options.files,
+            fileId,
+            version,
+            request,
+            requestId,
+            span,
+          ),
+        );
       }
       const principal = await options.authenticate(request);
       if (!principal?.id || !principal.tenantId)
@@ -1058,6 +1096,60 @@ function hlsRange(
   return parseRange(header);
 }
 
+/** `.m3u8` paths are playlists; everything else (segments, init files) is `hls_segment`. */
+function hlsKind(subPath: string): TelemetryDeliveryKind {
+  return subPath.endsWith('.m3u8') ? 'hls_playlist' : 'hls_segment';
+}
+
+/**
+ * One `filevora.delivery.serve` span for a token/public route (D8), reused by
+ * the service method the sender calls. The span ends when the `Response` is
+ * returned (time to response headers); a streamed body continues afterwards.
+ * HLS segment/init requests do not come here unless `segmentSpans` (D14): the
+ * routes run them suppressed, which also keeps child spans (storage) quiet.
+ */
+function served(
+  tel: Telemetry,
+  route: string,
+  kind: TelemetryDeliveryKind,
+  fileId: string | null,
+  run: (span: TelemetrySpan) => Promise<Response>,
+): Promise<Response> {
+  return tel.serveSpan(
+    kind,
+    () => ({ 'filevora.route': route, 'filevora.file.id': fileId }),
+    run,
+  );
+}
+
+async function sendHlsPrivate(
+  files: Files,
+  token: string,
+  subPath: string,
+  request: Request,
+  requestId: string,
+): Promise<Response> {
+  return sendHls(
+    await files.openHlsPrivate(token, subPath, hlsRange(request, subPath)),
+    request,
+    requestId,
+  );
+}
+
+async function sendHlsPublic(
+  files: Files,
+  fileId: string,
+  subPath: string,
+  request: Request,
+  requestId: string,
+): Promise<Response> {
+  return sendHls(
+    await files.openHlsPublic(fileId, subPath, hlsRange(request, subPath)),
+    request,
+    requestId,
+  );
+}
+
 /** No content-disposition: players fetch these objects inline. */
 function sendHls(
   result: HlsDeliveryResult,
@@ -1094,6 +1186,35 @@ function clientIp(request: Request): string | undefined {
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) return forwarded.split(',')[0]?.trim() || undefined;
   return request.headers.get('x-real-ip') ?? undefined;
+}
+
+/** `/public/:fileId/:version`, or the 302 to the master playlist of an HLS package. */
+async function sendPublicOrHls(
+  files: Files,
+  fileId: string,
+  version: string,
+  request: Request,
+  requestId: string,
+  span: TelemetrySpan,
+): Promise<Response> {
+  try {
+    return await sendPublic(files, fileId, version, request, requestId);
+  } catch (error) {
+    // `/public/{fileId}/hls` of an HLS package: the master playlist,
+    // relative to this path. A pre-1.4 custom version named `hls` is
+    // served above exactly as before.
+    if (version !== 'hls' || !isHlsPackageSignal(error)) throw error;
+    if (span.recording) span.set({ 'filevora.delivery.kind': 'redirect' });
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: 'hls/master.m3u8',
+        'cache-control': 'public, max-age=60',
+        'x-content-type-options': 'nosniff',
+        'x-request-id': requestId,
+      },
+    });
+  }
 }
 
 async function sendPublic(

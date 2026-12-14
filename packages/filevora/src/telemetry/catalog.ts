@@ -70,6 +70,7 @@ const OPERATION_ATTRIBUTES = [
   'filevora.events.count',
   'filevora.usage.cache_hit',
   'filevora.delivery.cache_hit',
+  'filevora.delivery.kind',
   'filevora.error.code',
   'error.type',
 ] as const;
