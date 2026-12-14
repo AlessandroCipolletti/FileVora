@@ -22,7 +22,8 @@ The following surfaces are **not** covered by semver and may change in any minor
 - **Internal modules**: any file under `dist/` or `src/` not exposed through `package.json` `exports`.
 - **Table internals beyond the migration contract**: internal index names, query plans, or undocumented internal storage details.
 - **Log text**: human-readable log messages, diagnostic prose, and non-JSON CLI formatting.
-- **`experimental` features**: any feature marked `experimental` in `docs/agents/capabilities.json` (currently `semanticSearch`, `aiDiagnostics`, and `hlsOutput`; see [ADR 0030](../adr/0030-experimental-features.md)). Experimental features are shipped and tested, but their APIs, schemas, and defaults may change in minor releases until promoted to `tested`.
+- **`experimental` features**: any feature marked `experimental` in `docs/agents/capabilities.json` (currently `semanticSearch`, `aiDiagnostics`, `hlsOutput`, and `observability`; see [ADR 0030](../adr/0030-experimental-features.md)). Experimental features are shipped and tested, but their APIs, schemas, and defaults may change in minor releases until promoted to `tested`.
+  - **Observability (`observability`, experimental, [ADR 0037](../adr/0037-observability-opentelemetry.md))**: the `telemetry.*` options and `FILEVORA_OTEL_*` / `FILEVORA_TELEMETRY_SETUP` variables, `filevora worker --telemetry-setup`, every span name, span event, metric name, unit, and attribute Filevora emits (`catalog.telemetry` in the manifest and [docs/reference/telemetry.md](reference/telemetry.md)), the top-level `telemetry` field in BullMQ job data, `captureTelemetry()` and its types (`CapturedTelemetry`, `CapturedSpan`, `CapturedMetric`, `CapturedMetricPoint`, `CaptureTelemetryOptions`, including `resolveFrom` and `global`) in `filevora/testing`, the structural provider types of `telemetry.tracerProvider` / `telemetry.meterProvider`, and the doctor checks `otel-api`, `otel-providers`, `otel-privacy`, `otel-worker-setup` with their codes `DOCTOR_OTEL_API`, `DOCTOR_OTEL_PROVIDERS`, `DOCTOR_OTEL_WORKER_SETUP`, `DOCTOR_OTEL_SETUP_MODULE`, `DOCTOR_OTEL_DOUBLE_SETUP`. After promotion, renaming or removing a span name, metric name, unit, or attribute is a breaking change.
 
 ## Semantic versioning rules
 
@@ -70,6 +71,12 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `events.maxWaitSeconds` | `FILEVORA_EVENTS_MAX_WAIT_SECONDS` | `30` | Upper bound for long-polling `GET /events` ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
 | `hls.segmentDelivery` (experimental) | `FILEVORA_HLS_SEGMENT_DELIVERY` | `'redirect'` | HLS segment bytes are served by S3 through 300 s presigned URLs; the SDK never proxies video bytes unless the host opts into `'proxy'`. |
 | `hls.urlTtlSeconds` (experimental) | `FILEVORA_HLS_URL_TTL_SECONDS` | `14400` | Tokenized HLS playlist URLs expire after 4 hours, capped at 86400 s. |
+| `telemetry.enabled` (experimental) | `FILEVORA_OTEL_ENABLED` | `true` | A no-op unless the host installs `@opentelemetry/api` and registers an SDK; Filevora never registers providers or exporters ([ADR 0037](../adr/0037-observability-opentelemetry.md)). |
+| `telemetry.recordIds` (experimental) | `FILEVORA_OTEL_RECORD_IDS` | `true` | File, job, and event ids on spans only, never on metrics; never tokens, keys, or filenames. |
+| `telemetry.recordTenant` (experimental) | `FILEVORA_OTEL_RECORD_TENANT` | `false` | Tenant ids can be customer names; they reach spans only after an explicit opt-in. |
+| `telemetry.metricTenantAttribute` (experimental) | `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE` | `false` | No per-tenant metric series (cardinality and cost) without an explicit opt-in. |
+| `telemetry.segmentSpans` (experimental) | `FILEVORA_OTEL_SEGMENT_SPANS` | `false` | No span per HLS segment request; segments are only counted in metrics. |
+| `telemetry.propagateWebhooks` (experimental) | `FILEVORA_OTEL_PROPAGATE_WEBHOOKS` | `false` | Webhook receivers get no trace ids unless the host opts in. |
 | `allowRetentionCleanup` (HTTP) | — | `false` | `POST /retention/cleanup` returns `403 FORBIDDEN` unless the host opts in on `createFilesHandler`. |
 | `safety.exif` | `FILEVORA_EXIF_STRIP` | `'gps'` | Strips GPS location metadata from image versions by default. |
 | `remote.allowPrivate` | `FILEVORA_REMOTE_ALLOW_PRIVATE` | `false` | Blocks private, loopback, and cloud metadata IPs on `POST /files/from-url` (SSRF protection). |

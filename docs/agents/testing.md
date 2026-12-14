@@ -48,6 +48,10 @@ For a copy-pasteable 60-second evaluation snippet, see [Quickstart](../quickstar
 
 Do not start `redis-memory-server` or a worker in these tests. A test that must exercise BullMQ should keep using `runWorker` and `REDIS_URL`, not this export.
 
+## Telemetry (experimental)
+
+`captureTelemetry()` records Filevora's OpenTelemetry spans and metrics in memory, so a host test can assert its own integration. Pass its providers to `createTestFiles({ telemetry: { tracerProvider: tel.tracerProvider, meterProvider: tel.meterProvider } })`, read `tel.spanNames()` and `await tel.metrics()`, and call `await tel.stop()` in `finally`. It needs `@opentelemetry/api`, `@opentelemetry/sdk-trace` (or SDK 2.x `@opentelemetry/sdk-trace-base`), `@opentelemetry/sdk-metrics`, and `@opentelemetry/context-async-hooks` as dev dependencies of the test project; in a monorepo pass `resolveFrom: import.meta.url`. Full example: [docs/observability.md](../observability.md#capturetelemetry-in-your-tests).
+
 ## Recipes
 
 `pnpm run recipes` runs each example in its own process. It reads `REDIS_URL` and needs Redis to answer there before the first recipe starts, even for examples that otherwise run in-process. Without Redis the command exits before any recipe runs, and the message names `pnpm services:up` and `pnpm test:docker`. `distributed-postgres` is skipped unless Postgres, S3, and Redis are all configured. A failed recipe reports its exit code, its signal, or a timeout, followed by the last lines of its stderr.

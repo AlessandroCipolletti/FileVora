@@ -39,10 +39,20 @@
     "host_fields",
     "library_methods",
     "test_helpers",
-    "mcp"
+    "mcp",
+    "observability"
   ],
-  "experimental_capabilities": ["semantic_search", "hls_output"],
-  "experimental_features": ["aiDiagnostics", "semanticSearch", "hlsOutput"],
+  "experimental_capabilities": [
+    "semantic_search",
+    "hls_output",
+    "observability"
+  ],
+  "experimental_features": [
+    "aiDiagnostics",
+    "semanticSearch",
+    "hlsOutput",
+    "observability"
+  ],
   "capability_requirements": {
     "video_processing": ["ffmpeg"],
     "hls_output": ["ffmpeg"],

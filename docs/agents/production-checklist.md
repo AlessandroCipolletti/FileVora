@@ -43,6 +43,19 @@ Only when using `video-hls` / `video.hls` (**experimental**, [docs/agents/hls.md
 - Keep a worker running: its scheduled cleanup (every `FILEVORA_CLEANUP_INTERVAL_MINUTES`, all tenants) also sweeps stale HLS packages left by an interrupted publish. `npx filevora cleanup --tenant <id>` does the same for one tenant.
 - Do not raise CDN cache times above the response headers (public HLS: 60 s; private HLS: never in shared caches).
 
+## Observability (experimental)
+
+Only when the host runs OpenTelemetry (**experimental**, [docs/agents/observability.md](observability.md), full guide [docs/observability.md](../observability.md)):
+
+- `@opentelemetry/api` (`^1.9.0`) is installed next to `filevora`, and the host registers its SDK before the app loads (`node --import ./otel-setup.mjs`). `GET /health` or `files.doctor()`: `otel-api` and `otel-providers` pass. Hosts without telemetry set `FILEVORA_OTEL_ENABLED=false`.
+- Every worker loads the same setup: `filevora worker --telemetry-setup ./otel-setup.mjs`, `FILEVORA_TELEMETRY_SETUP` (also for the autospawned child), or `NODE_OPTIONS=--import=...`, never two of them. Doctor `otel-worker-setup` passes. Workers use their own `OTEL_SERVICE_NAME` (the autospawned child inherits the parent's environment: set it in a wrapper setup module, [example](../observability.md#rules-for-every-worker)). Restart workers after a setup change.
+- `terminationGracePeriodSeconds` (or your orchestrator's stop timeout) exceeds the longest job, so `SIGTERM` lets the worker finish the job and flush telemetry.
+- The host's HTTP, undici/fetch, AWS SDK, and Redis instrumentations are redacted or disabled ([docs/observability.md](../observability.md#redacting-the-hosts-own-instrumentation)): no `/content/{token}` path, object key, or webhook URL in a trace.
+- Sampling: parent-based ratio for requests; a higher ratio in workers, whose job spans start new traces ([Sampling](../observability.md#sampling)).
+- Privacy flags are a decision, not a default change: `FILEVORA_OTEL_RECORD_TENANT` and `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE` stay `false` unless the user accepts tenant ids in traces and the metric cost; `FILEVORA_OTEL_PROPAGATE_WEBHOOKS` stays `false` unless receivers should see trace ids.
+- Dashboards aggregate `filevora.queue.depth` with `max`, exclude `filevora.processing.step="s3"` when summing processing time, and expect one `delayed` job (the retention scheduler).
+- Alert at least on the job failure ratio (`filevora.job.count` with `filevora.outcome="failed"`), waiting queue depth growth, webhook failures (`filevora.webhook.delivery.count`), quota rejections, and delivery 5xx (`filevora.delivery.count`).
+
 ## Upload safety, retention, trash, and webhooks
 
 - Keep `FILEVORA_EXIF_STRIP=gps` (default) or `all` to strip location metadata from image derivatives.

@@ -97,7 +97,9 @@ function replaceMarked(source: string, name: string, body: string): string {
   if (!pattern.test(source)) {
     throw new Error(`README.md is missing ${start} ... ${end} markers.`);
   }
-  return source.replace(pattern, `${start}\n${body}\n${end}`);
+  // A replacer function: a string replacement would expand `$'`, `` $` ``, and `$&` inside the body
+  // (attribute patterns end in `$`).
+  return source.replace(pattern, () => `${start}\n${body}\n${end}`);
 }
 
 const readmePath = path.join(root, 'README.md');

@@ -29,6 +29,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | AI descriptions | Gemini descriptions (`POST /files/:fileId/describe`) | Set `FILEVORA_GEMINI_API_KEY` plus `FILEVORA_DESCRIBE_FILES=true` or per-asset `describe: true` |
 | Semantic search (experimental) | `POST /files/semantic-search`, `files.semanticSearch`, MCP `semantic_search_files` | **Experimental** (excluded from 1.0 semver stability). Requires `FILEVORA_GEMINI_API_KEY`; vectors are written when a description finishes |
 | AI diagnostics (experimental) | `explainError(error, explainer?)`, `FILEVORA_DIAGNOSTICS_AI_*` | **Experimental** (excluded from 1.0 semver stability). In-process `Explainer` hook only; no built-in LLM provider |
+| Traces / metrics / monitoring in my OpenTelemetry stack (observability, experimental) | Optional peer `@opentelemetry/api` + the host's own SDK; worker setup `filevora worker --telemetry-setup ./otel-setup.mjs` or `FILEVORA_TELEMETRY_SETUP` (see [docs/agents/observability.md](../../docs/agents/observability.md)) | **Experimental** observability (excluded from 1.x semver stability; names may change). Ask which backend the user runs before adding an SDK. Redact the host's HTTP/fetch/AWS SDK/Redis instrumentation. Check `filevora doctor` (`otel-providers`, `otel-worker-setup`) |
 | Tags, favorites, host attrs | `PUT/POST/DELETE /files/:fileId/tags`, `setFavorite`, `PATCH/PUT /files/:fileId/attrs` | On by default in the host database; tag filters do not need a Gemini key |
 | Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILEVORA_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
 | Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets from retention (not from explicit user trash). Grace > 0 moves candidates to trash |
@@ -62,6 +63,8 @@ Stop and tell the user when the request needs any of these:
 - Patching files under `node_modules/filevora`
 - Using trash for a legal erasure request (GDPR right to erasure) — use permanent delete (`DELETE /files/:fileId?permanent=true`, `files.delete(id, ctx, { permanent: true })`, or `purge`) instead
 - Running bulk job retry across tenants from an app request — that is an operator CLI action (`filevora jobs retry --failed --all-tenants`)
+- Installing or configuring an OpenTelemetry SDK or exporter inside Filevora options or on Filevora's behalf — it belongs in the host bootstrap, after asking the user which backend they use
+- Recording tokens, signed URLs, object keys, or filenames in telemetry, or enabling `FILEVORA_OTEL_RECORD_TENANT` / `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE` without the user's decision
 
 The same list with error codes is in [Stop conditions](references/stop-conditions.md).
 
@@ -90,5 +93,6 @@ Tell the user HLS output is experimental before wiring it in. Full agent guide: 
 - [Jobs (agent)](../../docs/agents/jobs.md) · [full guide](../../docs/jobs.md)
 - [Event log (agent)](../../docs/agents/events.md) · [full guide](../../docs/events.md)
 - [HLS output, experimental (agent)](../../docs/agents/hls.md) · [full guide](../../docs/hls.md) · [benchmark](../../docs/benchmarks/hls.md)
+- [Observability, experimental (agent)](../../docs/agents/observability.md) · [full guide](../../docs/observability.md) · [catalog](../../docs/reference/telemetry.md)
 - [Stability policy](../../docs/stability.md)
 - [Migrating to 1.0](../../docs/migrating-to-1.0.md)

@@ -13,7 +13,7 @@ Public entry points exported by `filevora`:
 | `filevora/hono` | Hono | `honoHandler(handler)` |
 | `filevora/react` | React `>=18` | Headless upload/progress/usage hooks (`useUpload`, `useFileProgress`, `useUsage`) |
 | `filevora/worker` | Node `>=22.13` | `runWorker(options)`, `startWorker(options)` |
-| `filevora/testing` | Node `>=22.13` | `createTestFiles()`, `uploadBytes()`, `samplePng()`, `samplePdf()`, `sampleMp4()`, `assertProgress()` |
+| `filevora/testing` | Node `>=22.13` | `createTestFiles()`, `uploadBytes()`, `samplePng()`, `samplePdf()`, `sampleMp4()`, `assertProgress()`, `captureTelemetry()` (experimental OpenTelemetry capture) |
 | `filevora/manifest` | Node / ESM | `getCapabilitiesManifest()` |
 | `filevora/types` | TypeScript | Shared types (`FileRecord`, `Principal`, `UploadPolicy`, `DeliveryResult`, `DeliveryTarget`) |
 
@@ -42,6 +42,11 @@ Features marked `experimental` in `docs/agents/capabilities.json` are shipped an
   - `HlsVersionDetails` (`filevora/types`): `{ packageId, segmentSeconds, segmentFormat: 'fmp4' | 'ts', audio: 'shared' | 'muxed' | 'none', renditions: Array<{ name, width, height, bitrate, codecs? }> }`. It appears as `hls` on `FileVersionInfo` (detailed views), on `DeliveryTarget` for the `hls` version (`getDeliveryUrls().versions.hls`, whose `url` is the master URL), on `ProgressVersion` in terminal progress snapshots, and in webhook bodies.
   - `files.openHlsPrivate(token, subPath, range?)` and `files.openHlsPublic(fileId, subPath, range?)` back the routes `GET /content/hls/:token/:hlsPath` and `GET /public/:fileId/hls/:hlsPath`; hosts use `createFilesHandler` rather than calling them. They return `HlsDeliveryResult` (`filevora/types`, also re-exported with the other HLS types from `filevora/server`): `{ kind: 'redirect', location, cacheControl }` or `{ kind: 'body', status: 200 | 206, body, contentType, contentLength, contentRange?, cacheControl, acceptRanges? }`.
   - `transform` operation `video.hls`, preset `video-hls` (`listPresets()` marks HLS presets `experimental: true`), version `hls`, job type `hls`, `reprocessFile(id, { preset: 'video-hls' })`, `hls.*` options, and the optional `hlsPackagesDeleted` count on `RetentionReport`.
+
+- **Observability (`observability`, experimental OpenTelemetry traces and metrics)**: guide [docs/observability.md](../observability.md), decision record [ADR 0037](../../adr/0037-observability-opentelemetry.md), catalog [docs/reference/telemetry.md](telemetry.md).
+  - `createFiles({ telemetry: { enabled?, tracerProvider?, meterProvider?, recordIds?, recordTenant?, metricTenantAttribute?, segmentSpans?, propagateWebhooks?, setupModule? } })`: defaults `true`, global providers, `true`, `false`, `false`, `false`, `false`, unset ([docs/configuration.md](../configuration.md)). `tracerProvider` / `meterProvider` are typed structurally (`{ getTracer(name, version?, options?) }` / `{ getMeter(name, version?, options?) }`), so the declarations never require `@opentelemetry/api`; real providers satisfy them. They are code-only and never forwarded to the worker child.
+  - `captureTelemetry(options?): Promise<CapturedTelemetry>` from `filevora/testing`: in-memory capture for host tests. `options`: `{ global?: boolean; resolveFrom?: string | URL }`. Returns `{ tracerProvider, meterProvider, spans(): CapturedSpan[], spanNames(): string[], metrics(): Promise<CapturedMetric[]>, reset(): Promise<void>, stop(): Promise<void> }`. Needs `@opentelemetry/api`, `@opentelemetry/sdk-trace` (SDK 3.x) or `@opentelemetry/sdk-trace-base` (SDK 2.x), `@opentelemetry/sdk-metrics`, and `@opentelemetry/context-async-hooks` as dev dependencies of the test; throws `INVALID_CONFIG` naming the missing ones. Types `CapturedTelemetry`, `CapturedSpan`, `CapturedMetric`, `CapturedMetricPoint`, `CaptureTelemetryOptions` are structural. Example: [docs/observability.md](../observability.md#capturetelemetry-in-your-tests).
+  - `filevora worker --telemetry-setup <module>` and the doctor checks `otel-api`, `otel-providers`, `otel-privacy`, `otel-worker-setup` ([docs/agents/doctor.md](../agents/doctor.md)); manifest `catalog.telemetry`.
 
 ## Storage driver
 

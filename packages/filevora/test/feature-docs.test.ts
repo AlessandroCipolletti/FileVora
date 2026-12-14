@@ -200,6 +200,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   library_methods: ['libraryMethods'],
   test_helpers: ['testHelpers'],
   mcp: ['mcpServer'],
+  observability: ['observability'],
 };
 
 /** Tested features that describe the package's own behavior, not a capability an agent chooses. Keep this short. */

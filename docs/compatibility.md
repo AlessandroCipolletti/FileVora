@@ -52,6 +52,18 @@ Distribution packages for reference: Ubuntu 20.04 ships 4.2, Debian 11 4.3, Ubun
 
 **Storage.** Redirect mode (default) needs `signDownload` (the S3 driver has it) and bucket CORS allowing `GET`/`HEAD` from the player's origin. HLS packages were tested on the in-process S3 emulator and MinIO.
 
+## OpenTelemetry (experimental)
+
+Observability ([docs/observability.md](observability.md), [ADR 0037](../adr/0037-observability-opentelemetry.md)) is **experimental**.
+
+| | Version | Notes |
+| --- | --- | --- |
+| `@opentelemetry/api` | `^1.9.0` (optional peer dependency) | The only OpenTelemetry package Filevora loads. Missing: every telemetry call is a no-op and nothing is imported. The repository tests run on 1.10; the telemetry module and metrics tests were also run by hand against 1.9.0 (not in CI). |
+| SDK (traces and metrics) | any SDK that implements API 1.x | Filevora is SDK-agnostic and never imports an SDK at runtime. The repository tests use SDK 3.x (`@opentelemetry/sdk-trace` 3.1, `@opentelemetry/sdk-metrics` 3.1, `@opentelemetry/context-async-hooks` 3.1, `@opentelemetry/core` 3.1). `captureTelemetry()` accepts SDK 3.x `@opentelemetry/sdk-trace` and SDK 2.x `@opentelemetry/sdk-trace-base`; SDK 2.0 and 2.12 were checked by hand (not in CI). The setup modules in the guide were run by hand (not in CI) with `@opentelemetry/sdk-node` 0.302, the OTLP HTTP exporters 0.302, and `@opentelemetry/instrumentation-http` 0.302; `NodeSDK` takes `metricReaders` since `sdk-node` 0.204. |
+| Node | same as the package (`>=22.13`) | Worker setup modules load through `node --import`. |
+
+Filevora never registers providers, exporters, propagators, or context managers. Any backend that accepts OpenTelemetry data works; exporters and collectors are the host's choice.
+
 ## Optional external services
 
 - **Google Gemini (`FILEVORA_GEMINI_API_KEY`):** optional and off by default. Required only for AI descriptions (`FILEVORA_DESCRIBE_FILES=true` or `describe: true`), description list filters (`q`, `descriptionStatus`, `hasDescription`), and semantic search (`POST /files/semantic-search`). Missing key returns `DESCRIPTION_NOT_CONFIGURED`.

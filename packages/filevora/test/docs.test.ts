@@ -376,6 +376,45 @@ test('every experimental feature in capabilities.json is explicitly labeled expe
         },
       ],
     },
+    observability: {
+      labelRe:
+        /(?:OpenTelemetry|observability|telemetry)[^\n]{0,160}experimental|experimental[^\n]{0,160}(?:OpenTelemetry|observability|telemetry)/i,
+      extraDocs: [
+        {
+          file: 'docs/configuration.md',
+          re: /FILEVORA_OTEL_ENABLED[^\n]*experimental/i,
+        },
+        {
+          file: 'docs/configuration.md',
+          re: /FILEVORA_TELEMETRY_SETUP[^\n]*experimental/i,
+        },
+        {
+          file: 'docs/observability.md',
+          re: /^# Observability with OpenTelemetry \(experimental\)/m,
+        },
+        {
+          file: 'docs/agents/observability.md',
+          re: /^# Observability \(experimental\)/m,
+        },
+        {
+          file: 'docs/reference/telemetry.md',
+          re: /^# Telemetry Reference \(experimental\)/m,
+        },
+        {
+          file: 'docs/agents/capabilities.json',
+          re: /"observability": "experimental"/,
+        },
+        { file: '.env.example', re: /^# Observability \(experimental\)/m },
+        {
+          file: 'docs/reference/cli.md',
+          re: /--telemetry-setup[^\n]*experimental/i,
+        },
+        {
+          file: 'adr/0037-observability-opentelemetry.md',
+          re: /^# ADR 0037: Experimental OpenTelemetry observability/m,
+        },
+      ],
+    },
   };
 
   const requiredDocs = [

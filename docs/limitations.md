@@ -43,3 +43,17 @@ HLS output ([docs/hls.md](hls.md), [ADR 0036](../adr/0036-hls-output.md)) is **e
 - **Stale-package sweep scope:** cleanup visits files with an `hls` version, an `hls` job, or a combined custom HLS preset as `files.preset`. A partial package from a crashed first publish of a combined preset whose file was then switched to another preset (and never got an `hls` version) stays in storage until the file is purged.
 - **Unsatisfiable `Range` in proxy mode** is `INVALID_CONFIG` (HTTP 500), as on `/content/:token`; there is no 416.
 - **Browser playback is not CI-tested:** HTTP semantics, playlist structure, and segment validity are.
+
+## Observability (experimental)
+
+OpenTelemetry traces and metrics ([docs/observability.md](observability.md), [ADR 0037](../adr/0037-observability-opentelemetry.md)) are **experimental**: span names, metric names, units, attributes, and the `telemetry.*` options may change in a minor release.
+
+- **No logs:** no logger and no OpenTelemetry Logs bridge; exceptions are recorded on spans with the catalog message only.
+- **No SDK, exporter, or auto-instrumentation:** the host installs and registers them; Filevora uses only the optional peer `@opentelemetry/api`.
+- **No database query spans:** use the host's `pg` / `mysql2` instrumentation.
+- **No trace id on stored events:** the event log is correlated through `filevora.event.written` span events.
+- **Built-in S3 driver only:** custom `StorageDriver` implementations get no storage spans or metrics.
+- **Worker setup is separate:** worker processes need their own setup module, or traces stop at the queue.
+- **Retry links need sampling and Redis:** a retried job links to the failed attempt only when that attempt was sampled and its Redis key (TTL `FILEVORA_JOB_FAILED_RETENTION_DAYS`) still exists.
+- **Delivery metrics are HTTP-only:** direct SDK `open*` calls are not counted.
+- **Host instrumentation is not redacted by Filevora:** generic HTTP, fetch, AWS SDK, and Redis instrumentations can record tokens, object keys, and URLs unless the host redacts them.

@@ -119,7 +119,7 @@ Operators can run the same recovery across tenants: `filevora jobs retry --faile
 
 `filevora doctor` (and `GET /health`) reports failed jobs in the last 24 hours, stuck and lost jobs, the BullMQ failed-set size against `failedRetentionDays`, the event-log size and oldest row, and warns when webhooks are configured but deliveries keep failing.
 
-Filevora has no operator metrics hook today. Exporting the same numbers to a metrics system (Prometheus, OpenTelemetry) is **future work**; until then, poll `doctor()` or `GET /health`, or query `filevora_jobs` directly.
+Since 1.5.0, OpenTelemetry metrics and traces are available as an **experimental** feature ([docs/observability.md](observability.md)): `filevora.job.count` (outcomes `succeeded`, `failed`, `retried`, `cancelled`, `lost` with the error code), `filevora.job.duration`, `filevora.job.wait`, `filevora.job.attempts`, and `filevora.queue.depth` (from worker processes; aggregate with `max`). Each job attempt is a `filevora.job.process` span linked to the request that enqueued it, and a retried job links to the failed attempt. Without OpenTelemetry, poll `doctor()` or `GET /health`, or query `filevora_jobs` directly.
 
 ## Authorize
 
