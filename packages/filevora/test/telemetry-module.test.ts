@@ -1242,12 +1242,20 @@ test('flushTelemetry resolves within the timeout when forceFlush hangs', async (
       return new Promise<void>(() => {});
     },
   } as never);
+  // flushTelemetry's timeout timer is unref'd on purpose (it must never
+  // keep a host process alive). With a forceFlush that never settles,
+  // nothing else holds the event loop here, and Node 22's test runner
+  // then cancels the file ("Promise resolution is still pending but the
+  // event loop has already resolved"). A ref'd timer stands in for the
+  // host's own handles while the flush times out.
+  const keepAlive = setInterval(() => {}, 1000);
   try {
     const started = Date.now();
     await flushTelemetry(100);
     assert.ok(Date.now() - started < 1000);
     assert.equal(flushCalls, 1);
   } finally {
+    clearInterval(keepAlive);
     trace.disable();
   }
 });
