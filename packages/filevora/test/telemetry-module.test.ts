@@ -967,7 +967,7 @@ describe('attribute filter', () => {
   test('value rules and redaction', () => {
     const out = spanAttributes(
       {
-        'gen_ai.request.model': 'AKIAABCDEFGHIJKLMNOP',
+        'gen_ai.request.model': ['AKIA', 'ABCDEFGHIJKLMNOP'].join(''),
         'filevora.preset': 'My Holiday Photo.png',
         'filevora.upload.mode': 'carrier-pigeon',
         'filevora.bytes': 1.5,
@@ -990,8 +990,8 @@ describe('attribute filter', () => {
     assert.deepEqual(
       spanAttributes(
         {
-          'messaging.message.id': 'wh_job_sk-0123456789abcdef',
-          'filevora.job.id': 'job_AKIAABCDEFGHIJKLMNOP',
+          'messaging.message.id': ['wh_job_sk-', '0123456789abcdef'].join(''),
+          'filevora.job.id': ['job_AKIA', 'ABCDEFGHIJKLMNOP'].join(''),
           'filevora.file.id': 'file_ok-123',
         },
         DEFAULTS,

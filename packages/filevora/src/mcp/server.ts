@@ -2,6 +2,7 @@ import { format } from 'node:util';
 import type {
   CallToolResult,
   JsonSchemaType,
+  ServerContext,
 } from '@modelcontextprotocol/server';
 import { FILEVORA_VERSION } from '../version.js';
 import {
@@ -11,6 +12,12 @@ import {
   type McpToolSpec,
 } from './catalog.js';
 import { callMcpTool, errorResult, selectTools } from './registry.js';
+import {
+  listResources,
+  readResource,
+  resourceErrorPayload,
+  selectResources,
+} from './resources.js';
 import type { McpSdk } from './sdk.js';
 import type {
   McpCallContext,
@@ -98,13 +105,98 @@ function progressNotifier(
   };
 }
 
+/** Results of the 2026-07-28 revision are cacheable only by the requesting client, never shared. */
+const PRIVATE_NO_CACHE = { ttlMs: 0, cacheScope: 'private' } as const;
+
+/**
+ * Registers the resources `selectResources(runtime)` grants (ADR 0038, D11).
+ * Static resources and the file templates use the SDK's `registerResource`
+ * (the SDK matches URIs and serves `resources/templates/list`). The SDK's own
+ * `resources/list` handler neither passes the request cursor to a template's
+ * `list` callback nor returns `nextCursor`, so the templates register without
+ * a `list` callback and `resources/list` is replaced with a low-level handler
+ * that pages the tenant's files (`listResources`). `resources/read` is
+ * replaced too, with the same `readResource` matcher the test shim uses: the
+ * SDK's own handler echoes an unmatched (or unparsable) URI verbatim in its
+ * error, while `readResource` answers every unreadable URI with one
+ * resource-not-found error carrying a sanitized, length-capped copy of it.
+ * The registrations stay for `resources/templates/list` and the capability.
+ * Failures become JSON-RPC errors (`resourceErrorPayload`): resource-not-found
+ * is the SDK's `ResourceNotFoundError`.
+ */
+function registerResources(
+  sdk: McpSdk,
+  server: SdkMcpServer,
+  runtime: McpRuntime,
+): void {
+  const protocolError = (error: unknown): Error => {
+    const payload = resourceErrorPayload(error, runtime);
+    return payload.notFound
+      ? new sdk.server.ResourceNotFoundError(
+          String(payload.data!.uri),
+          payload.message,
+        )
+      : new sdk.server.ProtocolError(
+          payload.code,
+          payload.message,
+          payload.data,
+        );
+  };
+  const callContext = (ctx: ServerContext): McpCallContext => ({
+    runtime,
+    signal: ctx.mcpReq.signal,
+  });
+  const read = async (uri: unknown, ctx: ServerContext) => {
+    try {
+      return await readResource(
+        typeof uri === 'string' ? uri : '',
+        callContext(ctx),
+      );
+    } catch (error) {
+      throw protocolError(error);
+    }
+  };
+  for (const spec of selectResources(runtime)) {
+    const metadata = {
+      title: spec.title,
+      description: spec.description,
+      mimeType: spec.mimeType,
+    };
+    if (spec.kind === 'static') {
+      server.registerResource(spec.name, spec.uri, metadata, (uri, ctx) =>
+        read(uri.href, ctx),
+      );
+      continue;
+    }
+    server.registerResource(
+      spec.name,
+      new sdk.server.ResourceTemplate(spec.uri, { list: undefined }),
+      metadata,
+      (uri, _variables, ctx) => read(uri.href, ctx),
+    );
+  }
+  // Registered after the `registerResource` calls, so these replace the
+  // handlers the SDK installed (only `McpServer` asserts, once, on install).
+  server.server.setRequestHandler('resources/read', (request, ctx) =>
+    read(request.params.uri, ctx),
+  );
+  server.server.setRequestHandler('resources/list', async (request, ctx) => {
+    try {
+      return await listResources(callContext(ctx), request.params?.cursor);
+    } catch (error) {
+      throw protocolError(error);
+    }
+  });
+}
+
 export interface BuildMcpServerOptions {
   /** @internal tests only: extra tools registered after the catalog ones. */
   extraTools?: Array<{ spec: McpToolSpec; handler: McpToolHandler }>;
 }
 
 /**
- * One `McpServer` with the tools `selectTools(runtime)` grants. Used as the
+ * One `McpServer` with the tools `selectTools(runtime)` and the resources
+ * `selectResources(runtime)` grant. Used as the
  * factory of `serveStdio` (and, from step 05, of `createMcpHandler`). SDK
  * OpenTelemetry stays off; SDK diagnostics go to `runtime.stderr`.
  */
@@ -116,7 +208,12 @@ export function buildMcpServer(
   const server = new sdk.server.McpServer(
     { name: MCP_SERVER_NAME, version: FILEVORA_VERSION },
     {
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, resources: {} },
+      cacheHints: {
+        'resources/list': PRIVATE_NO_CACHE,
+        'resources/templates/list': PRIVATE_NO_CACHE,
+        'resources/read': PRIVATE_NO_CACHE,
+      },
       // The default logger is `console`, whose `debug` writes to stdout and
       // would corrupt the stdio stream.
       logger: {
@@ -161,6 +258,7 @@ export function buildMcpServer(
   for (const spec of selectTools(runtime)) {
     register(spec, (args, ctx) => callMcpTool(spec.name, args, ctx));
   }
+  registerResources(sdk, server, runtime);
   for (const extra of options.extraTools ?? []) {
     register(extra.spec, async (args, ctx) => {
       try {

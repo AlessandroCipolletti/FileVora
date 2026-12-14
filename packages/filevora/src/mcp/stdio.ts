@@ -23,6 +23,12 @@ import {
   selectTools,
   UnknownMcpToolError,
 } from './registry.js';
+import {
+  listResources,
+  listResourceTemplates,
+  readResource,
+  resourceErrorPayload,
+} from './resources.js';
 import { loadSupportedMcpSdk } from './sdk.js';
 import { buildMcpServer } from './server.js';
 import type { McpAuthorize, McpPolicy, McpRuntime } from './types.js';
@@ -224,7 +230,7 @@ export async function handleMcpMessage(
       id,
       result: {
         protocolVersion: MCP_PROTOCOL_VERSIONS.legacy[0],
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: { name: MCP_SERVER_NAME, version: FILEVORA_VERSION },
       },
     };
@@ -257,6 +263,41 @@ export async function handleMcpMessage(
       result = errorResult(error);
     }
     return { jsonrpc: '2.0', id, result };
+  }
+  if (message.method === 'resources/templates/list') {
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: { resourceTemplates: listResourceTemplates(runtime) },
+    };
+  }
+  if (
+    message.method === 'resources/list' ||
+    message.method === 'resources/read'
+  ) {
+    const ctx = { runtime, signal: new AbortController().signal };
+    const params = message.params ?? {};
+    try {
+      const result =
+        message.method === 'resources/list'
+          ? await listResources(
+              ctx,
+              typeof params.cursor === 'string' ? params.cursor : undefined,
+            )
+          : await readResource(String(params.uri ?? ''), ctx);
+      return { jsonrpc: '2.0', id, result };
+    } catch (error) {
+      const {
+        code,
+        message: text,
+        data,
+      } = resourceErrorPayload(error, runtime);
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code, message: text, ...(data ? { data } : {}) },
+      };
+    }
   }
   return {
     jsonrpc: '2.0',

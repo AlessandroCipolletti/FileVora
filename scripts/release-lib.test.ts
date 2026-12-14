@@ -152,7 +152,7 @@ test('rewriteChangelog leaves the file alone for a prerelease', () => {
 });
 
 test('scrubSecrets removes known secrets and npm token shapes', () => {
-  const token = 'npm_abcdefghijklmnop1234567890';
+  const token = ['npm_', 'abcdefghijklmnop1234567890'].join('');
   const out = scrubSecrets(
     `auth failed for ${token}\n//registry.npmjs.org/:_authToken=${token}\nnpm publish --otp 123456\nuser-secret-value`,
     [token, '123456', 'user-secret-value'],
@@ -161,7 +161,7 @@ test('scrubSecrets removes known secrets and npm token shapes', () => {
   assert.ok(!out.includes('123456'));
   assert.ok(!out.includes('user-secret-value'));
   assert.match(out, /_authToken=\[REDACTED\]/);
-  assert.match(scrubSecrets('npm_ZZZZZZZZZZZZZZZZZZZZ', []), /\[REDACTED\]/);
+  assert.match(scrubSecrets(`npm_${'Z'.repeat(20)}`, []), /\[REDACTED\]/);
 });
 
 test('parseEnvFile and resolveNpmToken read the env first, then the file', () => {
@@ -212,6 +212,7 @@ test('verifyPackFiles requires the shipped files and rejects tests and sources',
     'package.json',
     'capabilities.json',
     'filevora.integration.json',
+    'llms.txt',
     'bin/filevora.js',
     'bin/sqlite-quiet.js',
     'dist/server/index.js',

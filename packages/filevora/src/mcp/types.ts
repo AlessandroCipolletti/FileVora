@@ -21,8 +21,10 @@ export interface McpAuthorizeInput {
   /** The HTTP request (HTTP transport only). */
   request?: Request;
   via: 'mcp';
-  /** The catalog tool name. */
+  /** The catalog tool name, or the resource name (`file`, `file_text`) for a resource list or read. */
   tool: string;
+  /** For a resource list or read: the resource URI template (never the requested URI, like tool arguments are never passed). */
+  resource?: string;
 }
 
 /** Allow (`true`) or deny a `data` tool call. A throw counts as a deny. */

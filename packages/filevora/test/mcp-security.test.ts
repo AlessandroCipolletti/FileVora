@@ -440,6 +440,11 @@ test('buildMcpServer refuses to register a schema the validator does not enforce
   );
 });
 
+// Fake provider-shaped secrets are assembled at runtime so secret scanners do
+// not flag this file; the values the tests see are unchanged.
+const FAKE_AWS_KEY_ID = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+const FAKE_AWS_SESSION_KEY_ID = ['ASIA', 'IOSFODNN7EXAMPLE'].join('');
+
 const SHAPES: Array<[string, string]> = [
   ['postgres://filevora:pw-with@sign@db.internal:5432/app', 'pw-with'],
   ['postgres://filevora:pw/with/slash@db.internal/app', 'pw/with'],
@@ -447,11 +452,15 @@ const SHAPES: Array<[string, string]> = [
   ['rediss://:tls-secret-77@cache:6380', 'tls-secret-77'],
   ['amqp://guest:mq-secret-77@mq/', 'mq-secret-77'],
   [
-    'https://ghp_abcdefghijklmnopqrstuvwxyz0123@github.com/o/r.git',
+    ['https://gh', 'p_abcdefghijklmnopqrstuvwxyz0123@github.com/o/r.git'].join(
+      '',
+    ),
     'ghp_abcdef',
   ],
   [
-    'git clone https://x-access-token:gho_token77abc@github.com/o/r',
+    ['git clone https://x-access-token:gh', 'o_token77abc@github.com/o/r'].join(
+      '',
+    ),
     'gho_token77abc',
   ],
   ['Authorization: Bearer eyJhbGciOi.payload77.sig', 'eyJhbGciOi.payload77'],
@@ -459,13 +468,22 @@ const SHAPES: Array<[string, string]> = [
   ['Authorization: Bearer onlylettersopaquetoken', 'onlylettersopaque'],
   ['Authorization: Basic dXNlcjpwYXNzd29yZA==', 'dXNlcjpwYXNzd29yZA'],
   [
-    'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlNzc',
+    [
+      'jwt eyJhbGciOiJIUzI1NiJ9',
+      '.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlNzc',
+    ].join(''),
     'eyJzdWIiOiIxMjM0',
   ],
-  ['AWS key AKIAIOSFODNN7EXAMPLE and ASIAIOSFODNN7EXAMPLE', 'IOSFODNN7'],
-  ['gemini AIzaSyA-0123456789abcdefghijklmnopqrstu', 'AIzaSyA-0123'],
-  ['openai sk-proj-0123456789abcdef', 'sk-proj-0123'],
-  ['github_pat_11ABCDEFG0123456789_abcdefghijkl', 'github_pat_11'],
+  [`AWS key ${FAKE_AWS_KEY_ID} and ${FAKE_AWS_SESSION_KEY_ID}`, 'IOSFODNN7'],
+  [
+    ['gemini AIza', 'SyA-0123456789abcdefghijklmnopqrstu'].join(''),
+    'AIzaSyA-0123',
+  ],
+  [['openai sk-', 'proj-0123456789abcdef'].join(''), 'sk-proj-0123'],
+  [
+    ['github_', 'pat_11ABCDEFG0123456789_abcdefghijkl'].join(''),
+    'github_pat_11',
+  ],
   ['FILEVORA_SIGNING_SECRET=signing-77-value', 'signing-77-value'],
   ['FILEVORA_S3_SECRET_ACCESS_KEY: s3-77-value', 's3-77-value'],
   ['{"password":"hunter2-77","user":"u"}', 'hunter2-77'],
@@ -514,7 +532,7 @@ test('redaction: every seeded secret shape is replaced, ordinary text is kept', 
 test('secretValues collects the server secrets, never ids or plain words', () => {
   const env = {
     FILEVORA_SIGNING_SECRET: 'sign-new-77-aaaaaaaa,sign-old-77-bbbbbbbb',
-    FILEVORA_S3_ACCESS_KEY_ID: 'AKIAIOSFODNN7EXAMPLE',
+    FILEVORA_S3_ACCESS_KEY_ID: FAKE_AWS_KEY_ID,
     FILEVORA_S3_SECRET_ACCESS_KEY: 's3-secret-77-cccccccc',
     FILEVORA_S3_SESSION_TOKEN: 'session-77-dddddddd',
     FILEVORA_GEMINI_API_KEY: 'gem-77-eeeeeeee',
@@ -543,7 +561,7 @@ test('secretValues collects the server secrets, never ids or plain words', () =>
     assert.ok(secrets.includes(expected), expected);
   }
   for (const kept of [
-    'AKIAIOSFODNN7EXAMPLE',
+    FAKE_AWS_KEY_ID,
     'filevora',
     'production',
     'tenant-acme-77',

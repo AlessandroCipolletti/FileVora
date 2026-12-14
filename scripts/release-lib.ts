@@ -392,6 +392,7 @@ export const REQUIRED_PACK_FILES = [
   'package.json',
   'capabilities.json',
   'filevora.integration.json',
+  'llms.txt',
   'bin/filevora.js',
   'dist/server/index.js',
   'dist/server/index.d.ts',
@@ -406,6 +407,7 @@ const ALLOWED_TOP_LEVEL = new Set([
   'package.json',
   'capabilities.json',
   'filevora.integration.json',
+  'llms.txt',
 ]);
 
 const ALLOWED_DIRS = new Set(['bin', 'dist', 'schemas']);

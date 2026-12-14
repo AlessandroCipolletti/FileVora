@@ -302,7 +302,7 @@ function verifyPack(expectedVersion: string): void {
     );
   }
   log(
-    `Tarball has ${files.length} files. LICENSE, README, bin, dist, schemas, and integration manifest present and synced to ${expectedVersion}; no tests or sources.`,
+    `Tarball has ${files.length} files. LICENSE, README, llms.txt, bin, dist, schemas, and integration manifest present and synced to ${expectedVersion}; no tests or sources.`,
   );
 }
 

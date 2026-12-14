@@ -53,14 +53,17 @@ export function allowAll(): boolean {
 /**
  * Calls the runtime's `authorize` hook. A deny or a throw is `FORBIDDEN`
  * (fail closed) with the catalog's generic message: nothing about the
- * principal, tenant, or hook is echoed.
+ * principal, tenant, or hook is echoed. `tool` is the catalog tool name, or
+ * the resource name for a resource list/read (then `resource` is the
+ * resource URI template).
  */
-async function authorizeOrThrow(
+export async function authorizeOrThrow(
   runtime: McpRuntime,
   identity: McpDataContext['identity'],
   operation: FileOperation,
   tool: string,
   signal: AbortSignal,
+  resource?: string,
 ): Promise<void> {
   let allowed: boolean;
   try {
@@ -74,6 +77,7 @@ async function authorizeOrThrow(
             file: null,
             via: 'mcp',
             tool,
+            ...(resource !== undefined ? { resource } : {}),
           }),
         ),
         signal,
@@ -133,7 +137,7 @@ async function policyFor(
 
 /** The secret values of the server environment, computed once per env object. */
 const secretsByEnv = new WeakMap<object, readonly string[]>();
-function runtimeSecrets(runtime: McpRuntime): readonly string[] {
+export function runtimeSecrets(runtime: McpRuntime): readonly string[] {
   let secrets = secretsByEnv.get(runtime.env);
   if (!secrets) {
     secrets = secretValues(runtime.env);
@@ -160,7 +164,7 @@ function scrubResult(
 }
 
 /** The runtime's one `Files` instance, created from the server config on first use. */
-function runtimeFiles(runtime: McpRuntime): FileService {
+export function runtimeFiles(runtime: McpRuntime): FileService {
   if (runtime.files) return runtime.files;
   if (!runtime.config) {
     throw fail('INVALID_CONFIG', {

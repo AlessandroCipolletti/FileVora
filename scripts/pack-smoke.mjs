@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createFiles } from 'filevora/server';
@@ -31,6 +31,7 @@ const pkgRoot = path.join(process.cwd(), 'node_modules', 'filevora');
 for (const rel of [
   'capabilities.json',
   'filevora.integration.json',
+  'llms.txt',
   'schemas/capabilities.schema.json',
   'schemas/config.schema.json',
   'schemas/cli-output.schema.json',
@@ -41,6 +42,17 @@ for (const rel of [
   if (!existsSync(path.join(pkgRoot, rel))) {
     fail(`Packed filevora tarball is missing ${rel}`);
   }
+}
+// The shipped llms.txt (served as the filevora://docs/llms.txt MCP resource)
+// must be the repository's, byte for byte.
+if (process.env.GITHUB_WORKSPACE) {
+  const shipped = readFileSync(path.join(pkgRoot, 'llms.txt'), 'utf8');
+  const source = readFileSync(
+    path.join(process.env.GITHUB_WORKSPACE, 'llms.txt'),
+    'utf8',
+  );
+  if (shipped !== source)
+    fail('Packed llms.txt differs from the repository llms.txt');
 }
 
 const root = mkdtempSync(path.join(tmpdir(), 'filevora-pack-'));

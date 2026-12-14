@@ -38,7 +38,8 @@
     "filevora.integration.json",
     "schemas",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "llms.txt"
   ],
   "publishConfig": {
     "access": "public"
@@ -120,7 +121,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && vite build && cp ../../README.md ./README.md && cp ../../LICENSE ./LICENSE && cp ../../filevora.integration.json ./filevora.integration.json",
+    "build": "rm -rf dist && vite build && cp ../../README.md ./README.md && cp ../../LICENSE ./LICENSE && cp ../../filevora.integration.json ./filevora.integration.json && cp ../../llms.txt ./llms.txt",
     "dev": "vite build --watch",
     "dev:client": "vite",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.vite.json --noEmit",
