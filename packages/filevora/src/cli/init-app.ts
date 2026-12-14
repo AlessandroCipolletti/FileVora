@@ -280,6 +280,14 @@ function envTemplate(databaseUrl?: string): string {
     '# FILEVORA_HLS_URL_TTL_SECONDS=14400',
     '# FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS=300',
     '# FILEVORA_HLS_BITRATES=',
+    '# Observability (experimental): OpenTelemetry, needs @opentelemetry/api and your SDK setup',
+    '# FILEVORA_OTEL_ENABLED=true',
+    '# FILEVORA_OTEL_RECORD_IDS=true',
+    '# FILEVORA_OTEL_RECORD_TENANT=false',
+    '# FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE=false',
+    '# FILEVORA_OTEL_SEGMENT_SPANS=false',
+    '# FILEVORA_OTEL_PROPAGATE_WEBHOOKS=false',
+    '# FILEVORA_TELEMETRY_SETUP=./otel-setup.mjs',
   ];
   return `${lines.join('\n')}\n`;
 }

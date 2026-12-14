@@ -1632,6 +1632,42 @@
         "type": "record"
       },
       {
+        "key": "telemetry.enabled",
+        "type": "boolean"
+      },
+      {
+        "key": "telemetry.tracerProvider",
+        "type": "unknown"
+      },
+      {
+        "key": "telemetry.meterProvider",
+        "type": "unknown"
+      },
+      {
+        "key": "telemetry.recordIds",
+        "type": "boolean"
+      },
+      {
+        "key": "telemetry.recordTenant",
+        "type": "boolean"
+      },
+      {
+        "key": "telemetry.metricTenantAttribute",
+        "type": "boolean"
+      },
+      {
+        "key": "telemetry.segmentSpans",
+        "type": "boolean"
+      },
+      {
+        "key": "telemetry.propagateWebhooks",
+        "type": "boolean"
+      },
+      {
+        "key": "telemetry.setupModule",
+        "type": "string"
+      },
+      {
         "key": "diagnostics.aiEnabled",
         "type": "boolean"
       },
@@ -2181,6 +2217,84 @@
         "default": 104857600
       },
       {
+        "key": "FILEVORA_OTEL_ENABLED",
+        "option": "telemetry.enabled",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": true,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE",
+        "option": "telemetry.metricTenantAttribute",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_OTEL_PROPAGATE_WEBHOOKS",
+        "option": "telemetry.propagateWebhooks",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_OTEL_RECORD_IDS",
+        "option": "telemetry.recordIds",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": true,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_OTEL_RECORD_TENANT",
+        "option": "telemetry.recordTenant",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false,
+        "experimental": true
+      },
+      {
+        "key": "FILEVORA_OTEL_SEGMENT_SPANS",
+        "option": "telemetry.segmentSpans",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false,
+        "experimental": true
+      },
+      {
         "key": "FILEVORA_PRESETS",
         "option": "presets",
         "type": "string",
@@ -2395,6 +2509,13 @@
           "0"
         ],
         "default": false
+      },
+      {
+        "key": "FILEVORA_TELEMETRY_SETUP",
+        "option": "telemetry.setupModule",
+        "type": "string",
+        "default": null,
+        "experimental": true
       },
       {
         "key": "FILEVORA_TENANT_QUOTA_BYTES",

@@ -583,6 +583,21 @@ export function buildConfigSchema(): Record<string, unknown> {
           },
         },
       },
+      telemetry: {
+        type: 'object',
+        additionalProperties: false,
+        description:
+          'Experimental OpenTelemetry traces and metrics (ADR 0030, ADR 0037). Not covered by the 1.x semver promise. tracerProvider and meterProvider are code-only.',
+        properties: {
+          enabled: { type: 'boolean' },
+          recordIds: { type: 'boolean' },
+          recordTenant: { type: 'boolean' },
+          metricTenantAttribute: { type: 'boolean' },
+          segmentSpans: { type: 'boolean' },
+          propagateWebhooks: { type: 'boolean' },
+          setupModule: { type: 'string', minLength: 1 },
+        },
+      },
       diagnostics: {
         type: 'object',
         additionalProperties: false,

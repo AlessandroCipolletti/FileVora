@@ -22,6 +22,7 @@ import { type CustomPresetMap, parsePresetJson } from '../presets/schema.js';
 import { parseTypeLimits } from '../safety/limits.js';
 import { createClamAvScanner } from '../safety/scan.js';
 import { redactValue } from '../redact.js';
+import type { ResolvedTelemetry } from '../telemetry/types.js';
 import { detectRuntime } from './runtime.js';
 import {
   DEFAULT_MIME_TYPES,
@@ -148,6 +149,8 @@ export interface ResolvedConfig {
     /** Built-in table merged with configured overrides, keyed by short side. */
     bitrates: Record<string, number>;
   };
+  /** @experimental OpenTelemetry settings (ADR 0037). */
+  telemetry: ResolvedTelemetry;
   diagnostics: {
     format: 'structured';
     aiEnabled: boolean;
@@ -459,6 +462,7 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         }
       : {}),
     ...hlsOptionsFromEnv(e),
+    ...telemetryOptionsFromEnv(e),
     diagnostics: {
       ...(e.FILEVORA_DIAGNOSTICS_AI_ENABLED !== undefined
         ? { aiEnabled: e.FILEVORA_DIAGNOSTICS_AI_ENABLED }
@@ -585,6 +589,25 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
 }
 
 type ParsedEnv = ReturnType<typeof envSchema.parse>;
+
+/** OpenTelemetry env vars (experimental, ADR 0037). */
+function telemetryOptionsFromEnv(
+  e: ParsedEnv,
+): Pick<FilesOptions, 'telemetry'> {
+  const flags = {
+    enabled: e.FILEVORA_OTEL_ENABLED,
+    recordIds: e.FILEVORA_OTEL_RECORD_IDS,
+    recordTenant: e.FILEVORA_OTEL_RECORD_TENANT,
+    metricTenantAttribute: e.FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE,
+    segmentSpans: e.FILEVORA_OTEL_SEGMENT_SPANS,
+    propagateWebhooks: e.FILEVORA_OTEL_PROPAGATE_WEBHOOKS,
+    setupModule: e.FILEVORA_TELEMETRY_SETUP,
+  };
+  const set = Object.fromEntries(
+    Object.entries(flags).filter(([, value]) => value !== undefined),
+  );
+  return Object.keys(set).length === 0 ? {} : { telemetry: set };
+}
 
 /** HLS env vars (experimental). Messages name the variable and never echo its value. */
 function hlsOptionsFromEnv(e: ParsedEnv): Pick<FilesOptions, 'hls'> {
@@ -963,6 +986,23 @@ export function resolveConfig(
         input.hls?.segmentUrlTtlSeconds ?? DEFAULT_HLS_SEGMENT_URL_TTL_SECONDS,
       bitrates: { ...DEFAULT_HLS_BITRATES, ...(input.hls?.bitrates ?? {}) },
     },
+    telemetry: {
+      enabled: input.telemetry?.enabled ?? true,
+      recordIds: input.telemetry?.recordIds ?? true,
+      recordTenant: input.telemetry?.recordTenant ?? false,
+      metricTenantAttribute: input.telemetry?.metricTenantAttribute ?? false,
+      segmentSpans: input.telemetry?.segmentSpans ?? false,
+      propagateWebhooks: input.telemetry?.propagateWebhooks ?? false,
+      ...(input.telemetry?.setupModule
+        ? { setupModule: input.telemetry.setupModule }
+        : {}),
+      ...(input.telemetry?.tracerProvider
+        ? { tracerProvider: input.telemetry.tracerProvider }
+        : {}),
+      ...(input.telemetry?.meterProvider
+        ? { meterProvider: input.telemetry.meterProvider }
+        : {}),
+    },
     diagnostics: {
       format: 'structured',
       aiEnabled: input.diagnostics?.aiEnabled ?? false,
@@ -1085,5 +1125,16 @@ function splitSecrets(value: string | undefined): string[] {
 
 /** Config view safe to print. Secrets and connection passwords are removed. */
 export function redactConfig(config: ResolvedConfig): unknown {
-  return redactValue(config);
+  const telemetry = config.telemetry as ResolvedTelemetry | undefined;
+  if (!telemetry?.tracerProvider && !telemetry?.meterProvider) {
+    return redactValue(config);
+  }
+  return redactValue({
+    ...config,
+    telemetry: {
+      ...telemetry,
+      ...(telemetry.tracerProvider ? { tracerProvider: '[provider]' } : {}),
+      ...(telemetry.meterProvider ? { meterProvider: '[provider]' } : {}),
+    },
+  });
 }

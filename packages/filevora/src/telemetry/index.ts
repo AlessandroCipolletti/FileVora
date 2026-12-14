@@ -1,0 +1,608 @@
+import type {
+  Context,
+  Link,
+  Span,
+  SpanContext,
+  Tracer,
+  TracerProvider,
+} from '@opentelemetry/api';
+import { ERROR_CATALOG } from '../errors/catalog.js';
+import { isFileSdkError } from '../errors/error.js';
+import { loadOtelApi, type OtelApi } from './api.js';
+import {
+  type AttrInput,
+  spanAttributes,
+  TelemetryAttributeError,
+} from './attributes.js';
+import {
+  TELEMETRY_SCOPE,
+  TELEMETRY_SPANS,
+  type TelemetryMetricName,
+  type TelemetrySpanEventName,
+  type TelemetrySpanName,
+} from './catalog.js';
+import type { ResolvedTelemetry } from './types.js';
+
+/**
+ * Internal telemetry facade (ADR 0037). Instrumentation calls only this
+ * surface. With `@opentelemetry/api` absent or `telemetry.enabled: false`
+ * every method is a constant no-op; with the API present every OTel call is
+ * wrapped so a throwing provider never changes an operation's result.
+ */
+
+export type { AttrInput } from './attributes.js';
+
+type SpanKindName = 'internal' | 'client' | 'producer' | 'consumer';
+type AttrSource = AttrInput | (() => AttrInput);
+
+/** A span handed to instrumented code. All methods are safe no-ops when not recording. */
+export interface TelemetrySpan {
+  readonly recording: boolean;
+  set(attrs: AttrInput): void;
+  event(name: TelemetrySpanEventName, attrs: AttrInput): void;
+  /**
+   * Record a failure (D15). `FileSdkError` with `httpStatus < 500` leaves the
+   * status UNSET; anything else (or `forceError`, used for failed job
+   * attempts) sets ERROR. Only the code and its catalog message are recorded.
+   */
+  fail(error: unknown, options?: { forceError?: boolean }): void;
+}
+
+/** A link to another span, carried as a W3C trace-context carrier. */
+export interface TelemetryLink {
+  carrier: Record<string, string>;
+  type: 'enqueue' | 'retry_of';
+}
+
+/** Structural span context (keeps API types out of callers' signatures). */
+export interface TelemetrySpanContext {
+  traceId: string;
+  spanId: string;
+  traceFlags: number;
+  isRemote?: boolean;
+}
+
+export interface TelemetrySpanOptions {
+  kind?: SpanKindName;
+  links?: TelemetryLink[];
+  /** Start a new trace instead of a child of the active span. */
+  root?: boolean;
+}
+
+export interface Telemetry {
+  /** API loaded and telemetry enabled. */
+  readonly active: boolean;
+  readonly settings: ResolvedTelemetry;
+  span<T>(
+    name: TelemetrySpanName,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+    opts?: TelemetrySpanOptions,
+  ): Promise<T>;
+  /** Operation span `filevora.<op>`, reusing an active Filevora operation span (D8). */
+  operation<T>(
+    op: string,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T>;
+  /** Run `fn` with Filevora spans suppressed (SSE polling, HLS segment uploads). */
+  suppressed<T>(fn: () => Promise<T> | T): Promise<T>;
+  /** Set `http.route` on the host's active span (never on a Filevora span). */
+  setHttpRoute(template: string): void;
+  /** Add attributes to the active Filevora span. */
+  setAttributes(attrs: AttrInput): void;
+  /** Add a span event to the active Filevora span. */
+  spanEvent(name: TelemetrySpanEventName, attrs: AttrInput): void;
+  /** W3C carrier for the active span, or `undefined` when there is nothing to carry. */
+  injectCarrier(): Record<string, string> | undefined;
+  /** Metrics (step 05). No-ops until then. */
+  count(metric: TelemetryMetricName, value: number, attrs: AttrInput): void;
+  record(metric: TelemetryMetricName, value: number, attrs: AttrInput): void;
+  observeQueueDepth(read: () => Promise<Record<string, number>>): () => void;
+}
+
+const NOOP_SETTINGS: ResolvedTelemetry = Object.freeze({
+  enabled: false,
+  recordIds: true,
+  recordTenant: false,
+  metricTenantAttribute: false,
+  segmentSpans: false,
+  propagateWebhooks: false,
+});
+
+const NOOP_SPAN: TelemetrySpan = Object.freeze({
+  recording: false,
+  set() {},
+  event() {},
+  fail() {},
+});
+
+function noop(): void {}
+
+/** The handle used when the API is absent or telemetry is disabled. */
+export const NOOP_TELEMETRY: Telemetry = Object.freeze({
+  active: false,
+  settings: NOOP_SETTINGS,
+  async span<T>(
+    _name: TelemetrySpanName,
+    _attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T> {
+    return fn(NOOP_SPAN);
+  },
+  async operation<T>(
+    _op: string,
+    _attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T> {
+    return fn(NOOP_SPAN);
+  },
+  async suppressed<T>(fn: () => Promise<T> | T): Promise<T> {
+    return fn();
+  },
+  setHttpRoute: noop,
+  setAttributes: noop,
+  spanEvent: noop,
+  injectCarrier: () => undefined,
+  count: noop,
+  record: noop,
+  observeQueueDepth: () => noop,
+});
+
+const SPAN_NAMES = new Set<string>(TELEMETRY_SPANS.map((span) => span.name));
+
+const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+
+function spanKind(api: OtelApi, kind: SpanKindName | undefined) {
+  switch (kind) {
+    case 'client':
+      return api.SpanKind.CLIENT;
+    case 'producer':
+      return api.SpanKind.PRODUCER;
+    case 'consumer':
+      return api.SpanKind.CONSUMER;
+    default:
+      return api.SpanKind.INTERNAL;
+  }
+}
+
+interface Keys {
+  telemetry: symbol;
+  operation: symbol;
+  span: symbol;
+  suppress: symbol;
+}
+
+let keys: Keys | undefined;
+
+function contextKeys(api: OtelApi): Keys {
+  keys ??= {
+    telemetry: api.createContextKey('filevora.telemetry'),
+    operation: api.createContextKey('filevora.telemetry.operation'),
+    span: api.createContextKey('filevora.telemetry.span'),
+    suppress: api.createContextKey('filevora.telemetry.suppress'),
+  };
+  return keys;
+}
+
+/** Run a telemetry call. Failures are swallowed, except catalog errors in tests. */
+function safe<T>(call: () => T): T | undefined {
+  try {
+    return call();
+  } catch (error) {
+    if (error instanceof TelemetryAttributeError) throw error;
+    return undefined;
+  }
+}
+
+function resolveAttrs(attrs: AttrSource): AttrInput {
+  return typeof attrs === 'function' ? attrs() : attrs;
+}
+
+/**
+ * Run `fn` inside `ctx`. If the context manager itself throws before `fn`
+ * runs, run `fn` without it; errors from `fn` propagate unchanged.
+ */
+function runWith<T>(api: OtelApi, ctx: Context | undefined, fn: () => T): T {
+  if (!ctx) return fn();
+  let entered = false;
+  try {
+    return api.context.with(ctx, () => {
+      entered = true;
+      return fn();
+    });
+  } catch (error) {
+    if (entered) throw error;
+    return fn();
+  }
+}
+
+function errorCode(error: unknown): string {
+  return isFileSdkError(error) ? String(error.code) : '_OTHER';
+}
+
+function catalogMessage(code: string): string {
+  const spec = (ERROR_CATALOG as Record<string, { message?: string }>)[code];
+  return spec?.message ?? 'redacted';
+}
+
+class RecordingSpan implements TelemetrySpan {
+  readonly recording: boolean;
+  private readonly span: Span;
+  private readonly owner: OtelTelemetry;
+
+  constructor(span: Span, owner: OtelTelemetry) {
+    this.span = span;
+    this.owner = owner;
+    this.recording = safe(() => span.isRecording()) === true;
+  }
+
+  set(attrs: AttrInput): void {
+    if (!this.recording) return;
+    const values = safe(() =>
+      spanAttributes(attrs, this.owner.settings, this.owner.env),
+    );
+    if (values && Object.keys(values).length > 0) {
+      safe(() => this.span.setAttributes(values));
+    }
+  }
+
+  event(name: TelemetrySpanEventName, attrs: AttrInput): void {
+    if (!this.recording) return;
+    const values = safe(() =>
+      spanAttributes(attrs, this.owner.settings, this.owner.env),
+    );
+    safe(() => this.span.addEvent(name, values ?? {}));
+  }
+
+  fail(error: unknown, options?: { forceError?: boolean }): void {
+    if (!this.recording) return;
+    const code = errorCode(error);
+    const clientError =
+      isFileSdkError(error) && error.httpStatus < 500 && !options?.forceError;
+    this.set({
+      'error.type': code,
+      ...(code === '_OTHER' ? {} : { 'filevora.error.code': code }),
+    });
+    if (clientError) return;
+    safe(() =>
+      this.span.setStatus({ code: this.owner.api.SpanStatusCode.ERROR }),
+    );
+    safe(() =>
+      this.span.recordException({ name: code, message: catalogMessage(code) }),
+    );
+  }
+
+  end(): void {
+    safe(() => this.span.end());
+  }
+}
+
+class OtelTelemetry implements Telemetry {
+  readonly active = true;
+  readonly settings: ResolvedTelemetry;
+  readonly env: string;
+  readonly api: OtelApi;
+  private readonly keys: Keys;
+  private tracerCache: Tracer | undefined;
+
+  constructor(api: OtelApi, settings: ResolvedTelemetry, env: string) {
+    this.api = api;
+    this.settings = settings;
+    this.env = env;
+    this.keys = contextKeys(api);
+  }
+
+  private tracer(): Tracer | undefined {
+    if (this.tracerCache) return this.tracerCache;
+    const provider = (this.settings.tracerProvider ??
+      safe(() => this.api.trace.getTracerProvider())) as
+      TracerProvider | undefined;
+    const tracer = safe(() =>
+      provider?.getTracer(TELEMETRY_SCOPE.name, TELEMETRY_SCOPE.version),
+    );
+    if (tracer && typeof tracer.startSpan === 'function') {
+      this.tracerCache = tracer;
+      return tracer;
+    }
+    return undefined;
+  }
+
+  private activeContext(): Context | undefined {
+    return safe(() => this.api.context.active());
+  }
+
+  private links(list: TelemetryLink[] | undefined): Link[] | undefined {
+    if (!list?.length) return undefined;
+    const links: Link[] = [];
+    for (const link of list) {
+      const context = linkFromCarrier(link.carrier);
+      if (context) {
+        links.push({
+          context: context as SpanContext,
+          attributes: { 'filevora.link.type': link.type },
+        });
+      }
+    }
+    return links.length > 0 ? links : undefined;
+  }
+
+  span<T>(
+    name: TelemetrySpanName,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+    opts?: TelemetrySpanOptions,
+  ): Promise<T> {
+    return this.start(name, attrs, fn, opts, false);
+  }
+
+  private async start<T>(
+    name: TelemetrySpanName,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+    opts: TelemetrySpanOptions | undefined,
+    operation: boolean,
+  ): Promise<T> {
+    const api = this.api;
+    const parent = this.activeContext();
+    // Untraced path: still carry the handle so `currentTelemetry()` works below.
+    const untraced = () =>
+      runWith(
+        api,
+        safe(() => parent?.setValue(this.keys.telemetry, this)),
+        () => fn(NOOP_SPAN),
+      );
+    if (!parent || parent.getValue(this.keys.suppress) === true) {
+      return untraced();
+    }
+    const tracer = this.tracer();
+    const links = safe(() => this.links(opts?.links));
+    const span = safe(() =>
+      tracer?.startSpan(
+        name,
+        {
+          kind: spanKind(api, opts?.kind),
+          ...(links ? { links } : {}),
+        },
+        opts?.root ? api.ROOT_CONTEXT : parent,
+      ),
+    );
+    if (!span) return untraced();
+
+    const wrapped = new RecordingSpan(span, this);
+    if (wrapped.recording) {
+      try {
+        const input = safe(() => resolveAttrs(attrs));
+        if (input) wrapped.set(input);
+      } catch (error) {
+        wrapped.end();
+        throw error;
+      }
+    }
+    const ctx = safe(() => {
+      let next = api.trace
+        .setSpan(parent, span)
+        .setValue(this.keys.telemetry, this)
+        .setValue(this.keys.span, wrapped);
+      if (operation) next = next.setValue(this.keys.operation, wrapped);
+      return next;
+    });
+    try {
+      return await runWith(api, ctx, () => fn(wrapped));
+    } catch (error) {
+      safe(() => wrapped.fail(error));
+      throw error;
+    } finally {
+      wrapped.end();
+    }
+  }
+
+  async operation<T>(
+    op: string,
+    attrs: AttrSource,
+    fn: (span: TelemetrySpan) => Promise<T> | T,
+  ): Promise<T> {
+    const name = `filevora.${op}`;
+    if (!SPAN_NAMES.has(name)) {
+      if (this.env === 'test') {
+        throw new TelemetryAttributeError(
+          `Unknown telemetry operation "${op}". Add it to src/telemetry/catalog.ts.`,
+        );
+      }
+      return fn(NOOP_SPAN);
+    }
+    const ctx = this.activeContext();
+    const existing = ctx?.getValue(this.keys.operation) as
+      RecordingSpan | undefined;
+    if (existing && ctx?.getValue(this.keys.suppress) !== true) {
+      if (existing.recording) {
+        const input = safe(() => resolveAttrs(attrs));
+        if (input) existing.set(input);
+      }
+      return fn(existing);
+    }
+    return this.start(
+      name as TelemetrySpanName,
+      () => ({ 'filevora.operation': op, ...resolveAttrs(attrs) }),
+      fn,
+      undefined,
+      true,
+    );
+  }
+
+  async suppressed<T>(fn: () => Promise<T> | T): Promise<T> {
+    const parent = this.activeContext();
+    const ctx = safe(() =>
+      parent
+        ?.setValue(this.keys.suppress, true)
+        .setValue(this.keys.telemetry, this),
+    );
+    return runWith(this.api, ctx, fn);
+  }
+
+  setHttpRoute(template: string): void {
+    if (typeof template !== 'string' || template.length > 256) return;
+    safe(() => {
+      const ctx = this.api.context.active();
+      if (ctx.getValue(this.keys.operation)) return;
+      const span = this.api.trace.getSpan(ctx);
+      if (span?.isRecording()) span.setAttribute('http.route', template);
+    });
+  }
+
+  private current(): RecordingSpan | undefined {
+    return safe(
+      () =>
+        this.api.context.active().getValue(this.keys.span) as
+          RecordingSpan | undefined,
+    );
+  }
+
+  setAttributes(attrs: AttrInput): void {
+    this.current()?.set(attrs);
+  }
+
+  spanEvent(name: TelemetrySpanEventName, attrs: AttrInput): void {
+    this.current()?.event(name, attrs);
+  }
+
+  injectCarrier(): Record<string, string> | undefined {
+    const api = this.api;
+    return safe(() => {
+      const ctx = api.context.active();
+      const carrier: Record<string, string> = {};
+      safe(() => api.propagation.inject(ctx, carrier));
+      if (Object.keys(carrier).length > 0) return carrier;
+      const spanContext = api.trace.getSpanContext(ctx);
+      if (!spanContext || !api.isSpanContextValid(spanContext)) {
+        return undefined;
+      }
+      const flags = (spanContext.traceFlags & 0xff)
+        .toString(16)
+        .padStart(2, '0');
+      carrier.traceparent = `00-${spanContext.traceId}-${spanContext.spanId}-${flags}`;
+      const state = safe(() => spanContext.traceState?.serialize());
+      if (state) carrier.tracestate = state;
+      return carrier;
+    });
+  }
+
+  count = noop;
+  record = noop;
+  observeQueueDepth(): () => void {
+    return noop;
+  }
+}
+
+const handles = new WeakMap<object, Telemetry>();
+
+/**
+ * Set once an enabled handle exists in this process. Until then the
+ * module-level helpers return at once and never load `@opentelemetry/api`,
+ * so a process with telemetry disabled never resolves the package.
+ */
+let activeHandles = false;
+
+/** One handle per resolved config (D4). No-op when disabled or the API is absent. */
+export function telemetryFor(config: {
+  env: string;
+  telemetry: ResolvedTelemetry;
+}): Telemetry {
+  const existing = handles.get(config);
+  if (existing) return existing;
+  const settings = config.telemetry as ResolvedTelemetry | undefined;
+  const api = settings?.enabled ? loadOtelApi() : null;
+  const handle =
+    api && settings
+      ? new OtelTelemetry(api, settings, config.env)
+      : NOOP_TELEMETRY;
+  if (handle !== NOOP_TELEMETRY) activeHandles = true;
+  handles.set(config, handle);
+  return handle;
+}
+
+/** The handle carried by the active context, so deep helpers need no parameter. */
+export function currentTelemetry(): Telemetry {
+  if (!activeHandles) return NOOP_TELEMETRY;
+  const api = loadOtelApi();
+  if (!api) return NOOP_TELEMETRY;
+  const handle = safe(() =>
+    api.context.active().getValue(contextKeys(api).telemetry),
+  ) as Telemetry | undefined;
+  return handle ?? NOOP_TELEMETRY;
+}
+
+/**
+ * Span context from a W3C carrier: the registered propagator first, then a
+ * minimal `traceparent` parse. All-zero ids give `null`.
+ */
+export function linkFromCarrier(
+  carrier: Record<string, string> | undefined,
+): TelemetrySpanContext | null {
+  if (!activeHandles || !carrier || typeof carrier !== 'object') return null;
+  const api = loadOtelApi();
+  if (!api) return null;
+  const extracted = safe(() => {
+    const ctx = api.propagation.extract(api.ROOT_CONTEXT, carrier);
+    const spanContext = api.trace.getSpanContext(ctx);
+    return spanContext && api.isSpanContextValid(spanContext)
+      ? spanContext
+      : undefined;
+  });
+  if (extracted) return extracted;
+  const header = carrier.traceparent;
+  if (typeof header !== 'string') return null;
+  const match = TRACEPARENT.exec(header.trim());
+  if (!match) return null;
+  const [, traceId, spanId, flags] = match as unknown as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  if (/^0+$/.test(traceId) || /^0+$/.test(spanId)) return null;
+  return {
+    traceId,
+    spanId,
+    traceFlags: Number.parseInt(flags, 16),
+    isRemote: true,
+  };
+}
+
+/**
+ * Best-effort flush of the global tracer and meter providers before a worker
+ * exits (D9). Never shuts providers down. Resolves within `timeoutMs`. A
+ * no-op until an enabled handle exists in this process.
+ */
+export async function flushTelemetry(timeoutMs = 2000): Promise<void> {
+  if (!activeHandles) return;
+  const api = loadOtelApi();
+  if (!api) return;
+  const targets: unknown[] = [];
+  safe(() => {
+    const provider = api.trace.getTracerProvider() as TracerProvider & {
+      getDelegate?: () => unknown;
+    };
+    targets.push(provider.getDelegate?.() ?? provider);
+  });
+  safe(() => targets.push(api.metrics.getMeterProvider()));
+  const flushes = targets.map((target) => {
+    const flush = (target as { forceFlush?: () => unknown } | null)?.forceFlush;
+    if (typeof flush !== 'function') return Promise.resolve();
+    try {
+      return Promise.resolve(flush.call(target)).catch(() => undefined);
+    } catch {
+      return Promise.resolve();
+    }
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    await Promise.race([Promise.allSettled(flushes), timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

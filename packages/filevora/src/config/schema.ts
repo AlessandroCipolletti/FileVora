@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type { MalwareScanner } from '../safety/scan.js';
 import { customPresetsSchema } from '../presets/schema.js';
+import type {
+  TelemetryMeterProvider,
+  TelemetryTracerProvider,
+} from '../telemetry/types.js';
 
 const byteString = z
   .string()
@@ -246,6 +250,43 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * @experimental OpenTelemetry traces and metrics (ADR 0037). Uses the host's
+     * providers when `@opentelemetry/api` is installed; a no-op otherwise. Not
+     * covered by the 1.x semver promise.
+     */
+    telemetry: z
+      .object({
+        enabled: z.boolean().optional(),
+        tracerProvider: z
+          .custom<TelemetryTracerProvider>(
+            (value) =>
+              value === undefined ||
+              (typeof value === 'object' &&
+                value !== null &&
+                typeof (value as TelemetryTracerProvider).getTracer ===
+                  'function'),
+          )
+          .optional(),
+        meterProvider: z
+          .custom<TelemetryMeterProvider>(
+            (value) =>
+              value === undefined ||
+              (typeof value === 'object' &&
+                value !== null &&
+                typeof (value as TelemetryMeterProvider).getMeter ===
+                  'function'),
+          )
+          .optional(),
+        recordIds: z.boolean().optional(),
+        recordTenant: z.boolean().optional(),
+        metricTenantAttribute: z.boolean().optional(),
+        segmentSpans: z.boolean().optional(),
+        propagateWebhooks: z.boolean().optional(),
+        setupModule: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
     diagnostics: z
       .object({
         aiEnabled: z.boolean().optional(),
@@ -391,6 +432,13 @@ const envShape = {
   FILEVORA_HLS_URL_TTL_SECONDS: byteString.optional(),
   FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS: byteString.optional(),
   FILEVORA_HLS_BITRATES: z.string().optional(),
+  FILEVORA_OTEL_ENABLED: boolString.optional(),
+  FILEVORA_OTEL_RECORD_IDS: boolString.optional(),
+  FILEVORA_OTEL_RECORD_TENANT: boolString.optional(),
+  FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE: boolString.optional(),
+  FILEVORA_OTEL_SEGMENT_SPANS: boolString.optional(),
+  FILEVORA_OTEL_PROPAGATE_WEBHOOKS: boolString.optional(),
+  FILEVORA_TELEMETRY_SETUP: z.string().min(1).optional(),
   FILEVORA_DIAGNOSTICS_AI_ENABLED: boolString.optional(),
   FILEVORA_DIAGNOSTICS_AI_PROVIDER: z
     .enum(['openai', 'anthropic', 'gemini', 'custom'])
@@ -654,6 +702,41 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_HLS_BITRATES: {
     option: 'hls.bitrates',
     default: 'built-in',
+    experimental: true,
+  },
+  FILEVORA_OTEL_ENABLED: {
+    option: 'telemetry.enabled',
+    default: true,
+    experimental: true,
+  },
+  FILEVORA_OTEL_RECORD_IDS: {
+    option: 'telemetry.recordIds',
+    default: true,
+    experimental: true,
+  },
+  FILEVORA_OTEL_RECORD_TENANT: {
+    option: 'telemetry.recordTenant',
+    default: false,
+    experimental: true,
+  },
+  FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE: {
+    option: 'telemetry.metricTenantAttribute',
+    default: false,
+    experimental: true,
+  },
+  FILEVORA_OTEL_SEGMENT_SPANS: {
+    option: 'telemetry.segmentSpans',
+    default: false,
+    experimental: true,
+  },
+  FILEVORA_OTEL_PROPAGATE_WEBHOOKS: {
+    option: 'telemetry.propagateWebhooks',
+    default: false,
+    experimental: true,
+  },
+  FILEVORA_TELEMETRY_SETUP: {
+    option: 'telemetry.setupModule',
+    default: null,
     experimental: true,
   },
   FILEVORA_DIAGNOSTICS_AI_ENABLED: {

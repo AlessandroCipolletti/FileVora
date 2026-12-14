@@ -9,6 +9,11 @@ import { nowIso } from '../ids.js';
 
 const LEASE_ID = 'embedded';
 
+/** Setup module path for the child: `file:` URLs stay as they are, paths resolve against the parent's cwd. */
+function absoluteSetupModule(specifier: string): string {
+  return specifier.startsWith('file:') ? specifier : path.resolve(specifier);
+}
+
 export function workerConfigOptions(config: ResolvedConfig): FilesOptions {
   return {
     env: config.env,
@@ -89,6 +94,26 @@ export function workerConfigOptions(config: ResolvedConfig): FilesOptions {
       segmentUrlTtlSeconds: config.hls.segmentUrlTtlSeconds,
       bitrates: config.hls.bitrates,
     },
+    // Flags only: providers are live objects and never cross the process boundary.
+    ...(config.telemetry
+      ? {
+          telemetry: {
+            enabled: config.telemetry.enabled,
+            recordIds: config.telemetry.recordIds,
+            recordTenant: config.telemetry.recordTenant,
+            metricTenantAttribute: config.telemetry.metricTenantAttribute,
+            segmentSpans: config.telemetry.segmentSpans,
+            propagateWebhooks: config.telemetry.propagateWebhooks,
+            ...(config.telemetry.setupModule
+              ? {
+                  setupModule: absoluteSetupModule(
+                    config.telemetry.setupModule,
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
     webhooks: {
       allowLoopback: config.webhooks.allowLoopback,
       ...(config.webhooks.url ? { url: config.webhooks.url } : {}),

@@ -7,7 +7,7 @@
       "project": ["scripts/**/*.ts", "examples/shared/**/*.ts"]
     },
     "packages/filevora": {
-      "entry": ["test/**/*.test.ts"],
+      "entry": ["test/**/*.test.ts", "test/fixtures/**/*.mjs"],
       "project": ["src/**/*.ts", "test/**/*.test.ts"]
     },
     "examples/fixture-app": {

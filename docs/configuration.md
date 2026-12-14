@@ -91,6 +91,13 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_HLS_URL_TTL_SECONDS` | `hls.urlTtlSeconds` | `14400` | `experimental` |
 | `FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS` | `hls.segmentUrlTtlSeconds` | `300` | `experimental` |
 | `FILEVORA_HLS_BITRATES` | `hls.bitrates` | `built-in` | `experimental` |
+| `FILEVORA_OTEL_ENABLED` | `telemetry.enabled` | `true` | `experimental` |
+| `FILEVORA_OTEL_RECORD_IDS` | `telemetry.recordIds` | `true` | `experimental` |
+| `FILEVORA_OTEL_RECORD_TENANT` | `telemetry.recordTenant` | `false` | `experimental` |
+| `FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE` | `telemetry.metricTenantAttribute` | `false` | `experimental` |
+| `FILEVORA_OTEL_SEGMENT_SPANS` | `telemetry.segmentSpans` | `false` | `experimental` |
+| `FILEVORA_OTEL_PROPAGATE_WEBHOOKS` | `telemetry.propagateWebhooks` | `false` | `experimental` |
+| `FILEVORA_TELEMETRY_SETUP` | `telemetry.setupModule` | — | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_ENABLED` | `diagnostics.aiEnabled` | `false` | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_PROVIDER` | `diagnostics.aiProvider` | — | `experimental` |
 | `FILEVORA_DIAGNOSTICS_AI_MODEL` | `diagnostics.aiModel` | — | `experimental` |
@@ -136,6 +143,7 @@ These options are passed in TypeScript (`FilesOptions`) and do not have environm
 - `descriptions.retryDelayMs` — base retry delay for Gemini requests in milliseconds (default `200`).
 - `descriptions.fetchImpl` — custom `fetch` implementation for Gemini requests (for tests or proxies).
 - `safety.scanner` — custom `MalwareScanner` instance (`{ scan(input) }`).
+- `telemetry.tracerProvider` / `telemetry.meterProvider` — experimental: OpenTelemetry providers to use instead of the global ones (see Telemetry below).
 
 ## Browser client environment variables
 
@@ -158,4 +166,14 @@ These options are passed in TypeScript (`FilesOptions`) and do not have environm
   - `hls.urlTtlSeconds` (`FILEVORA_HLS_URL_TTL_SECONDS`, default `14400`): lifetime of the tokenized playlist URL, integer 60–86400.
   - `hls.segmentUrlTtlSeconds` (`FILEVORA_HLS_SEGMENT_URL_TTL_SECONDS`, default `300`): lifetime of each presigned segment URL in `redirect` mode, integer 30–3600, at most `hls.urlTtlSeconds`.
   - `hls.bitrates` (`FILEVORA_HLS_BITRATES`, default built-in table): JSON object mapping a short side to a video bitrate in bits per second (100000–50000000), merged over the built-in table `{"360":800000,"480":1400000,"720":2800000,"1080":5000000,"1440":9000000,"2160":16000000}`. Other sizes scale 5 Mbps at 1080p by pixel count, clamped to 200 kbps–20 Mbps.
+- **Telemetry (experimental)**: options under `telemetry` and their `FILEVORA_OTEL_*` / `FILEVORA_TELEMETRY_SETUP` variables are **experimental** (excluded from the 1.x semver stability promise, [ADR 0030](../adr/0030-experimental-features.md); decision record ADR 0037, observability guide in 1.5.0). Filevora emits OpenTelemetry traces and metrics through the host's providers when the optional peer `@opentelemetry/api` is installed. Without it, or without a registered SDK, every call is a no-op. Filevora never registers providers, exporters, propagators, or context managers.
+  - `telemetry.enabled` (`FILEVORA_OTEL_ENABLED`, default `true`): `false` turns every Filevora span and metric into a no-op even when providers are registered.
+  - `telemetry.tracerProvider` (code-only): a tracer provider to use instead of the global one (`trace.getTracerProvider()`). Never forwarded to the worker child; `redactConfig` prints it as `[provider]`.
+  - `telemetry.meterProvider` (code-only): a meter provider to use instead of the global one. Never forwarded to the worker child; `redactConfig` prints it as `[provider]`.
+  - `telemetry.recordIds` (`FILEVORA_OTEL_RECORD_IDS`, default `true`): record file, job, and event ids on spans. Ids are never metric attributes.
+  - `telemetry.recordTenant` (`FILEVORA_OTEL_RECORD_TENANT`, default `false`): record the tenant id on spans.
+  - `telemetry.metricTenantAttribute` (`FILEVORA_OTEL_METRIC_TENANT_ATTRIBUTE`, default `false`): add the tenant id to every metric point. Raises metric cardinality and cost.
+  - `telemetry.segmentSpans` (`FILEVORA_OTEL_SEGMENT_SPANS`, default `false`): create spans for HLS segment requests. Segments are always counted in metrics.
+  - `telemetry.propagateWebhooks` (`FILEVORA_OTEL_PROPAGATE_WEBHOOKS`, default `false`): add `traceparent` / `tracestate` headers to webhook requests.
+  - `telemetry.setupModule` (`FILEVORA_TELEMETRY_SETUP`, unset by default): a module (path relative to the working directory, absolute path, or `file:` URL) that registers the OpenTelemetry SDK in worker processes before Filevora loads. The autospawned worker receives it as an absolute path.
 - **Remote URL import**: `POST /files/from-url` imports an http or https file URL. The default size cap is 100 MiB (`FILEVORA_REMOTE_MAX_BYTES` or `FILEVORA_MAX_FILE_BYTES`, whichever is smaller). Private addresses are blocked unless `FILEVORA_REMOTE_ALLOW_PRIVATE=true` (redirects can never target private addresses).
