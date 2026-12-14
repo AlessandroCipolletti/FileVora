@@ -494,8 +494,13 @@ test('an SSE progress response ends its operation span when it is returned', asy
 });
 
 test('telemetry disabled: no spans and the same HTTP responses', async () => {
+  // A provider of its own: background work from earlier tests in this file
+  // (sync jobs still settling after their harness closed) can end spans on
+  // the shared provider while this test runs, which made the assertion
+  // below flaky on slow runners. Host spans still go to the shared one.
+  const own = memoryTracing();
   const harness = await createTestFiles({
-    telemetry: { enabled: false, tracerProvider: tracing.provider },
+    telemetry: { enabled: false, tracerProvider: own.provider },
   });
   try {
     const handler = handlerFor(harness.files, harness.principal);
@@ -533,7 +538,8 @@ test('telemetry disabled: no spans and the same HTTP responses', async () => {
       { principal: harness.principal },
     );
     assert.deepEqual(
-      spans()
+      own
+        .spans()
         .filter((span) => span.name.startsWith('filevora.'))
         .map((span) => span.name),
       [],
@@ -543,6 +549,7 @@ test('telemetry disabled: no spans and the same HTTP responses', async () => {
     }
   } finally {
     await harness.close();
+    await own.shutdown();
   }
 });
 
