@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-15
+
 ### Breaking (security)
 
 1.6.0 removes every way an MCP client's model could choose the tenant or the server configuration. This breaks some 1.5 `filevora mcp` setups in a minor release: a one-time exception to the stability policy, approved by the maintainer and recorded in [ADR 0038](adr/0038-mcp-server.md#security-exception-to-the-stability-policy) and [docs/stability.md](docs/stability.md#recorded-exceptions). There is no deprecation window and no compatibility mode.
