@@ -19,6 +19,7 @@ import { after, before, test } from 'node:test';
 import { runCli } from '../dist/cli/main.js';
 import type { FilesOptions } from '../dist/config/schema.js';
 import { runDoctor } from '../dist/diagnostics/doctor.js';
+import { MCP_TOOL_SPECS } from '../dist/mcp/catalog.js';
 import { handleMcpMessage } from '../dist/mcp/stdio.js';
 import { migrate } from '../dist/metadata/migrate.js';
 import { openPostgres } from '../dist/metadata/postgres-sql.js';
@@ -27,6 +28,7 @@ import { createFiles, type Files } from '../dist/server/index.js';
 import { startS3Emulator } from '../dist/storage/s3-emulator.js';
 import type { FileRecord } from '../dist/types/index.js';
 import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
+import { schemaIssues } from './mcp-helpers.ts';
 
 const SLOW = { timeout: 300_000 };
 const principal = { id: 'user-hls-cli', tenantId: 'tenant-hls-cli' };
@@ -863,15 +865,22 @@ test(
         );
         const result = called?.result as {
           content: Array<{ text: string }>;
+          structuredContent: Record<string, unknown>;
           isError?: boolean;
         };
         assert.notEqual(result.isError, true, result.content[0]?.text);
         const text = result.content[0]?.text ?? '';
-        assert.ok(!text.includes('http'));
-        assert.deepEqual(JSON.parse(text), JSON.parse(current.stdout));
-        assert.equal(
-          (JSON.parse(text) as { packageId: string }).packageId,
-          rebuiltPackage,
+        assert.ok(!JSON.stringify(result).includes('http'));
+        assert.ok(!text.includes(rebuiltPackage));
+        // 1.6.0: the HLS info is structuredContent (same fields as the CLI).
+        assert.deepEqual(result.structuredContent, JSON.parse(current.stdout));
+        assert.equal(result.structuredContent.packageId, rebuiltPackage);
+        const hlsSpec = MCP_TOOL_SPECS.find(
+          (item) => item.name === 'get_hls_info',
+        )!;
+        assert.deepEqual(
+          await schemaIssues(hlsSpec.outputSchema!, result.structuredContent),
+          [],
         );
 
         // A server configured for another tenant cannot see the file.

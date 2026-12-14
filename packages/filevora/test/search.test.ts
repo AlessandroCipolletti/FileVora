@@ -17,9 +17,11 @@ import { resolveConfig } from '../dist/config/load.js';
 import { FileSdkError } from '../dist/errors/error.js';
 import { createFilesHandler } from '../dist/http/index.js';
 import { hostStatements } from '../dist/metadata/host-schema.js';
+import { MCP_TOOL_SPECS } from '../dist/mcp/catalog.js';
 import { handleMcpMessage } from '../dist/mcp/stdio.js';
 import { createFiles, type Files } from '../dist/server/index.js';
 import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
+import { schemaIssues } from './mcp-helpers.ts';
 import {
   decodeSearchCursor,
   encodeSearchCursor,
@@ -1173,6 +1175,7 @@ test('the MCP semantic_search_files tool is listed and runs live', async () => {
     );
     return reply?.result as {
       content: Array<{ text: string }>;
+      structuredContent?: Record<string, unknown>;
       isError?: boolean;
     };
   };
@@ -1232,12 +1235,51 @@ test('the MCP semantic_search_files tool is listed and runs live', async () => {
       { query: 'cani' },
     );
     assert.equal(live.isError, undefined, live.content[0]?.text);
-    const page = JSON.parse(live.content[0]?.text ?? '{}') as {
-      items: Array<{ file: { originalName: string } }>;
+    // 1.6.0: projected files in structuredContent; the text is a fixed
+    // summary that never carries a file name.
+    const page = live.structuredContent as {
+      items: Array<{ file: { name: string } }>;
     };
     assert.deepEqual(
-      page.items.map((item) => item.file.originalName),
+      page.items.map((item) => item.file.name),
       ['dog.txt'],
+    );
+    assert.ok(!(live.content[0]?.text ?? '').includes('dog'));
+    // D16: the total across pages is capped by mcp.maxResults (default 50)
+    // as well as the page size, also when the argument asks for more.
+    assert.equal(
+      (live.structuredContent as { meta: { maxResults: number } }).meta
+        .maxResults,
+      Math.min(opened.files.config.search.maxResults, 50),
+    );
+    const asked = await call(
+      {
+        scopes: ['read'],
+        identity,
+        config: opened.files.config,
+        files: opened.files,
+      },
+      { query: 'cani', maxResults: 1000, limit: 100 },
+    );
+    assert.equal(asked.isError, undefined, asked.content[0]?.text);
+    assert.deepEqual(
+      (
+        asked.structuredContent as {
+          meta: { maxResults: number; limit: number };
+        }
+      ).meta.maxResults,
+      50,
+    );
+    assert.equal(
+      (asked.structuredContent as { meta: { limit: number } }).meta.limit,
+      50,
+    );
+    const searchSpec = MCP_TOOL_SPECS.find(
+      (item) => item.name === 'semantic_search_files',
+    )!;
+    assert.deepEqual(
+      await schemaIssues(searchSpec.outputSchema!, live.structuredContent),
+      [],
     );
     // Another server tenant sees none of tenant-a's files.
     const otherTenant = await call(
@@ -1254,8 +1296,7 @@ test('the MCP semantic_search_files tool is listed and runs live', async () => {
     );
     assert.equal(otherTenant.isError, undefined, otherTenant.content[0]?.text);
     assert.deepEqual(
-      (JSON.parse(otherTenant.content[0]?.text ?? '{}') as { items: unknown[] })
-        .items,
+      (otherTenant.structuredContent as { items: unknown[] }).items,
       [],
     );
   } finally {

@@ -159,6 +159,7 @@ test('the MCP server lists its tools', async () => {
     'validate_list_query',
     'descriptions_status',
     'list_files',
+    'get_file',
     'semantic_search_files',
     'describe_file',
     'get_usage',

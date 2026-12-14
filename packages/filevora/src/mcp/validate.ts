@@ -25,6 +25,8 @@ export const MCP_SUPPORTED_SCHEMA_KEYWORDS = [
   'maxLength',
   'minimum',
   'maximum',
+  'maxItems',
+  'anyOf',
   'description',
 ] as const;
 
@@ -69,13 +71,33 @@ export function assertSupportedSchema(
     if (keyword === 'additionalProperties' && typeof value !== 'boolean') {
       throw new Error(`${at}.additionalProperties must be a boolean.`);
     }
+    if (
+      keyword === 'maxItems' &&
+      !(typeof value === 'number' && Number.isInteger(value) && value >= 0)
+    ) {
+      throw new Error(`${at}.maxItems must be a non-negative integer.`);
+    }
+    if (
+      keyword === 'anyOf' &&
+      !(
+        Array.isArray(value) &&
+        value.length > 0 &&
+        value.every((item) => typeof item === 'object' && item !== null)
+      )
+    ) {
+      throw new Error(`${at}.anyOf must be a non-empty array of schemas.`);
+    }
   }
   const properties = schema.properties as Record<string, Schema> | undefined;
   for (const [name, sub] of Object.entries(properties ?? {})) {
     assertSupportedSchema(sub, `${at}.properties.${name}`);
   }
   if (schema.items && typeof schema.items === 'object') {
+    // A tuple (array) fails as keywords `0`, `1`, ... (unsupported).
     assertSupportedSchema(schema.items as Schema, `${at}.items`);
+  }
+  for (const [index, sub] of ((schema.anyOf ?? []) as Schema[]).entries()) {
+    assertSupportedSchema(sub, `${at}.anyOf[${index}]`);
   }
   checkedSchemas.add(schema);
 }
@@ -130,6 +152,12 @@ function typeMatches(type: string, value: unknown): boolean {
 }
 
 function check(schema: Schema, value: unknown, path: string): string | null {
+  if (Array.isArray(schema.anyOf)) {
+    const matches = (schema.anyOf as Schema[]).some(
+      (sub) => check(sub, value, path) === null,
+    );
+    if (!matches) return `${label(path)} does not match any accepted form.`;
+  }
   const type = schema.type;
   if (type !== undefined) {
     const types = Array.isArray(type) ? (type as string[]) : [type as string];
@@ -157,6 +185,13 @@ function check(schema: Schema, value: unknown, path: string): string | null {
       return `${label(path)} must be at least ${schema.minimum}.`;
     if (typeof schema.maximum === 'number' && value > schema.maximum)
       return `${label(path)} must be at most ${schema.maximum}.`;
+  }
+  if (
+    Array.isArray(value) &&
+    typeof schema.maxItems === 'number' &&
+    value.length > schema.maxItems
+  ) {
+    return `${label(path)} must have at most ${schema.maxItems} items.`;
   }
   if (
     Array.isArray(value) &&

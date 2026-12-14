@@ -48,6 +48,7 @@ const fixture = (name: string): string =>
 /** Valid arguments for every data tool (they pass input validation). */
 const DATA_CALLS: Record<string, Record<string, unknown>> = {
   list_files: {},
+  get_file: { fileId: 'file_missing' },
   semantic_search_files: { query: 'dogs' },
   describe_file: { fileId: 'file_missing' },
   get_usage: {},
@@ -70,6 +71,7 @@ const FORMER_TENANT_TOOLS = [
 /** The authorize operation of each converted data tool (master plan section 5). */
 const DATA_OPERATIONS: Record<string, string> = {
   list_files: 'file.list',
+  get_file: 'file.read',
   semantic_search_files: 'file.list',
   describe_file: 'process.request',
   get_usage: 'usage.read',
@@ -606,7 +608,7 @@ test(
         arguments: {},
       });
       assert.notEqual(own.isError, true, firstText(own));
-      const report = JSON.parse(firstText(own)) as {
+      const report = own.structuredContent as {
         tenantId: string;
         ownerId: string | null;
       };

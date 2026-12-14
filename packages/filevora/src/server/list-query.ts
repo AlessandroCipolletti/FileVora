@@ -887,3 +887,22 @@ function typeMatches(mime: string, declared: string, type: AssetType): boolean {
   }
   return mime.startsWith(`${type}/`) || declared.startsWith(`${type}/`);
 }
+
+/**
+ * The list `type` a file matches first (`text`, `image`, `video`, `audio`,
+ * `document`), or `other`: the same rules as the `type=` filter. Used by the
+ * MCP file projections (`kind`).
+ */
+export function listTypeOf(file: {
+  detectedMime: string | null;
+  declaredMime: string;
+  textContent: string | null;
+}): AssetType | 'other' {
+  if (file.textContent) return 'text';
+  const declared = file.declaredMime.toLowerCase();
+  const mime = (file.detectedMime || file.declaredMime).toLowerCase();
+  for (const type of ['image', 'video', 'audio', 'document'] as const) {
+    if (typeMatches(mime, declared, type)) return type;
+  }
+  return 'other';
+}

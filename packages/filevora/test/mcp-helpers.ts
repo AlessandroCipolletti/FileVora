@@ -3,6 +3,9 @@ import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { loadSupportedMcpSdk } from '../dist/mcp/sdk.js';
+import { buildMcpServer } from '../dist/mcp/server.js';
+import type { McpRuntime } from '../dist/mcp/types.js';
 
 /**
  * Shared MCP test helpers (1.6.0). Every spawned server is owned by the
@@ -143,4 +146,54 @@ export function stackEnv(
 /** The first text block of a tool result. */
 export function firstText(result: { content: unknown }): string {
   return (result.content as Array<{ text?: string }>)[0]?.text ?? '';
+}
+
+function sdkOrThrow() {
+  const loaded = loadSupportedMcpSdk();
+  if ('problem' in loaded) throw new Error(loaded.problem);
+  return loaded.sdk;
+}
+
+/**
+ * The real `buildMcpServer` for `runtime`, connected to an official `Client`
+ * over the SDK's in-memory transport pair: the SDK path (input validation,
+ * output-schema validation, annotations) without a child process. The caller
+ * closes it; the runtime's `files` stays the caller's.
+ */
+export async function connectInProcess(
+  runtime: McpRuntime,
+): Promise<{ client: Client; close(): Promise<void> }> {
+  const sdk = sdkOrThrow();
+  const server = buildMcpServer(sdk, runtime);
+  const [clientSide, serverSide] =
+    sdk.server.InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const client = new Client({ name: 'filevora-test', version: '0' });
+  await client.connect(clientSide as Parameters<Client['connect']>[0]);
+  return {
+    client,
+    close: async () => {
+      await client.close().catch(() => undefined);
+      await server.close().catch(() => undefined);
+    },
+  };
+}
+
+/**
+ * Validates `value` against a JSON Schema with the SDK's own validator (the
+ * one that checks `structuredContent` server-side). Returns the issue
+ * messages; empty when valid.
+ */
+export async function schemaIssues(
+  schema: Record<string, unknown>,
+  value: unknown,
+): Promise<string[]> {
+  const sdk = sdkOrThrow();
+  const wrapped = sdk.server.fromJsonSchema(
+    schema as Parameters<typeof sdk.server.fromJsonSchema>[0],
+  );
+  const verdict = await wrapped['~standard'].validate(value);
+  return 'issues' in verdict && verdict.issues
+    ? verdict.issues.map((issue) => issue.message)
+    : [];
 }
