@@ -14,6 +14,28 @@ export function structured(value: Record<string, unknown>): McpToolResult {
   };
 }
 
+/** Fixed, handler-chosen `structuredContent.error.details` of an error (never user content). */
+const errorDetails = new WeakMap<object, Record<string, unknown>>();
+
+/** Attaches `details` to `error` (an object) for the registry's error result; returns `error`. */
+export function withErrorDetails(
+  error: unknown,
+  details: Record<string, unknown>,
+): unknown {
+  if (typeof error === 'object' && error !== null)
+    errorDetails.set(error, details);
+  return error;
+}
+
+/** The details attached by `withErrorDetails`, if any. */
+export function errorDetailsOf(
+  error: unknown,
+): Record<string, unknown> | undefined {
+  return typeof error === 'object' && error !== null
+    ? errorDetails.get(error)
+    : undefined;
+}
+
 /** Throws `CANCELLED` when the client cancelled the call; checked before service work starts. */
 export function throwIfCancelled(signal: AbortSignal): void {
   if (signal.aborted) throw fail('CANCELLED');

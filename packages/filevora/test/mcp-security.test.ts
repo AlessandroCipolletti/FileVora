@@ -387,9 +387,18 @@ test('validator: prototype keys, nested identity names, and unsupported schemas'
       /unsupported keyword pattern/,
     ],
     [{ type: 'object', oneOf: [] }, /unsupported keyword oneOf/],
+    // A schema-valued additionalProperties (a map, 04a) is supported, but
+    // only with supported keywords, and never a non-schema value.
     [
-      { type: 'object', additionalProperties: { type: 'string' } },
-      /additionalProperties must be a boolean/,
+      { type: 'object', additionalProperties: 'string' },
+      /additionalProperties must be a boolean or a schema/,
+    ],
+    [
+      {
+        type: 'object',
+        additionalProperties: { type: 'string', format: 'uri' },
+      },
+      /additionalProperties uses the unsupported keyword format/,
     ],
     [
       {

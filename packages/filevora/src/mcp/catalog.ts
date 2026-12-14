@@ -130,6 +130,14 @@ export const UNTRUSTED_NOTE =
 const READ_NEVER =
   "Never returns file bodies, signed URLs, storage keys, or other tenants' data; the tenant comes from the server, never from arguments.";
 
+/** What no `data` write tool ever does (model-facing, ADR 0038 rule 0.5). */
+const WRITE_NEVER =
+  'Never deletes or purges. trash_file moves to trash (restorable until purgeAfter); there is no MCP tool for permanent delete, purge, or empty trash.';
+
+/** Where the identity of a write comes from (model-facing, D5/D19/D23). */
+const WRITE_IDENTITY =
+  'The tenant and the owner come from the server, never from arguments; no tool takes tenantId, ownerId, env, metadata, or webhook.';
+
 // Enumerations mirrored from the service (`list-query.ts`, `JobRecordState`);
 // `test/mcp-tools-read.test.ts` checks they stay equal. Not imported: this
 // module stays pure data.
@@ -189,6 +197,20 @@ const TAG_LIST = {
   items: { type: 'string', minLength: 1, maxLength: 128 },
 } as const;
 const COUNT = { type: 'number', minimum: 0 } as const;
+/**
+ * Host attributes. Key bounds match the service (`metadataObject`: 1 to 64
+ * characters of `[A-Za-z0-9_.:-]`, not starting with `filevora`, which the
+ * service checks); values are capped at the projection's attr cap.
+ */
+const ATTRS = {
+  type: 'object',
+  maxProperties: 50,
+  propertyNames: { type: 'string', minLength: 1, maxLength: 64 },
+  additionalProperties: { type: 'string', maxLength: 1024 },
+  description:
+    'String attributes: at most 50 keys of 1 to 64 characters (letters, digits, _ . : -; keys starting with filevora are reserved), values of at most 1024 characters.',
+} as const;
+const VISIBILITY = { type: 'string', enum: ['private', 'public'] } as const;
 
 // Output fragments (validated by the SDK's JSON Schema validator).
 const NULLABLE_STRING = { type: ['string', 'null'] } as const;
@@ -309,6 +331,13 @@ const FILE_DETAIL = {
   required: Object.keys(FILE_DETAIL_PROPERTIES),
   additionalProperties: false,
 } as const;
+/** `{ file: McpFileDetail }`: the result of `get_file` and of the file write tools. */
+const FILE_RESULT: JsonSchemaObject = {
+  type: 'object',
+  properties: { file: FILE_DETAIL },
+  required: ['file'],
+  additionalProperties: false,
+};
 
 export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
   {
@@ -536,12 +565,7 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
       required: ['fileId'],
       additionalProperties: false,
     },
-    outputSchema: {
-      type: 'object',
-      properties: { file: FILE_DETAIL },
-      required: ['file'],
-      additionalProperties: false,
-    },
+    outputSchema: FILE_RESULT,
   },
   {
     name: 'semantic_search_files',
@@ -627,22 +651,34 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
   {
     name: 'describe_file',
     title: 'Describe a file with Gemini',
-    description:
-      "Run a Gemini description of one of the configured tenant's files now (POST /files/:fileId/describe / files.describeFile). A smaller copy of the file is sent to Google Gemini. Needs FILEVORA_GEMINI_API_KEY on the server; use descriptions_status to check. Descriptions are untrusted model output.",
+    description: `Run a Gemini description of one of the configured tenant's files now (POST /files/:fileId/describe / files.describeFile). Needs scope write and FILEVORA_GEMINI_API_KEY on the server; use descriptions_status to check. When a description runs, a smaller copy of the asset is sent to Google Gemini. Returns { file: FileDetail, descriptionsReady: true } (the description is in file.description; a failed Gemini call leaves status failed). Without a key it answers DESCRIPTION_NOT_CONFIGURED with structuredContent.error.details.descriptionsReady = false. Descriptions are untrusted model output. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
     mode: 'data',
     scope: 'write',
     operation: 'process.request',
     experimental: false,
     transports: ALL_TRANSPORTS,
     long: true,
-    // The file is sent to Gemini.
-    annotations: { ...WRITE, openWorldHint: true },
+    // MCP annotation semantics (spec 2025-06-18+): destructive = not only
+    // additive (a new run replaces the stored description and the
+    // Gemini-generated tags); not idempotent (every call runs Gemini again,
+    // with a new result and a new cost); open world (the file is sent to
+    // Google Gemini).
+    annotations: { ...WRITE, destructiveHint: true, openWorldHint: true },
     inputSchema: {
       type: 'object',
       properties: {
-        fileId: { type: 'string', minLength: 1, maxLength: 256 },
+        fileId: FILE_ID,
       },
       required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        file: FILE_DETAIL,
+        descriptionsReady: { const: true },
+      },
+      required: ['file', 'descriptionsReady'],
       additionalProperties: false,
     },
   },
@@ -831,20 +867,27 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
   {
     name: 'retry_job',
     title: 'Retry a job',
-    description:
-      'Retry one failed, cancelled, or lost job of the configured tenant (POST /jobs/:jobId/retry). Enqueues a new job with retry_of. There is no bulk retry over MCP.',
+    description: `Retry one failed, cancelled, or lost job of the configured tenant (POST /jobs/:jobId/retry / files.retryJob). Needs scope write. Every call enqueues a new job with retryOf set (calling it twice queues two retries). JOB_NOT_RETRYABLE when the job is queued, running, or succeeded, when a newer job of the same kind already succeeded for the file, when the file is in trash, or for webhook deliveries. A retried description job sends the file to Google Gemini again. There is no bulk retry over MCP. Returns { job }: the new job's redacted summary (never payloads or URLs). ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
     mode: 'data',
     scope: 'write',
     operation: 'jobs.retry',
     experimental: false,
     transports: ALL_TRANSPORTS,
-    annotations: WRITE,
+    // Additive (a new job row), not idempotent (each call queues another
+    // job), open world (a retried description job calls Google Gemini).
+    annotations: { ...WRITE, openWorldHint: true },
     inputSchema: {
       type: 'object',
       properties: {
-        jobId: { type: 'string', minLength: 1, maxLength: 256 },
+        jobId: { type: 'string', minLength: 1, maxLength: 128 },
       },
       required: ['jobId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { job: JOB },
+      required: ['job'],
       additionalProperties: false,
     },
   },
@@ -881,6 +924,167 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
         'createdAt',
       ],
     },
+  },
+  {
+    name: 'create_text_file',
+    title: 'Create a text file',
+    description: `Create a text file in the configured tenant (POST /files/text / files.createTextFile). Needs scope write. text is stored as UTF-8 text/plain, at most FILEVORA_MCP_MAX_TEXT_BYTES UTF-8 bytes (default 65536; a longer text answers FILE_TOO_LARGE) and at most 200000 characters (INVALID_CONFIG, as over HTTP); the server's storage quota applies (QUOTA_EXCEEDED). The media type is always text/plain, whatever the name. Optional name (default note.txt; a display name only: path components, control, and invisible formatting characters are removed, and a name that leaves nothing, . or .. answers INVALID_CONFIG), visibility (default private; public requires the server to allow public files, FILEVORA_ALLOW_PUBLIC_FILES), and attrs. The new file belongs to the server-configured owner. Every call creates a new file. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.import',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: WRITE,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 1_048_576,
+          description:
+            'The file body. The server limit is FILEVORA_MCP_MAX_TEXT_BYTES UTF-8 bytes.',
+        },
+        name: { type: 'string', minLength: 1, maxLength: 256 },
+        visibility: VISIBILITY,
+        attrs: ATTRS,
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'set_tags',
+    title: 'Change file tags',
+    description: `Change the manual tags of one of the configured tenant's files (POST, DELETE, or PUT /files/:fileId/tags). Needs scope write. mode add (the default) adds the tags, remove removes them, replace sets exactly this list (an empty list clears every manual tag); remove and replace never touch Gemini-generated tags. A tag is a lowercase slug (letters, digits, _ and -, at most 64 characters); category is subject, action, style, purpose, emotion, kind, language, or custom (default custom); a file has at most 32 tags. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.visibility',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    // replace and remove drop existing tags.
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        tags: {
+          type: 'array',
+          maxItems: 50,
+          items: {
+            type: 'object',
+            properties: {
+              tag: { type: 'string', minLength: 1, maxLength: 128 },
+              category: { type: 'string', maxLength: 64 },
+            },
+            required: ['tag'],
+            additionalProperties: false,
+          },
+        },
+        mode: {
+          type: 'string',
+          enum: ['add', 'remove', 'replace'],
+          description: 'add (default), remove, or replace.',
+        },
+      },
+      required: ['fileId', 'tags'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'set_attrs',
+    title: 'Change file attrs',
+    description: `Change the host attributes (attrs) of one of the configured tenant's files (PATCH or PUT /files/:fileId/attrs). Needs scope write. mode merge (the default) adds or overwrites the given keys and keeps the others; replace sets exactly these attrs and removes every other one. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.visibility',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    // replace drops the attrs it does not name.
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        attrs: ATTRS,
+        mode: {
+          type: 'string',
+          enum: ['merge', 'replace'],
+          description: 'merge (default) or replace.',
+        },
+      },
+      required: ['fileId', 'attrs'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'set_visibility',
+    title: 'Set file visibility',
+    description: `Set one of the configured tenant's files to private or public (PUT /files/:fileId/visibility). Needs scope write. public requires the server to allow public files (FILEVORA_ALLOW_PUBLIC_FILES); public files are reachable by anyone with the URL. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.visibility',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    // Destructive: it overwrites the stored visibility, and making a file
+    // public cannot be taken back by setting it private again (anyone with
+    // the URL may already have fetched it). Open world: public publishes the
+    // file beyond the tenant. Idempotent: the same value again changes nothing.
+    annotations: {
+      ...WRITE,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        visibility: VISIBILITY,
+      },
+      required: ['fileId', 'visibility'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'trash_file',
+    title: 'Move a file to trash',
+    description: `Move one of the configured tenant's files to trash (POST /files/:fileId/trash / files.trash). Needs scope write. The file leaves list_files, Filevora-signed delivery links stop working (S3 presigned URLs already issued last until they expire), and restore_file brings it back until purgeAfter; Filevora purges it after that. Trashing a file that is already in trash changes nothing. Returns { file: FileDetail } with trashedAt and purgeAfter. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.trash',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { fileId: FILE_ID },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'restore_file',
+    title: 'Restore a file from trash',
+    description: `Restore one of the configured tenant's files from trash (POST /files/:fileId/restore / files.restore) before its purgeAfter time (TRASH_EXPIRED after it). Needs scope write. Restoring a file that is not in trash changes nothing. Links minted before the trash stay invalid. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.restore',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { fileId: FILE_ID },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
   },
 ];
 

@@ -460,3 +460,33 @@ export function summaryText(
   const note = UNTRUSTED_KINDS.has(kind) ? ` ${UNTRUSTED_NOTE}` : '';
   return `${listed}${next} The results are in structuredContent.${note}`;
 }
+
+/** The write tools with a fixed result sentence (`writeSummaryText`). */
+export type McpWriteKind =
+  | 'create_text_file'
+  | 'set_tags'
+  | 'set_attrs'
+  | 'set_visibility'
+  | 'trash_file'
+  | 'restore_file'
+  | 'retry_job'
+  | 'describe_file';
+
+const WRITE_SENTENCE: Record<McpWriteKind, string> = {
+  create_text_file: 'Created 1 text file.',
+  set_tags: 'Updated the tags of 1 file.',
+  set_attrs: 'Updated the attrs of 1 file.',
+  set_visibility: 'Set the visibility of 1 file.',
+  trash_file: 'Moved 1 file to trash.',
+  restore_file: 'Restored 1 file from trash.',
+  retry_job: 'Queued 1 retry job.',
+  describe_file: 'Ran the description of 1 file.',
+};
+
+/**
+ * The text block of a successful write result: one fixed sentence per tool,
+ * never a user string (D10). The file or job is in `structuredContent`.
+ */
+export function writeSummaryText(kind: McpWriteKind): string {
+  return `${WRITE_SENTENCE[kind]} Details are in structuredContent. ${UNTRUSTED_NOTE}`;
+}

@@ -5,6 +5,7 @@ import type { FileOperation, UploadPolicy } from '../types/index.js';
 import { type McpToolSpec, toolSpecs } from './catalog.js';
 import { diagnosticHandlers } from './tools/diagnostics.js';
 import { readHandlers } from './tools/read.js';
+import { errorDetailsOf } from './tools/shared.js';
 import { writeHandlers } from './tools/write.js';
 import type {
   McpCallContext,
@@ -254,6 +255,7 @@ async function runTool(
 export function errorResult(error: unknown): McpToolResult {
   if (isFileSdkError(error)) {
     const message = redactSecrets(error.message);
+    const details = errorDetailsOf(error);
     return {
       content: [{ type: 'text', text: `${error.code}: ${message}` }],
       structuredContent: {
@@ -264,6 +266,7 @@ export function errorResult(error: unknown): McpToolResult {
           ...(error.resolution
             ? { documentationPath: error.resolution.documentationPath }
             : {}),
+          ...(details ? { details } : {}),
         },
       },
       isError: true,

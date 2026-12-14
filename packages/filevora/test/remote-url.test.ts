@@ -178,11 +178,16 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
   const base = `http://127.0.0.1:${port}`;
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-remote-'));
   const storedDir = mkdtempSync(path.join(tmpdir(), 'filevora-remote-db-'));
+  // The whole-download timeout must outlast the held /dot.png body: under a
+  // loaded full suite, createFromUrl can take seconds to return, and a 2 s
+  // timeout then expired the held download before the `uploading` assertion
+  // (seen as uploadState 'expired'). REMOTE_URL_TIMEOUT itself is asserted
+  // below with its own 300 ms stack.
   const remoteBase = {
     allowPrivate: true,
     allowedPorts: [port, 80, 443],
     connectTimeoutMs: 500,
-    timeoutMs: 2000,
+    timeoutMs: 30_000,
     maxRedirects: 2,
   };
   const stack = await startLocalStack(dir, {
@@ -320,9 +325,12 @@ test('a remote URL becomes an asset and unsafe downloads fail', async () => {
   }
 });
 
+/** Polling deadline: generous for a loaded full run; a pass returns as soon as the state is reached. */
+const WAIT_MS = 20_000;
+
 async function waitFor(files: Files, id: string) {
   const started = Date.now();
-  while (Date.now() - started < 4000) {
+  while (Date.now() - started < WAIT_MS) {
     const snap = await files.processingSnapshot(id, { principal });
     if (snap.terminal && snap.state === 'failed') {
       throw new Error(snap.errorCode ?? 'download failed');
@@ -337,7 +345,7 @@ async function waitFor(files: Files, id: string) {
 
 async function waitFailed(files: Files, id: string) {
   const started = Date.now();
-  while (Date.now() - started < 4000) {
+  while (Date.now() - started < WAIT_MS) {
     const snap = await files.processingSnapshot(id, { principal });
     if (snap.terminal && snap.errorCode) return snap.errorCode;
     await new Promise((resolve) => setTimeout(resolve, 20));

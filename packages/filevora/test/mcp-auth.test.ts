@@ -57,6 +57,12 @@ const DATA_CALLS: Record<string, Record<string, unknown>> = {
   list_events: {},
   retry_job: { jobId: 'job_missing' },
   get_hls_info: { fileId: 'file_missing' },
+  create_text_file: { text: 'authorize-check' },
+  set_tags: { fileId: 'file_missing', tags: [{ tag: 'a' }] },
+  set_attrs: { fileId: 'file_missing', attrs: { a: 'b' } },
+  set_visibility: { fileId: 'file_missing', visibility: 'private' },
+  trash_file: { fileId: 'file_missing' },
+  restore_file: { fileId: 'file_missing' },
 };
 /** The seven tools that took `tenantId` in 1.5.0. */
 const FORMER_TENANT_TOOLS = [
@@ -80,6 +86,12 @@ const DATA_OPERATIONS: Record<string, string> = {
   list_events: 'events.read',
   retry_job: 'jobs.retry',
   get_hls_info: 'file.read',
+  create_text_file: 'file.import',
+  set_tags: 'file.visibility',
+  set_attrs: 'file.visibility',
+  set_visibility: 'file.visibility',
+  trash_file: 'file.trash',
+  restore_file: 'file.restore',
 };
 const VALID_FLAGS =
   '--tenant, --principal, --owner, --scopes, --authorize, --upload-root, --list-tools, --json, --help';

@@ -27,6 +27,8 @@ export const MCP_SUPPORTED_SCHEMA_KEYWORDS = [
   'maximum',
   'maxItems',
   'anyOf',
+  'maxProperties',
+  'propertyNames',
   'description',
 ] as const;
 
@@ -68,14 +70,23 @@ export function assertSupportedSchema(
     ) {
       throw new Error(`${at} has an unsupported type.`);
     }
-    if (keyword === 'additionalProperties' && typeof value !== 'boolean') {
-      throw new Error(`${at}.additionalProperties must be a boolean.`);
+    if (
+      keyword === 'additionalProperties' &&
+      typeof value !== 'boolean' &&
+      !isSchema(value)
+    ) {
+      throw new Error(
+        `${at}.additionalProperties must be a boolean or a schema.`,
+      );
+    }
+    if (keyword === 'propertyNames' && !isSchema(value)) {
+      throw new Error(`${at}.propertyNames must be a schema.`);
     }
     if (
-      keyword === 'maxItems' &&
+      (keyword === 'maxItems' || keyword === 'maxProperties') &&
       !(typeof value === 'number' && Number.isInteger(value) && value >= 0)
     ) {
-      throw new Error(`${at}.maxItems must be a non-negative integer.`);
+      throw new Error(`${at}.${keyword} must be a non-negative integer.`);
     }
     if (
       keyword === 'anyOf' &&
@@ -99,7 +110,20 @@ export function assertSupportedSchema(
   for (const [index, sub] of ((schema.anyOf ?? []) as Schema[]).entries()) {
     assertSupportedSchema(sub, `${at}.anyOf[${index}]`);
   }
+  if (isSchema(schema.additionalProperties)) {
+    assertSupportedSchema(
+      schema.additionalProperties,
+      `${at}.additionalProperties`,
+    );
+  }
+  if (isSchema(schema.propertyNames)) {
+    assertSupportedSchema(schema.propertyNames, `${at}.propertyNames`);
+  }
   checkedSchemas.add(schema);
+}
+
+function isSchema(value: unknown): value is Schema {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -210,12 +234,39 @@ function check(schema: Schema, value: unknown, path: string): string | null {
   if (typeMatches('object', value)) {
     const record = value as Record<string, unknown>;
     const properties = (schema.properties ?? {}) as Record<string, Schema>;
-    // Identity/config names are refused at any depth unless declared, even
-    // inside an open object (e.g. validate_list_query's query).
-    for (const key of Object.keys(record)) {
+    const keys = Object.keys(record);
+    // A map (`additionalProperties` is a schema, e.g. attrs) holds user keys
+    // whose names carry no meaning to the server; any other object refuses
+    // identity/config names at any depth unless declared, even an open one
+    // (e.g. validate_list_query's query).
+    const map = isSchema(schema.additionalProperties);
+    for (const key of map ? [] : keys) {
       if (REMOVED.has(key) && !Object.hasOwn(properties, key)) {
         const at = path.length > 0 ? `${path}.${key}` : key;
         return `${at} is not accepted. ${MCP_REMOVED_ARGUMENT_HINT}`;
+      }
+    }
+    if (
+      typeof schema.maxProperties === 'number' &&
+      keys.length > schema.maxProperties
+    ) {
+      return `${label(path)} must have at most ${schema.maxProperties} properties.`;
+    }
+    if (isSchema(schema.propertyNames)) {
+      const names = schema.propertyNames;
+      // Property names are model-chosen: never echoed here.
+      if (keys.some((key) => check(names, key, '') !== null))
+        return `${label(path)} has a property name that is not accepted.`;
+    }
+    if (map) {
+      const values = schema.additionalProperties as Schema;
+      for (const key of keys) {
+        if (Object.hasOwn(properties, key)) continue;
+        const at = ECHOABLE_PROPERTY.test(key)
+          ? `${label(path)}.${key}`
+          : `${label(path)}.*`;
+        const problem = check(values, record[key], at);
+        if (problem) return problem;
       }
     }
     if (schema.additionalProperties === false) {
