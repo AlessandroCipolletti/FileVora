@@ -9,6 +9,7 @@ import type {
 import { ERROR_CATALOG } from '../errors/catalog.js';
 import { isFileSdkError } from '../errors/error.js';
 import { loadOtelApi, type OtelApi } from './api.js';
+import { MetricInstruments } from './metrics.js';
 import {
   type AttrInput,
   spanAttributes,
@@ -125,8 +126,9 @@ export interface Telemetry {
    * Child span for one processing, storage, or AI step. Same as `span()`, plus
    * `filevora.processing.step` (on `filevora.processing.*` spans) and
    * `filevora.outcome` (`success`, `error`, or `cancelled` for a thrown
-   * `CANCELLED`). Step 05 records the step
-   * histograms here.
+   * `CANCELLED`). Records `filevora.processing.step.duration` (and
+   * `filevora.storage.operation.duration` for `s3`) with the same outcome,
+   * also when the span does not record or is suppressed.
    */
   step<T>(
     step: ProcessingStep,
@@ -154,9 +156,28 @@ export interface Telemetry {
    * or `undefined` (stored for retry links, D7).
    */
   traceparent(): string | undefined;
-  /** Metrics (step 05). No-ops until then. */
+  /**
+   * Whether a real meter is registered (explicit `meterProvider` or the
+   * global one). Call sites check it before building metric attributes, so a
+   * process without a metrics SDK allocates nothing per call. Re-checked on
+   * every read until an SDK appears (late registration, D17).
+   */
+  readonly metering: boolean;
+  /**
+   * Add to a counter (fire-and-forget, never throws). Attributes outside the
+   * metric's catalog list are dropped (they throw in `env: 'test'`); ids never
+   * reach metrics and `filevora.tenant.id` needs `metricTenantAttribute`.
+   * Suppression (`suppressed()`) affects spans only: metrics recorded inside
+   * a suppressed scope (HLS segment deliveries and uploads) still count.
+   */
   count(metric: TelemetryMetricName, value: number, attrs: AttrInput): void;
+  /** Record a histogram value. Same rules as `count`. */
   record(metric: TelemetryMetricName, value: number, attrs: AttrInput): void;
+  /**
+   * Register the `filevora.queue.depth` gauge callback (worker processes
+   * only, D17): counts from `read()` (BullMQ `getJobCounts`), refreshed at
+   * most every 15 s. Returns the function that unregisters it.
+   */
   observeQueueDepth(read: () => Promise<Record<string, number>>): () => void;
 }
 
@@ -220,6 +241,7 @@ export const NOOP_TELEMETRY: Telemetry = Object.freeze({
   spanEvent: noop,
   injectCarrier: () => undefined,
   traceparent: () => undefined,
+  metering: false,
   count: noop,
   record: noop,
   observeQueueDepth: () => noop,
@@ -232,6 +254,9 @@ const STEP_TAGGED = new Set<string>(
     (span.attributes as readonly string[]).includes('filevora.processing.step'),
   ).map((span) => span.name),
 );
+
+/** Storage spans are `filevora.storage.<operation>`. */
+const STORAGE_SPAN_PREFIX = 'filevora.storage.';
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 /** W3C limit for `tracestate` (512 characters); longer values are dropped. */
@@ -305,6 +330,11 @@ function runWith<T>(api: OtelApi, ctx: Context | undefined, fn: () => T): T {
 
 function errorCode(error: unknown): string {
   return isFileSdkError(error) ? String(error.code) : '_OTHER';
+}
+
+/** `filevora.error.code` for a metric point: the SDK error code, else `_OTHER`. */
+export function metricErrorCode(error: unknown): string {
+  return errorCode(error);
 }
 
 function catalogMessage(code: string): string {
@@ -401,12 +431,14 @@ class OtelTelemetry implements Telemetry {
   readonly api: OtelApi;
   private readonly keys: Keys;
   private tracerCache: Tracer | undefined;
+  private readonly metrics: MetricInstruments;
 
   constructor(api: OtelApi, settings: ResolvedTelemetry, env: string) {
     this.api = api;
     this.settings = settings;
     this.env = env;
     this.keys = contextKeys(api);
+    this.metrics = new MetricInstruments(api, settings, env);
   }
 
   private tracer(): Tracer | undefined {
@@ -612,6 +644,10 @@ class OtelTelemetry implements Telemetry {
         ...resolveAttrs(attrs),
       }),
       async (span) => {
+        // Step metrics (D17) are timed around `fn` whether or not the span
+        // records and also inside a suppressed scope (HLS segment PUTs): this
+        // callback runs on the untraced path too.
+        const started = this.metering ? performance.now() : undefined;
         // A step that reports a failure without throwing (a helper that
         // resolves `undefined` when FFmpeg fails) calls `span.fail()`.
         let failed = false;
@@ -626,25 +662,54 @@ class OtelTelemetry implements Telemetry {
             span.fail(error, options);
           },
         };
+        let outcome: 'success' | 'error' | 'cancelled' = 'error';
         try {
           const result = await fn(tracked);
-          span.set({ 'filevora.outcome': failed ? 'error' : 'success' });
+          outcome = failed ? 'error' : 'success';
+          span.set({ 'filevora.outcome': outcome });
           return result;
         } catch (error) {
           // A cancelled step (aborted FFmpeg, HLS publish) is not a failure
           // (D15): `fail()` keeps the status UNSET for it, and the outcome
           // says `cancelled` so step metrics do not count it as an error.
-          span.set({
-            'filevora.outcome':
-              isFileSdkError(error) && error.code === 'CANCELLED'
-                ? 'cancelled'
-                : 'error',
-          });
+          outcome =
+            isFileSdkError(error) && error.code === 'CANCELLED'
+              ? 'cancelled'
+              : 'error';
+          span.set({ 'filevora.outcome': outcome });
           throw error;
+        } finally {
+          if (started !== undefined) {
+            this.recordStep(step, name, outcome, started);
+          }
         }
       },
       opts,
     );
+  }
+
+  /**
+   * `filevora.processing.step.duration`, plus
+   * `filevora.storage.operation.duration` for S3 calls (which therefore count
+   * in both histograms, as step `s3`).
+   */
+  private recordStep(
+    step: ProcessingStep,
+    name: TelemetrySpanName,
+    outcome: 'success' | 'error' | 'cancelled',
+    started: number,
+  ): void {
+    const seconds = (performance.now() - started) / 1000;
+    this.record('filevora.processing.step.duration', seconds, {
+      'filevora.processing.step': step,
+      'filevora.outcome': outcome,
+    });
+    if (step === 's3' && name.startsWith(STORAGE_SPAN_PREFIX)) {
+      this.record('filevora.storage.operation.duration', seconds, {
+        'filevora.storage.operation': name.slice(STORAGE_SPAN_PREFIX.length),
+        'filevora.outcome': outcome,
+      });
+    }
   }
 
   async suppressed<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -734,10 +799,20 @@ class OtelTelemetry implements Telemetry {
     });
   }
 
-  count = noop;
-  record = noop;
-  observeQueueDepth(): () => void {
-    return noop;
+  get metering(): boolean {
+    return this.metrics.ready();
+  }
+
+  count(metric: TelemetryMetricName, value: number, attrs: AttrInput): void {
+    this.metrics.record('counter', metric, value, attrs);
+  }
+
+  record(metric: TelemetryMetricName, value: number, attrs: AttrInput): void {
+    this.metrics.record('histogram', metric, value, attrs);
+  }
+
+  observeQueueDepth(read: () => Promise<Record<string, number>>): () => void {
+    return this.metrics.observeQueueDepth(read);
   }
 }
 

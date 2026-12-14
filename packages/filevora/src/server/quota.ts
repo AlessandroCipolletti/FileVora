@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { fail } from '../errors/error.js';
+import { fail, isFileSdkError } from '../errors/error.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { UploadPolicy } from '../types/index.js';
 import { NOT_TOMBSTONE_PREDICATE } from './live-file.js';
@@ -66,6 +66,25 @@ export function resolveQuota(
     ownerLimitBytes,
     ownerSource,
   };
+}
+
+/**
+ * `filevora.quota.source` of a `QUOTA_EXCEEDED` error (the limit that
+ * rejected it), or `undefined` for any other error. Telemetry only; the error
+ * itself is never changed.
+ */
+export function quotaRejectionSource(
+  error: unknown,
+  resolved: ResolvedQuota,
+): 'policy' | 'config' | undefined {
+  if (!isFileSdkError(error) || error.code !== 'QUOTA_EXCEEDED') {
+    return undefined;
+  }
+  const source =
+    error.context?.scope === 'owner'
+      ? resolved.ownerSource
+      : resolved.tenantSource;
+  return source === 'none' ? undefined : source;
 }
 
 /** Snapshot of resolved limits for async jobs (worker has no RequestContext). */

@@ -16,7 +16,12 @@ import {
   type TestFiles,
 } from '../dist/testing/index.js';
 import type { FileRecord } from '../dist/types/index.js';
-import { installContextManager, memoryTracing } from './telemetry-helpers.ts';
+import type { MeterProvider } from '@opentelemetry/sdk-metrics';
+import {
+  installContextManager,
+  memoryMetrics,
+  memoryTracing,
+} from './telemetry-helpers.ts';
 
 /**
  * Step 02b: delivery URL minting and serving spans (ADR 0037, D8/D14/D18).
@@ -623,11 +628,13 @@ interface HlsRun {
   media: string[];
   /** Package sub-paths of the init file and the two segments. */
   mediaPaths: string[];
+  /** `filevora.storage.put` spans recorded while uploading and packaging. */
+  storagePutSpans: number;
 }
 
 /** Master, one rendition playlist, its init file, and two segments through the handler. */
 async function playHls(
-  telemetry: { segmentSpans?: boolean },
+  telemetry: { segmentSpans?: boolean; meterProvider?: MeterProvider },
   run: (result: HlsRun) => Promise<void>,
 ): Promise<void> {
   const harness = await harnessWith({ hls: HLS, telemetry });
@@ -643,6 +650,7 @@ async function playHls(
     assert.equal(mint?.attributes['filevora.delivery.kind'], 'hls_playlist');
     const token = /\/content\/hls\/([^/]+)\//.exec(hlsUrl.url)?.[1] ?? '';
     assert.ok(token.length > 0);
+    const storagePutSpans = named('filevora.storage.put').length;
     tracing.reset();
 
     const handler = handlerFor(harness);
@@ -684,6 +692,7 @@ async function playHls(
       playlists,
       media,
       mediaPaths,
+      storagePutSpans,
     });
   } finally {
     await harness.close();
@@ -811,5 +820,75 @@ test(
       assert.equal(named('filevora.delivery.serve').length, 5);
       assertHlsPrivacy(result);
     });
+  },
+);
+
+test(
+  'prompt test 10 (metrics): HLS segment requests are counted without spans; suppressed segment PUTs still count',
+  SLOW,
+  async (t) => {
+    if (!video) {
+      t.skip('ffmpeg with libx264 is not available');
+      return;
+    }
+    const meters = memoryMetrics();
+    try {
+      await playHls({ meterProvider: meters.provider }, async (result) => {
+        for (const host of result.media) {
+          assert.deepEqual(filevoraChildren(host), [], 'no segment spans');
+        }
+        assert.equal(named('filevora.delivery.serve').length, 2);
+        const { resourceMetrics } = await meters.collect();
+        const metric = (name: string) =>
+          resourceMetrics.scopeMetrics
+            .flatMap((scope) => scope.metrics)
+            .find((entry) => entry.descriptor.name === name);
+        const deliveries = metric('filevora.delivery.count')?.dataPoints ?? [];
+        const count = (kind: string, statusClass?: string) =>
+          deliveries
+            .filter(
+              (point) =>
+                point.attributes['filevora.delivery.kind'] === kind &&
+                (!statusClass ||
+                  point.attributes['filevora.status_class'] === statusClass),
+            )
+            .reduce((sum, point) => sum + Number(point.value), 0);
+        // The init file and two segments, as `hls_segment` (302 to storage
+        // in the default redirect mode, else 200/206); two playlists.
+        assert.equal(count('hls_segment'), result.media.length);
+        assert.equal(count('hls_segment'), 3);
+        assert.equal(count('hls_playlist', '2xx'), 2);
+        const bytes = (kind: string) =>
+          (metric('filevora.delivery.bytes')?.dataPoints ?? [])
+            .filter(
+              (point) => point.attributes['filevora.delivery.kind'] === kind,
+            )
+            .reduce((sum, point) => sum + Number(point.value), 0);
+        assert.ok(bytes('hls_playlist') > 0);
+        // A 302 counts no bytes; proxied segments count their length.
+        if (count('hls_segment', '3xx') === 3) {
+          assert.equal(bytes('hls_segment'), 0);
+        } else {
+          assert.ok(bytes('hls_segment') > 0);
+        }
+        // Segment PUTs run with spans suppressed (D14) but are still timed.
+        const puts = (
+          metric('filevora.storage.operation.duration')?.dataPoints ?? []
+        )
+          .filter(
+            (point) => point.attributes['filevora.storage.operation'] === 'put',
+          )
+          .reduce(
+            (sum, point) => sum + (point.value as { count: number }).count,
+            0,
+          );
+        assert.ok(
+          puts > result.storagePutSpans,
+          `put metrics ${puts} vs put spans ${result.storagePutSpans}`,
+        );
+      });
+    } finally {
+      await meters.shutdown();
+    }
   },
 );

@@ -4,6 +4,7 @@ import { resolveConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import { enqueueAssetDescription } from '../descriptions/queue.js';
 import { runAssetDescription } from '../descriptions/run.js';
+import { ERROR_CATALOG } from '../errors/catalog.js';
 import { fail, isFileSdkError } from '../errors/error.js';
 import { assetObjectKey, nowIso, sha256 } from '../ids.js';
 import { openBackend } from '../metadata/backend.js';
@@ -30,7 +31,11 @@ import {
   pdfStillPresetFromPayload,
   audioToolPresetFromPayload,
 } from '../presets/expand.js';
-import { assertQuotaLimits, quotaFromJobPayload } from '../server/quota.js';
+import {
+  assertQuotaLimits,
+  quotaFromJobPayload,
+  quotaRejectionSource,
+} from '../server/quota.js';
 import { applyAssetTransform } from '../transform/apply.js';
 import type { FileTransformOperation } from '../transform/schema.js';
 import {
@@ -50,6 +55,7 @@ import { redactString } from '../redact.js';
 import { runCleanup } from '../retention/cleanup.js';
 import { fileKindOf } from '../telemetry/attributes.js';
 import {
+  type Telemetry,
   type TelemetryLink,
   type TelemetrySpan,
   telemetryFor,
@@ -179,7 +185,12 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
     () => heartbeatSupervisor(config, process.pid, config.queue.leaseSeconds),
     500,
   );
+  // `filevora.queue.depth` (D17): only worker processes observe the queue,
+  // at most every 15 s. The retention scheduler keeps its next run in
+  // `delayed`, so a baseline of 1 there is normal.
+  const unobserve = observeQueueDepth(config, redisUrl, queueName);
   const stop = async () => {
+    unobserve();
     clearInterval(beat);
     await worker.close();
     // Retry-link writes are fire-and-forget; give them a bounded moment.
@@ -223,6 +234,26 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
   } finally {
     await stop();
   }
+}
+
+/** Register the queue-depth gauge when a meter is registered; returns its unregister. */
+function observeQueueDepth(
+  config: ResolvedConfig,
+  redisUrl: string,
+  queueName: string,
+): () => void {
+  const tel = telemetryFor(config);
+  if (!tel.metering) return () => undefined;
+  return tel.observeQueueDepth(async () => {
+    const queue = await processingQueue(redisUrl, queueName);
+    return queue.getJobCounts(
+      'waiting',
+      'prioritized',
+      'active',
+      'delayed',
+      'failed',
+    );
+  });
 }
 
 /** 1 when the retention scheduler's next run is waiting in `delayed`, else 0. */
@@ -384,7 +415,7 @@ async function executeJob(
   return tel.span(
     'filevora.job.process',
     () => jobSpanAttributes(job, config, queued),
-    (span) => tracedJobBody(sql, job, config, retention, span, queued),
+    (span) => tracedJobBody(sql, job, config, retention, span, queued, tel),
     {
       kind: 'consumer',
       root: queued,
@@ -401,12 +432,18 @@ async function tracedJobBody(
   retention: { retentionCleanup?: RetentionCleanupFn },
   span: TelemetrySpan,
   queued: boolean,
+  tel: Telemetry,
 ): Promise<Record<string, unknown>> {
+  // Job metrics (D17) are computed here, apart from the span: with a meter
+  // but no tracer (or an unsampled span) `span.set` records nothing.
+  const metering = tel.metering;
+  const started = metering ? performance.now() : 0;
+  if (metering) recordJobWait(tel, job);
   try {
     const result = await executeJobBody(sql, job, config, retention);
-    span.set({
-      'filevora.outcome': cancelledResult(result) ? 'cancelled' : 'succeeded',
-    });
+    const outcome = cancelledResult(result) ? 'cancelled' : 'succeeded';
+    span.set({ 'filevora.outcome': outcome });
+    if (metering) recordJobEnd(tel, job, started, outcome, true);
     return result;
   } catch (error) {
     // Same rule BullMQ applies: an UnrecoverableError or the last attempt
@@ -419,11 +456,84 @@ async function tracedJobBody(
       'filevora.job.terminal': terminal,
       'filevora.outcome': terminal ? 'failed' : 'retried',
     });
+    if (metering) {
+      const code = jobErrorCode(error);
+      // A thrown CANCELLED is a cancel, not a failure (D15).
+      if (code === 'CANCELLED') {
+        recordJobEnd(tel, job, started, 'cancelled', true);
+      } else {
+        recordJobEnd(
+          tel,
+          job,
+          started,
+          terminal ? 'failed' : 'retried',
+          terminal,
+          code,
+        );
+      }
+    }
     // Fire-and-forget: the failure reaches BullMQ without waiting on Redis.
     if (queued && job.id && span.recording)
       rememberFailedAttempt(config, job.id);
     throw error;
   }
+}
+
+/**
+ * `filevora.job.wait`: enqueue (BullMQ `job.timestamp`) to the start of this
+ * attempt, so a retry includes its backoff. Sync jobs have no enqueue time.
+ */
+function recordJobWait(tel: Telemetry, job: RunnableJob): void {
+  if (job.enqueuedAt === undefined) return;
+  const start = job.startedAt ?? Date.now();
+  tel.record('filevora.job.wait', Math.max(0, start - job.enqueuedAt) / 1000, {
+    'filevora.job.type': job.data.type,
+    'filevora.tenant.id': job.data.tenantId,
+  });
+}
+
+/** `filevora.job.count`, `.duration`, and (terminal outcomes) `.attempts`. */
+function recordJobEnd(
+  tel: Telemetry,
+  job: RunnableJob,
+  started: number,
+  outcome: 'succeeded' | 'failed' | 'retried' | 'cancelled',
+  terminal: boolean,
+  code?: string,
+): void {
+  const type = job.data.type;
+  const tenant = job.data.tenantId;
+  tel.count('filevora.job.count', 1, {
+    'filevora.job.type': type,
+    'filevora.outcome': outcome,
+    'filevora.error.code': code,
+    'filevora.tenant.id': tenant,
+  });
+  tel.record('filevora.job.duration', (performance.now() - started) / 1000, {
+    'filevora.job.type': type,
+    'filevora.outcome': outcome,
+    'filevora.tenant.id': tenant,
+  });
+  if (terminal) {
+    tel.record('filevora.job.attempts', attemptCount(job), {
+      'filevora.job.type': type,
+      'filevora.tenant.id': tenant,
+    });
+  }
+}
+
+/**
+ * Error code of a failed attempt: the SDK code, or the catalog code that
+ * `handleJobFailure` put in front of the rethrown plain `Error`
+ * (`CODE: message`), else `_OTHER`. Never the message.
+ */
+function jobErrorCode(error: unknown): string {
+  if (isFileSdkError(error)) return String(error.code);
+  if (error instanceof Error) {
+    const match = /^([A-Z][A-Z0-9_]{1,63}): /.exec(error.message);
+    if (match?.[1] && match[1] in ERROR_CATALOG) return match[1];
+  }
+  return '_OTHER';
 }
 
 /** Store the failed attempt's `traceparent` for a later retry link (D7). */
@@ -1135,7 +1245,23 @@ async function handleJobFailure(
     : fail('FFMPEG_FAILED', { message: 'The job failed.' });
   // The rethrown error below is a plain Error: the job span takes its
   // `error.type` from this code (never the message).
-  telemetryFor(config).setAttributes({ 'filevora.error.code': sdk.code });
+  const tel = telemetryFor(config);
+  tel.setAttributes({ 'filevora.error.code': sdk.code });
+  // Merge, split, and transform outputs checked against the quota snapshot
+  // in the job payload (D17, mode `transform`).
+  if (tel.metering) {
+    const source = quotaRejectionSource(
+      sdk,
+      quotaFromJobPayload(data.payload, config.defaults.tenantQuotaBytes),
+    );
+    if (source) {
+      tel.count('filevora.quota.rejections', 1, {
+        'filevora.upload.mode': 'transform',
+        'filevora.quota.source': source,
+        'filevora.tenant.id': data.tenantId,
+      });
+    }
+  }
   const attempts = job.opts.attempts ?? 1;
   const made = attemptCount(job);
   const terminal = !sdk.retryable || made >= attempts;

@@ -375,7 +375,8 @@ const TELEMETRY_METRIC_LIST = [
     name: 'filevora.upload.count',
     instrument: 'counter',
     unit: '{upload}',
-    description: 'Finished uploads by mode and outcome.',
+    description:
+      'Upload completions by mode and outcome. Counted once the upload is known (session found, URL import started); `filevora.error.code` on failures.',
     attributes: [
       'filevora.upload.mode',
       'filevora.outcome',
@@ -394,7 +395,8 @@ const TELEMETRY_METRIC_LIST = [
     name: 'filevora.upload.duration',
     instrument: 'histogram',
     unit: 's',
-    description: 'Time from upload creation to completion.',
+    description:
+      'Time from upload creation (session `created_at`) to completion; URL imports: download start to stored; text files: the call.',
     attributes: ['filevora.upload.mode', 'filevora.outcome'],
     buckets: LONG_DURATION_BUCKETS,
   },
@@ -402,7 +404,8 @@ const TELEMETRY_METRIC_LIST = [
     name: 'filevora.job.count',
     instrument: 'counter',
     unit: '{job}',
-    description: 'Processing job outcomes.',
+    description:
+      'Job attempt outcomes (`retried` = failed attempt with a retry left; `lost` from reconciliation).',
     attributes: [
       'filevora.job.type',
       'filevora.outcome',
@@ -439,14 +442,15 @@ const TELEMETRY_METRIC_LIST = [
     instrument: 'observableGauge',
     unit: '{job}',
     description:
-      'Jobs in the processing queue by state. Reported by worker processes only; aggregate with max.',
+      'Jobs in the processing queue by state, read at most every 15 s. Reported by worker processes only: several workers report the same queue, so aggregate with max, not sum. The retention scheduler keeps one run in `delayed`.',
     attributes: ['filevora.queue.state'],
   },
   {
     name: 'filevora.processing.step.duration',
     instrument: 'histogram',
     unit: 's',
-    description: 'Duration of one processing step.',
+    description:
+      'Duration of one processing step. S3 calls (also from uploads and delivery) count here as step `s3` and again, per operation, in `filevora.storage.operation.duration`: exclude step `s3` when adding step times.',
     attributes: ['filevora.processing.step', 'filevora.outcome'],
     buckets: LONG_DURATION_BUCKETS,
   },
@@ -454,21 +458,24 @@ const TELEMETRY_METRIC_LIST = [
     name: 'filevora.delivery.count',
     instrument: 'counter',
     unit: '{request}',
-    description: 'Delivery requests served by kind and status class.',
+    description:
+      'HTTP delivery requests (token, public, HLS routes) by kind and status class, including HLS segments without spans and error responses. Direct SDK `open*` calls are not requests and are not counted.',
     attributes: ['filevora.delivery.kind', 'filevora.status_class'],
   },
   {
     name: 'filevora.delivery.bytes',
     instrument: 'counter',
     unit: 'By',
-    description: 'Content-Length of proxied 200/206 delivery responses.',
+    description:
+      'Content-Length of proxied 200/206 delivery responses (an aborted download still counts in full; 302 redirects count nothing).',
     attributes: ['filevora.delivery.kind'],
   },
   {
     name: 'filevora.storage.operation.duration',
     instrument: 'histogram',
     unit: 's',
-    description: 'Duration of S3 calls.',
+    description:
+      'Duration of S3 calls (`get` is time to first byte), also inside suppressed scopes such as HLS segment uploads.',
     attributes: ['filevora.storage.operation', 'filevora.outcome'],
     buckets: STORAGE_DURATION_BUCKETS,
   },
@@ -476,7 +483,8 @@ const TELEMETRY_METRIC_LIST = [
     name: 'filevora.webhook.delivery.count',
     instrument: 'counter',
     unit: '{delivery}',
-    description: 'Webhook delivery attempts.',
+    description:
+      'Webhook POST attempts. Blocked targets and network errors are `failed` without a status class.',
     attributes: ['filevora.outcome', 'filevora.status_class'],
   },
   {
@@ -516,7 +524,6 @@ export const TELEMETRY_METRICS: ReadonlyArray<{
 }> = TELEMETRY_METRIC_LIST;
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-const CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /**
  * Tenant ids are host strings (Filevora never generates them): slugs, UUIDs,
@@ -599,8 +606,11 @@ const TELEMETRY_ATTRIBUTE_LIST = [
     type: 'string',
     spans: true,
     metrics: true,
-    pattern: CODE_PATTERN,
-    description: 'Filevora error code from the error catalog.',
+    // `_OTHER` only on metric points (errors outside the catalog); spans
+    // carry it in `error.type` instead.
+    pattern: /^(?:_OTHER|[A-Z][A-Z0-9_]{1,63})$/,
+    description:
+      'Filevora error code from the error catalog (`_OTHER` on metric points for errors outside it).',
   },
   {
     key: 'error.type',

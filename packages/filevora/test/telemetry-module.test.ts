@@ -470,15 +470,164 @@ describe('spans with an in-memory SDK', () => {
     assert.equal(job.links[0]?.attributes?.['filevora.link.type'], 'enqueue');
   });
 
-  test('metric helpers are no-ops in this step', async () => {
+  test('metric helpers record to the explicit meter provider with catalog units', async () => {
     const meters = memoryMetrics();
     const handle = handleWith({
       tracerProvider: tracing.provider,
       meterProvider: meters.provider,
     });
-    handle.count('filevora.upload.count', 1, { 'filevora.upload.mode': 'url' });
+    assert.equal(handle.metering, true);
+    handle.count('filevora.upload.count', 1, {
+      'filevora.upload.mode': 'url',
+      'filevora.outcome': 'succeeded',
+      // Gated: dropped without `metricTenantAttribute`.
+      'filevora.tenant.id': 'acme',
+    });
     handle.record('filevora.upload.size', 10, {});
-    assert.deepEqual(await meters.names(), []);
+    // Negative and non-finite values are dropped.
+    handle.record('filevora.upload.size', -1, {});
+    handle.count('filevora.upload.count', Number.NaN, {});
+    const { resourceMetrics } = await meters.collect();
+    const scope = resourceMetrics.scopeMetrics.find(
+      (entry) => entry.scope.name === 'filevora',
+    );
+    assert.equal(scope?.scope.version, FILEVORA_VERSION);
+    const count = scope?.metrics.find(
+      (metric) => metric.descriptor.name === 'filevora.upload.count',
+    );
+    assert.equal(count?.descriptor.unit, '{upload}');
+    assert.deepEqual(
+      count?.dataPoints.map((point) => point.attributes),
+      [{ 'filevora.upload.mode': 'url', 'filevora.outcome': 'succeeded' }],
+    );
+    assert.equal(count?.dataPoints[0]?.value, 1);
+    const size = scope?.metrics.find(
+      (metric) => metric.descriptor.name === 'filevora.upload.size',
+    );
+    assert.equal(size?.descriptor.unit, 'By');
+    const histogram = size?.dataPoints[0]?.value as {
+      count: number;
+      sum: number;
+      buckets: { boundaries: number[] };
+    };
+    assert.equal(histogram.count, 1);
+    assert.equal(histogram.sum, 10);
+    // Bucket advice from the catalog.
+    assert.equal(histogram.buckets.boundaries[0], 1024);
+    await meters.shutdown();
+  });
+
+  test('metric attributes outside the metric catalog list throw in tests, are dropped elsewhere', async () => {
+    const meters = memoryMetrics();
+    const strict = handleWith({ meterProvider: meters.provider });
+    for (const key of ['filevora.delivery.kind', 'filevora.file.id']) {
+      assert.throws(
+        () => strict.count('filevora.upload.count', 1, { [key]: 'content' }),
+        /not declared for metric "filevora.upload.count"/,
+      );
+    }
+    const lenient = handleWith(
+      { meterProvider: meters.provider },
+      'production',
+    );
+    lenient.count('filevora.upload.count', 1, {
+      'filevora.upload.mode': 'url',
+      'filevora.delivery.kind': 'content',
+      'filevora.file.id': 'file_abc',
+      'filevora.job.id': 'job_abc',
+    });
+    const { resourceMetrics } = await meters.collect();
+    const attributes = resourceMetrics.scopeMetrics.flatMap((scope) =>
+      scope.metrics.flatMap((metric) =>
+        (metric.dataPoints as Array<{ attributes: unknown }>).map(
+          (point) => point.attributes,
+        ),
+      ),
+    );
+    assert.deepEqual(attributes, [{ 'filevora.upload.mode': 'url' }]);
+    await meters.shutdown();
+  });
+
+  test('metric tenant attribute needs metricTenantAttribute', async () => {
+    const meters = memoryMetrics();
+    const handle = handleWith({
+      meterProvider: meters.provider,
+      metricTenantAttribute: true,
+    });
+    handle.count('filevora.events.written', 1, {
+      'filevora.event.type': 'file.trashed',
+      'filevora.tenant.id': 'acme',
+    });
+    const { resourceMetrics } = await meters.collect();
+    const point = resourceMetrics.scopeMetrics[0]?.metrics[0]?.dataPoints[0];
+    assert.deepEqual(point?.attributes, {
+      'filevora.event.type': 'file.trashed',
+      'filevora.tenant.id': 'acme',
+    });
+    await meters.shutdown();
+  });
+
+  test('without a meter provider nothing is recorded and metering is false', () => {
+    const handle = handleWith({ tracerProvider: tracing.provider });
+    assert.equal(handle.metering, false);
+    handle.count('filevora.upload.count', 1, {});
+    assert.equal(handle.observeQueueDepth(async () => ({}))(), undefined);
+  });
+
+  test('a throwing meter provider never breaks the caller', () => {
+    const handle = handleWith({
+      meterProvider: {
+        getMeter() {
+          return {
+            createCounter() {
+              throw new Error('boom');
+            },
+            createHistogram() {
+              return {
+                record() {
+                  throw new Error('boom');
+                },
+              };
+            },
+          };
+        },
+      },
+    });
+    handle.count('filevora.upload.count', 1, {});
+    handle.record('filevora.upload.size', 1, {});
+  });
+
+  test('queue depth: reports cached counts per state, stops after unregister', async () => {
+    const meters = memoryMetrics();
+    const handle = handleWith({ meterProvider: meters.provider });
+    let reads = 0;
+    const unregister = handle.observeQueueDepth(async () => {
+      reads += 1;
+      return { waiting: 2, prioritized: 1, active: 1, delayed: 1, failed: 0 };
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    const depth = async () => {
+      const { resourceMetrics } = await meters.collect();
+      return (
+        resourceMetrics.scopeMetrics[0]?.metrics.find(
+          (metric) => metric.descriptor.name === 'filevora.queue.depth',
+        )?.dataPoints ?? []
+      ).map((point) => [point.attributes['filevora.queue.state'], point.value]);
+    };
+    assert.deepEqual(await depth(), [
+      ['waiting', 3],
+      ['active', 1],
+      ['delayed', 1],
+      ['failed', 0],
+    ]);
+    await depth();
+    // Read once at registration; collections within 15 s reuse it.
+    assert.equal(reads, 1);
+    unregister();
+    unregister();
+    const observedAfter = await depth();
+    assert.equal(reads, 1);
+    assert.ok(observedAfter.length === 0 || observedAfter.length === 4);
     await meters.shutdown();
   });
 });

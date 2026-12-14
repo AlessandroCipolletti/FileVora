@@ -1,6 +1,7 @@
 import { createRequestId, fail, isFileSdkError } from '../errors/error.js';
 import type { Files, TransformRequest } from '../server/index.js';
 import { parseListSearchParams } from '../server/list-query.js';
+import { statusClass } from '../telemetry/attributes.js';
 import {
   NOOP_SPAN,
   NOOP_TELEMETRY,
@@ -94,6 +95,9 @@ export function createFilesHandler(
 
   return async (request) => {
     const requestId = createRequestId();
+    // Delivery route being served, for `filevora.delivery.count` of an error
+    // response (set only with telemetry on).
+    let delivery: TelemetryDeliveryKind | undefined;
     try {
       const url = new URL(request.url);
       const pathname = stripBase(url.pathname, basePath);
@@ -116,10 +120,13 @@ export function createFilesHandler(
       // With telemetry off each branch calls its sender directly.
       if (request.method === 'GET' || request.method === 'HEAD') {
         if (pathname.startsWith('/content/hls/')) {
-          if (tel.active) setRoute('hls-content');
           const match = HLS_PRIVATE_RE.exec(pathname);
           const token = match?.[1];
           const subPath = match?.[2];
+          if (tel.active) {
+            setRoute('hls-content');
+            delivery = hlsKind(subPath ?? '');
+          }
           if (!token || !subPath || url.search) throw hlsNotFound();
           if (!tel.active) {
             return await sendHlsPrivate(
@@ -132,19 +139,38 @@ export function createFilesHandler(
           }
           const kind = hlsKind(subPath);
           if (kind === 'hls_segment' && !tel.settings.segmentSpans) {
-            return await tel.suppressed(() =>
-              sendHlsPrivate(options.files, token, subPath, request, requestId),
+            return delivered(
+              tel,
+              kind,
+              request,
+              await tel.suppressed(() =>
+                sendHlsPrivate(
+                  options.files,
+                  token,
+                  subPath,
+                  request,
+                  requestId,
+                ),
+              ),
             );
           }
-          return await served(tel, 'hls-content', kind, null, () =>
-            sendHlsPrivate(options.files, token, subPath, request, requestId),
+          return delivered(
+            tel,
+            kind,
+            request,
+            await served(tel, 'hls-content', kind, null, () =>
+              sendHlsPrivate(options.files, token, subPath, request, requestId),
+            ),
           );
         }
         const publicHls = HLS_PUBLIC_RE.exec(pathname);
         if (publicHls?.[1]) {
-          if (tel.active) setRoute('hls-public');
-          const fileId = decodeURIComponent(publicHls[1]);
           const subPath = publicHls[2];
+          if (tel.active) {
+            setRoute('hls-public');
+            delivery = hlsKind(subPath ?? '');
+          }
+          const fileId = decodeURIComponent(publicHls[1]);
           if (!subPath || url.search) throw hlsNotFound();
           if (!tel.active) {
             return await sendHlsPublic(
@@ -157,12 +183,28 @@ export function createFilesHandler(
           }
           const kind = hlsKind(subPath);
           if (kind === 'hls_segment' && !tel.settings.segmentSpans) {
-            return await tel.suppressed(() =>
-              sendHlsPublic(options.files, fileId, subPath, request, requestId),
+            return delivered(
+              tel,
+              kind,
+              request,
+              await tel.suppressed(() =>
+                sendHlsPublic(
+                  options.files,
+                  fileId,
+                  subPath,
+                  request,
+                  requestId,
+                ),
+              ),
             );
           }
-          return await served(tel, 'hls-public', kind, fileId, () =>
-            sendHlsPublic(options.files, fileId, subPath, request, requestId),
+          return delivered(
+            tel,
+            kind,
+            request,
+            await served(tel, 'hls-public', kind, fileId, () =>
+              sendHlsPublic(options.files, fileId, subPath, request, requestId),
+            ),
           );
         }
       }
@@ -177,10 +219,16 @@ export function createFilesHandler(
           return await sendContent(options.files, token, request, requestId);
         }
         setRoute('content');
+        delivery = 'content';
         // The service sets the file id after verifying the token, and turns
         // the kind into `proxy` for an inline (proxy) token.
-        return await served(tel, 'content', 'content', null, () =>
-          sendContent(options.files, token, request, requestId),
+        return delivered(
+          tel,
+          'content',
+          request,
+          await served(tel, 'content', 'content', null, () =>
+            sendContent(options.files, token, request, requestId),
+          ),
         );
       }
       const publicMatch = /^\/public\/([^/]+)\/([^/]+)$/.exec(pathname);
@@ -198,14 +246,20 @@ export function createFilesHandler(
           );
         }
         setRoute('public-content');
-        return await served(tel, 'public-content', 'public', fileId, (span) =>
-          sendPublicOrHls(
-            options.files,
-            fileId,
-            version,
-            request,
-            requestId,
-            span,
+        delivery = 'public';
+        return delivered(
+          tel,
+          'public',
+          request,
+          await served(tel, 'public-content', 'public', fileId, (span) =>
+            sendPublicOrHls(
+              options.files,
+              fileId,
+              version,
+              request,
+              requestId,
+              span,
+            ),
           ),
         );
       }
@@ -303,6 +357,7 @@ export function createFilesHandler(
           });
       const body = sdk.toJSON();
       body.requestId = requestId;
+      if (delivery) countDelivery(tel, delivery, sdk.httpStatus);
       return json(body, sdk.httpStatus, requestId);
     }
   };
@@ -1136,6 +1191,62 @@ function hlsRange(
 /** `.m3u8` paths are playlists; everything else (segments, init files) is `hls_segment`. */
 function hlsKind(subPath: string): TelemetryDeliveryKind {
   return subPath.endsWith('.m3u8') ? 'hls_playlist' : 'hls_segment';
+}
+
+/**
+ * `filevora.delivery.count` and `filevora.delivery.bytes` for a served
+ * delivery response (D17/D18), recorded here once per HTTP request (direct
+ * SDK `open*` calls are not requests and do not count). Suppressed HLS
+ * segments count too: suppression only stops spans. The final kind comes
+ * from the response: an inline `/content` response is `proxy`, the
+ * `/public/{id}/hls` 302 is `redirect`. Bytes are the `Content-Length` of a
+ * 200/206 body (not HEAD); a 302 to storage counts none.
+ */
+function delivered(
+  tel: Telemetry,
+  kind: TelemetryDeliveryKind,
+  request: Request,
+  response: Response,
+): Response {
+  if (!tel.metering) return response;
+  try {
+    let final = kind;
+    if (
+      kind === 'content' &&
+      response.headers.get('content-disposition')?.startsWith('inline')
+    ) {
+      final = 'proxy';
+    } else if (kind === 'public' && response.status === 302) {
+      final = 'redirect';
+    }
+    countDelivery(tel, final, response.status);
+    if (
+      (response.status === 200 || response.status === 206) &&
+      request.method !== 'HEAD'
+    ) {
+      const length = Number(response.headers.get('content-length'));
+      if (Number.isSafeInteger(length) && length > 0) {
+        tel.count('filevora.delivery.bytes', length, {
+          'filevora.delivery.kind': final,
+        });
+      }
+    }
+  } catch {
+    // Telemetry never changes the response.
+  }
+  return response;
+}
+
+function countDelivery(
+  tel: Telemetry,
+  kind: TelemetryDeliveryKind,
+  status: number,
+): void {
+  if (!tel.metering) return;
+  tel.count('filevora.delivery.count', 1, {
+    'filevora.delivery.kind': kind,
+    'filevora.status_class': statusClass(status),
+  });
 }
 
 /**

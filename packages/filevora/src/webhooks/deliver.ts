@@ -2,8 +2,10 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { ResolvedConfig } from '../config/load.js';
 import { createId } from '../ids.js';
 import { enqueueProcessingJob, queueScope } from '../queue/processing-queue.js';
+import { statusClass } from '../telemetry/attributes.js';
 import {
   NOOP_SPAN,
+  type Telemetry,
   type TelemetrySpan,
   telemetryFor,
 } from '../telemetry/index.js';
@@ -147,9 +149,26 @@ export function postWebhook(input: {
         input.config.telemetry?.propagateWebhooks === true
           ? tel.injectCarrier()
           : undefined,
+        tel,
       ),
     { kind: 'client' },
   );
+}
+
+/**
+ * `filevora.webhook.delivery.count` (D17). A blocked target or a network
+ * error has no status: `failed` without `filevora.status_class`.
+ */
+function countDelivery(tel: Telemetry | undefined, status?: number): void {
+  if (!tel?.metering) return;
+  tel.count('filevora.webhook.delivery.count', 1, {
+    'filevora.outcome':
+      status !== undefined && status >= 200 && status < 300
+        ? 'succeeded'
+        : 'failed',
+    'filevora.status_class':
+      status === undefined ? undefined : statusClass(status),
+  });
 }
 
 async function sendWebhook(
@@ -162,8 +181,14 @@ async function sendWebhook(
   },
   span: TelemetrySpan,
   traceHeaders: Record<string, string> | undefined,
+  tel?: Telemetry,
 ): Promise<void> {
-  await assertWebhookUrl(input.url, input.config);
+  try {
+    await assertWebhookUrl(input.url, input.config);
+  } catch (error) {
+    countDelivery(tel);
+    throw error;
+  }
   const timestamp = String(Math.floor(Date.now() / 1000));
   let response: Response;
   try {
@@ -188,6 +213,7 @@ async function sendWebhook(
     });
   } catch (error) {
     // Network error: no status. The job retries (BullMQ backoff).
+    countDelivery(tel);
     span.set({
       'filevora.outcome': 'failed',
       'filevora.error.code': 'WEBHOOK_DELIVERY_FAILED',
@@ -195,6 +221,7 @@ async function sendWebhook(
     throw error;
   }
   const ok = response.status >= 200 && response.status < 300;
+  countDelivery(tel, response.status);
   span.set({
     'http.response.status_code': response.status,
     'filevora.outcome': ok ? 'succeeded' : 'failed',

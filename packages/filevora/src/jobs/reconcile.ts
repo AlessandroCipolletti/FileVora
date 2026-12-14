@@ -112,6 +112,16 @@ async function reconcile(input: {
           : 'Job was missing from BullMQ during reconciliation.',
       });
       markedLost += 1;
+      // `filevora.job.count` outcome `lost` (D17): one per job, type from the row.
+      const tel = telemetryFor(input.config);
+      if (tel.metering) {
+        tel.count('filevora.job.count', 1, {
+          'filevora.job.type': row.type,
+          'filevora.outcome': 'lost',
+          'filevora.error.code': timedOut ? 'TIMEOUT' : 'NOT_FOUND',
+          'filevora.tenant.id': row.tenant_id,
+        });
+      }
     }
   }
 

@@ -17,6 +17,7 @@ import {
 import {
   assertQuotaLimits,
   quotaJobFields,
+  quotaRejectionSource,
   resolveQuota,
   type ResolvedQuota,
 } from './quota.js';
@@ -187,6 +188,7 @@ import {
 import { toAssetInfo } from './asset-info.js';
 import { fileKindOf, hostnameOnly } from '../telemetry/attributes.js';
 import {
+  metricErrorCode,
   NOOP_SPAN,
   telemetryFor,
   type AttrInput,
@@ -404,6 +406,63 @@ function sessionUploadMode(transport: string): 'chunked' | 'direct' {
   return transport.startsWith('s3-') ? 'direct' : 'chunked';
 }
 
+type UploadMetricMode = 'chunked' | 'direct' | 'url' | 'text';
+/** `filevora.upload.mode` of a quota rejection (`transform` = derived files). */
+type QuotaMetricMode = UploadMetricMode | 'transform';
+
+/**
+ * What an upload completion learned before it finished or failed, for the
+ * upload metrics. Unset `mode` (the session was not found) records nothing;
+ * `skip` marks an idempotent re-complete of a verified session.
+ */
+interface UploadProbe {
+  mode?: UploadMetricMode;
+  /** Epoch ms the upload started (session `created_at`, download start, call start). */
+  startedAt?: number;
+  skip?: boolean;
+}
+
+/**
+ * `filevora.upload.count`, `.size` (success only), and `.duration` for one
+ * upload completion (ADR 0037 D17). Never ids: only mode, outcome, code, kind.
+ */
+function recordUpload(
+  tel: Telemetry,
+  probe: UploadProbe,
+  tenantId: string | undefined,
+  result:
+    { bytes: number; mime: string | null | undefined } | { error: unknown },
+): void {
+  const mode = probe.mode;
+  if (!mode || probe.skip || !tel.metering) return;
+  const failed = 'error' in result;
+  const outcome = failed ? 'failed' : 'succeeded';
+  tel.count('filevora.upload.count', 1, {
+    'filevora.upload.mode': mode,
+    'filevora.outcome': outcome,
+    'filevora.error.code': failed ? metricErrorCode(result.error) : undefined,
+    'filevora.tenant.id': tenantId,
+  });
+  if (!failed) {
+    tel.record('filevora.upload.size', result.bytes, {
+      'filevora.upload.mode': mode,
+      'filevora.file.kind': fileKindOf(result.mime),
+      'filevora.tenant.id': tenantId,
+    });
+  }
+  if (probe.startedAt !== undefined && Number.isFinite(probe.startedAt)) {
+    tel.record(
+      'filevora.upload.duration',
+      Math.max(0, Date.now() - probe.startedAt) / 1000,
+      {
+        'filevora.upload.mode': mode,
+        'filevora.outcome': outcome,
+        'filevora.tenant.id': tenantId,
+      },
+    );
+  }
+}
+
 export class FileService {
   private sql: Sql | undefined;
   private sqlOpening: Promise<Sql> | undefined;
@@ -442,6 +501,22 @@ export class FileService {
       }),
       fn,
     );
+  }
+
+  /** `filevora.trash.operations` (D17): files affected by one trash operation. */
+  private countTrash(
+    operation: 'trash' | 'restore' | 'purge' | 'empty',
+    reason: 'user' | 'retention' | 'expired',
+    files: number,
+    tenantId: string | undefined,
+  ): void {
+    const tel = this.tel;
+    if (files <= 0 || !tel.metering) return;
+    tel.count('filevora.trash.operations', files, {
+      'filevora.trash.operation': operation,
+      'filevora.trash.reason': reason,
+      'filevora.tenant.id': tenantId,
+    });
   }
 
   private async db(): Promise<Sql> {
@@ -802,6 +877,7 @@ export class FileService {
       await this.assertQuota(ctx, input.bytes, {
         sql,
         ownerId: reservedOwner,
+        mode: 'direct',
       });
       await sql.run(
         `INSERT INTO files (
@@ -939,8 +1015,36 @@ export class FileService {
       ctx,
       'upload.complete',
       { 'filevora.upload.mode': 'direct' },
-      () => this.verifyDirectUpload(sessionId, input, ctx),
+      () =>
+        this.meteredUpload(ctx, (probe) =>
+          this.verifyDirectUpload(sessionId, input, ctx, probe),
+        ),
     );
+  }
+
+  /**
+   * Run one upload completion and record the upload metrics (D17). The probe
+   * exists only while a meter is registered; with none this is a direct call.
+   */
+  private async meteredUpload(
+    ctx: RequestContext,
+    run: (probe: UploadProbe | undefined) => Promise<FileRecord>,
+    known?: UploadProbe,
+  ): Promise<FileRecord> {
+    if (!this.tel.metering) return run(undefined);
+    const probe: UploadProbe = { ...known };
+    const tenantId = ctx.principal?.tenantId;
+    try {
+      const record = await run(probe);
+      recordUpload(this.tel, probe, tenantId, {
+        bytes: record.bytes,
+        mime: record.detectedMime,
+      });
+      return record;
+    } catch (error) {
+      recordUpload(this.tel, probe, tenantId, { error });
+      throw error;
+    }
   }
 
   private async verifyDirectUpload(
@@ -950,9 +1054,17 @@ export class FileService {
       describe?: boolean;
     },
     ctx: RequestContext,
+    probe?: UploadProbe,
   ): Promise<FileRecord> {
     const session = await this.requireSession(sessionId, ctx.principal);
     this.tel.setAttributes({ 'filevora.file.id': session.file_id });
+    if (probe) {
+      probe.mode = 'direct';
+      probe.startedAt = Date.parse(session.created_at);
+      // A second complete of a verified session is the same upload: the
+      // first one was already counted (same rule as `assembleUpload`).
+      probe.skip = session.status === 'verified';
+    }
     if (input.describe === false) {
       await (
         await this.db()
@@ -1036,6 +1148,7 @@ export class FileService {
       await this.assertQuota(ctx, bytes.byteLength, {
         sql,
         excludeFileId: session.file_id,
+        mode: 'direct',
       });
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
@@ -1257,6 +1370,7 @@ export class FileService {
         await this.assertQuota(ctx, reserveBytes, {
           sql,
           ownerId: reservedOwner,
+          mode: 'transform',
         });
       }
       await sql.run(
@@ -1441,6 +1555,7 @@ export class FileService {
           await this.assertQuota(ctx, reserveBytes, {
             sql,
             ownerId: reservedOwner,
+            mode: 'transform',
           });
         }
         await sql.run(
@@ -1577,13 +1692,24 @@ export class FileService {
         );
         if (!full) return false;
         const fromTrash = Boolean(full.trashed_at);
-        return this.purgeFile(
+        const purged = await this.purgeFile(
           full,
           { id: input.actorId, tenantId },
           fromTrash ? 'file.purge' : 'file.delete',
           { retention: true, reason },
           fromTrash ? { requireExpired: true, now: nowIso() } : {},
         );
+        // Expired trash purged by the sweep is `expired`; a live file
+        // removed by a retention rule is `retention`.
+        if (purged) {
+          this.countTrash(
+            'purge',
+            fromTrash ? 'expired' : 'retention',
+            1,
+            tenantId,
+          );
+        }
+        return purged;
       },
       trashForRetention: async (row, purgeAfterIso) => {
         const tenantId = input.tenantId ?? row.tenant_id;
@@ -1610,6 +1736,7 @@ export class FileService {
         );
         // Concurrent trash won (or row vanished): do not audit or count as trashed.
         if (!updated || updated.url_salt !== salt) return false;
+        this.countTrash('trash', 'retention', 1, tenantId);
         await this.audit(
           sql,
           { id: input.actorId, tenantId },
@@ -2996,6 +3123,7 @@ export class FileService {
       await this.assertQuota(ctx, input.bytes, {
         sql,
         ownerId: reservedOwner,
+        mode: 'chunked',
       });
       await sql.run(
         `INSERT INTO files (
@@ -3230,6 +3358,7 @@ export class FileService {
         await this.assertQuota(ctx, stored.bytes, {
           sql,
           excludeFileId: fileId,
+          mode: 'url',
         });
         await sql.run(
           `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
@@ -3266,7 +3395,20 @@ export class FileService {
       }
       await this.finishDescribe(fileId);
       await this.bumpUsageCache(ctx.principal.tenantId);
+      // Upload metrics (D17): download start to stored and verified.
+      recordUpload(
+        this.tel,
+        { mode: 'url', startedAt: startedAtMs },
+        ctx.principal.tenantId,
+        { bytes: stored.bytes, mime: remote.mime },
+      );
     } catch (error) {
+      recordUpload(
+        this.tel,
+        { mode: 'url', startedAt: startedAtMs },
+        ctx.principal.tenantId,
+        { error },
+      );
       if (key) await this.storage?.deleteObject(key).catch(() => undefined);
       const code = isFileSdkError(error) ? error.code : 'REMOTE_URL_BLOCKED';
       const now = nowIso();
@@ -3434,6 +3576,7 @@ export class FileService {
       await this.assertQuota(ctx, stored.bytes, {
         sql,
         excludeFileId: session.file_id,
+        mode: 'direct',
       });
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
@@ -3568,7 +3711,9 @@ export class FileService {
     ctx: RequestContext,
   ): Promise<FileRecord> {
     return this.traced(ctx, 'upload.complete', {}, () =>
-      this.assembleUpload(sessionId, input, ctx),
+      this.meteredUpload(ctx, (probe) =>
+        this.assembleUpload(sessionId, input, ctx, probe),
+      ),
     );
   }
 
@@ -3579,6 +3724,7 @@ export class FileService {
       checksum?: string;
     },
     ctx: RequestContext,
+    probe?: UploadProbe,
   ): Promise<FileRecord> {
     const sql = await this.db();
     const session = await this.requireSession(sessionId, ctx.principal);
@@ -3586,6 +3732,12 @@ export class FileService {
       'filevora.upload.mode': sessionUploadMode(session.transport),
       'filevora.file.id': session.file_id,
     });
+    if (probe) {
+      probe.mode = sessionUploadMode(session.transport);
+      probe.startedAt = Date.parse(session.created_at);
+      // Completing a verified session again returns it: not a new upload.
+      probe.skip = session.status === 'verified';
+    }
     if (session.status === 'verified')
       return this.readFile(session.file_id, ctx);
     await this.assertSessionOpen(session);
@@ -3696,6 +3848,7 @@ export class FileService {
       await this.assertQuota(ctx, assembled.bytes, {
         sql,
         excludeFileId: session.file_id,
+        mode: 'chunked',
       });
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
@@ -4231,6 +4384,7 @@ export class FileService {
     // hosts that need instant cut-off should use proxy delivery (signProxyUrl).
     await invalidateDeliveryCache(row.tenant_id, row.id);
     if (applied) {
+      this.countTrash('trash', 'user', 1, row.tenant_id);
       await this.bumpUsageCache(row.tenant_id);
       await this.cancelJobsForTrashedFile(row, ctx);
       await this.deliverLifecycleEvent(trashedEvent);
@@ -4308,6 +4462,7 @@ export class FileService {
     });
     await invalidateDeliveryCache(row.tenant_id, row.id);
     if (applied) {
+      this.countTrash('restore', 'user', 1, row.tenant_id);
       await this.bumpUsageCache(row.tenant_id);
       await this.resumeProcessingAfterRestore(fileId, ctx);
       await this.deliverLifecycleEvent(restoredEvent);
@@ -4332,6 +4487,7 @@ export class FileService {
       fromTrash: Boolean(row.trashed_at),
     });
     if (!purged) throw fail('FILE_NOT_FOUND');
+    this.countTrash('purge', 'user', 1, row.tenant_id);
   }
 
   async emptyTrash(
@@ -4382,6 +4538,7 @@ export class FileService {
       if (purged) items.push({ fileId: row.id, bytes: row.bytes });
     }
     const bytesPurged = items.reduce((sum, item) => sum + item.bytes, 0);
+    this.countTrash('empty', 'user', items.length, ctx.principal.tenantId);
     await this.audit(sql, ctx.principal, '', 'trash.empty', {
       filesPurged: items.length,
       bytesPurged,
@@ -4445,6 +4602,7 @@ export class FileService {
       );
       if (purged) items.push({ fileId: row.id, bytes: row.bytes });
     }
+    this.countTrash('purge', 'expired', items.length, ctx.principal.tenantId);
     return {
       dryRun: false,
       filesPurged: items.length,
@@ -5468,7 +5626,11 @@ export class FileService {
             ? Buffer.byteLength(input.text, 'utf8')
             : undefined,
       }),
-      () => this.storeTextFile(input, ctx),
+      () =>
+        this.meteredUpload(ctx, () => this.storeTextFile(input, ctx), {
+          mode: 'text',
+          startedAt: Date.now(),
+        }),
     );
   }
 
@@ -5493,7 +5655,11 @@ export class FileService {
     const reservedOwner = this.quotaOwnerId(ctx);
     const sql = await this.db();
     await sql.transaction(async () => {
-      await this.assertQuota(ctx, textBytes, { sql, ownerId: reservedOwner });
+      await this.assertQuota(ctx, textBytes, {
+        sql,
+        ownerId: reservedOwner,
+        mode: 'text',
+      });
       await sql.run(
         `INSERT INTO files (
           id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
@@ -5843,15 +6009,38 @@ export class FileService {
   private async assertQuota(
     ctx: RequestContext,
     incoming: number,
-    opts: { excludeFileId?: string; ownerId?: string; sql?: Sql } = {},
+    opts: {
+      excludeFileId?: string;
+      ownerId?: string;
+      sql?: Sql;
+      /** `filevora.upload.mode` of a rejection (telemetry only). */
+      mode?: QuotaMetricMode;
+    } = {},
   ): Promise<void> {
     const sql = opts.sql ?? (await this.db());
-    await assertQuotaLimits(sql, this.resolvedQuota(ctx), {
-      tenantId: ctx.principal.tenantId,
-      ownerId: this.quotaOwnerId(ctx, opts.ownerId),
-      incomingBytes: incoming,
-      ...(opts.excludeFileId ? { excludeFileId: opts.excludeFileId } : {}),
-    });
+    const resolved = this.resolvedQuota(ctx);
+    try {
+      await assertQuotaLimits(sql, resolved, {
+        tenantId: ctx.principal.tenantId,
+        ownerId: this.quotaOwnerId(ctx, opts.ownerId),
+        incomingBytes: incoming,
+        ...(opts.excludeFileId ? { excludeFileId: opts.excludeFileId } : {}),
+      });
+    } catch (error) {
+      // Counted, then rethrown unchanged (same code, context, and body).
+      const tel = this.tel;
+      if (tel.metering) {
+        const source = quotaRejectionSource(error, resolved);
+        if (source) {
+          tel.count('filevora.quota.rejections', 1, {
+            'filevora.upload.mode': opts.mode,
+            'filevora.quota.source': source,
+            'filevora.tenant.id': ctx.principal.tenantId,
+          });
+        }
+      }
+      throw error;
+    }
   }
 
   private resolveVisibility(requested: Visibility | undefined): Visibility {

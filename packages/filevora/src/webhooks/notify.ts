@@ -2,7 +2,7 @@ import type { ResolvedConfig } from '../config/load.js';
 import { createId } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { insertEventRow, publishEventWake } from '../events/outbox.js';
-import { currentTelemetry } from '../telemetry/index.js';
+import { currentTelemetry, telemetryFor } from '../telemetry/index.js';
 import { enqueueWebhookJob, type WebhookEventName } from './deliver.js';
 import {
   buildWebhookBody,
@@ -72,7 +72,7 @@ export async function recordAssetEvent(
     actor: options.actor ?? 'system',
     redisUrl: options.deferWake ? null : config.queue.redisUrl,
   });
-  eventWritten(event, eventId);
+  eventWritten(config, event, eventId, target.tenantId);
   return {
     eventId,
     tenantId: target.tenantId,
@@ -198,7 +198,7 @@ export async function recordSystemEventRow(
     actor: input.actor ?? 'system',
     redisUrl: input.deferWake ? null : config.queue.redisUrl,
   });
-  eventWritten(input.type, eventId);
+  eventWritten(config, input.type, eventId, input.tenantId);
   let webhookBody: Record<string, unknown> = envelope;
   if (input.webhook && input.fileId && WEBHOOK_EVENT_SET.has(input.type)) {
     try {
@@ -258,12 +258,27 @@ const WEBHOOK_EVENT_SET = new Set<string>([
 /**
  * D11: a span event on the active Filevora span, so a trace backend finds the
  * trace for an event id. Never the payload. A no-op outside a Filevora span.
+ * Plus `filevora.events.written` (D17) from the config's handle, so writes
+ * outside any Filevora span count too. Like the span event, a write inside a
+ * transaction that later rolls back is still counted.
  */
-function eventWritten(type: string, eventId: string): void {
+function eventWritten(
+  config: ResolvedConfig,
+  type: string,
+  eventId: string,
+  tenantId: string,
+): void {
   currentTelemetry().spanEvent('filevora.event.written', {
     'filevora.event.type': type,
     'filevora.event.id': eventId,
   });
+  const tel = telemetryFor(config);
+  if (tel.metering) {
+    tel.count('filevora.events.written', 1, {
+      'filevora.event.type': type,
+      'filevora.tenant.id': tenantId,
+    });
+  }
 }
 
 function parseMeta(raw: string | undefined): Record<string, string> {
