@@ -64,6 +64,66 @@ test('remote URL policy rejects schemes, credentials, ports, and unsafe addresse
   assert.equal(blockReason('224.0.0.1'), 'multicast');
   assert.equal(blockReason('8.8.8.8'), null);
 
+  // 1.6.0: special-purpose ranges and IPv6 forms that carry an IPv4 address.
+  for (const [address, reason] of [
+    ['0.0.0.0', 'unspecified'],
+    ['100.64.0.1', 'private'],
+    ['100.127.255.254', 'private'],
+    ['198.18.0.1', 'private'],
+    ['198.19.255.254', 'private'],
+    ['192.0.0.192', 'metadata'],
+    ['168.63.129.16', 'metadata'],
+    ['192.0.0.8', 'reserved'],
+    ['192.0.2.10', 'reserved'],
+    ['198.51.100.10', 'reserved'],
+    ['203.0.113.10', 'reserved'],
+    ['192.88.99.1', 'reserved'],
+    ['255.255.255.255', 'reserved'],
+    // IPv4-translated (SIIT), dotted and hex.
+    ['::ffff:0:127.0.0.1', 'loopback'],
+    ['::ffff:0:7f00:1', 'loopback'],
+    ['::ffff:0:a9fe:a9fe', 'metadata'],
+    // Deprecated IPv4-compatible ::/96.
+    ['::127.0.0.1', 'reserved'],
+    ['::7f00:1', 'reserved'],
+    ['::808:808', 'reserved'],
+    // NAT64 (well-known and local-use prefixes).
+    ['64:ff9b::7f00:1', 'loopback'],
+    ['64:ff9b::127.0.0.1', 'loopback'],
+    ['64:ff9b::a00:5', 'private'],
+    ['64:ff9b::a9fe:a9fe', 'metadata'],
+    ['64:ff9b:1::808:808', 'reserved'],
+    // 6to4 with a private embedded address.
+    ['2002:7f00:1::', 'loopback'],
+    ['2002:a9fe:a9fe::1', 'metadata'],
+    ['2002:c0a8:101::1', 'private'],
+    // Teredo, documentation, discard-only.
+    ['2001:0:4136:e378:8000:63bf:3fff:fdd2', 'reserved'],
+    ['2001:db8::1', 'reserved'],
+    ['3fff::1', 'reserved'],
+    ['100::1', 'reserved'],
+    // Site-local (deprecated), unique-local, link-local with a zone, metadata.
+    ['fec0::1', 'private'],
+    ['fc00::1', 'private'],
+    ['fdff:ffff::1', 'private'],
+    ['fe80::1%en0', 'link-local'],
+    ['fd00:ec2::254', 'metadata'],
+    ['ff02::1', 'multicast'],
+  ] as const) {
+    assert.equal(blockReason(address), reason, address);
+  }
+  // Public IPv4 behind NAT64 / 6to4, and plain public IPv6, stay allowed.
+  for (const address of [
+    '64:ff9b::808:808',
+    '2002:808:808::1',
+    '2606:4700:4700::1111',
+    '2001:4860:4860::8888',
+    '198.20.0.1',
+    '192.0.1.1',
+  ]) {
+    assert.equal(blockReason(address), null, address);
+  }
+
   await assert.rejects(
     () => checkRemoteUrl('file:///etc/passwd', policy),
     (error: unknown) => codeOf(error) === 'REMOTE_URL_SCHEME',
@@ -71,6 +131,21 @@ test('remote URL policy rejects schemes, credentials, ports, and unsafe addresse
   await assert.rejects(
     () => checkRemoteUrl('http://user:secret@example.com/a', policy),
     (error: unknown) => codeOf(error) === 'REMOTE_URL_CREDENTIALS',
+  );
+  for (const url of [
+    'http://user:@example.com/a',
+    'http://:secret@example.com/a',
+  ]) {
+    await assert.rejects(
+      () => checkRemoteUrl(url, policy),
+      (error: unknown) => codeOf(error) === 'REMOTE_URL_CREDENTIALS',
+      url,
+    );
+  }
+  // An IPv6 zone is not valid in a URL.
+  await assert.rejects(
+    () => checkRemoteUrl('http://[fe80::1%25en0]/a', policy),
+    (error: unknown) => codeOf(error) === 'REMOTE_URL_SCHEME',
   );
   await assert.rejects(
     () => checkRemoteUrl('http://8.8.8.8:8080/a', policy),
@@ -87,6 +162,25 @@ test('remote URL policy rejects schemes, credentials, ports, and unsafe addresse
     'http://[::ffff:127.0.0.1]/a',
     'http://169.254.169.254/latest',
     'http://metadata.google.internal/computeMetadata/v1/',
+    // 1.6.0: parser normalizations and special ranges.
+    'http://0.0.0.0/a',
+    'http://127.1/a',
+    'http://0x7f.1/a',
+    'HTTP://127.0.0.1/a',
+    'http://127.0.0.1\t/a',
+    'http://localhost./a',
+    'http://ⓛⓞⓒⓐⓛⓗⓞⓢⓣ/a',
+    'http://１２７.０.０.１/a',
+    'http://[::7f00:1]/a',
+    'http://[::ffff:0:7f00:1]/a',
+    'http://[64:ff9b::a9fe:a9fe]/a',
+    'http://[2002:7f00:1::]/a',
+    'http://[fec0::1]/a',
+    'http://[fc00::1]/a',
+    'http://100.64.0.1/a',
+    'http://198.18.0.1/a',
+    'http://192.0.0.192/opc/v2/instance/',
+    'http://168.63.129.16/machine',
   ]) {
     await assert.rejects(
       () => checkRemoteUrl(url, policy),
@@ -104,6 +198,23 @@ test('remote URL policy rejects schemes, credentials, ports, and unsafe addresse
     (error: unknown) => codeOf(error) === 'REMOTE_URL_BLOCKED',
   );
   await checkRemoteUrl('http://127.0.0.1/a', { ...policy, allowPrivate: true });
+  await checkRemoteUrl('http://198.18.0.1/a', {
+    ...policy,
+    allowPrivate: true,
+  });
+  // allowPrivate never opens reserved or metadata addresses.
+  for (const url of [
+    'http://[::7f00:1]/a',
+    'http://192.0.0.192/a',
+    'http://192.0.2.1/a',
+    'http://[64:ff9b::a9fe:a9fe]/a',
+  ]) {
+    await assert.rejects(
+      () => checkRemoteUrl(url, { ...policy, allowPrivate: true }),
+      (error: unknown) => codeOf(error) === 'REMOTE_URL_BLOCKED',
+      url,
+    );
+  }
   await assert.rejects(
     () =>
       checkRemoteUrl('http://169.254.169.254/latest', {
