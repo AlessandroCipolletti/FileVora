@@ -60,6 +60,8 @@ const WRITE_TOOLS = [
   'restore_file',
 ] as const;
 type WriteTool = (typeof WRITE_TOOLS)[number];
+/** The long write tools of step 04b (tested in `mcp-tools-delivery.test.ts`). */
+const LONG_WRITE_TOOLS = ['import_from_url', 'reprocess_file'] as const;
 
 /** Valid arguments for every write tool on file `fileId` / job `jobId`. */
 function writeCalls(
@@ -254,7 +256,7 @@ test('catalog: the write tools are scoped, annotated, closed, and state what the
   });
   assert.deepEqual(
     all.filter((item) => item.scope === 'write').map((item) => item.name),
-    [...WRITE_TOOLS],
+    [...WRITE_TOOLS, ...LONG_WRITE_TOOLS],
   );
   for (const name of WRITE_TOOLS) {
     const item = spec(name);
@@ -511,7 +513,8 @@ test('catalog: the write tools are scoped, annotated, closed, and state what the
         type: 'object',
         propertyNames: { type: 'string', format: 'email' },
       }),
-    /propertyNames uses the unsupported keyword format/,
+    // `format` is supported for `uri` only (04b).
+    /propertyNames uses an unsupported format/,
   );
   assert.throws(
     () => assertSupportedSchema({ type: 'object', additionalProperties: 1 }),
@@ -568,7 +571,7 @@ test(
     const writeOnly = await listFor(['write']);
     assert.deepEqual(
       writeOnly.names.filter((name) => spec(name).mode === 'data'),
-      [...WRITE_TOOLS].sort(
+      [...WRITE_TOOLS, ...LONG_WRITE_TOOLS].sort(
         (a, b) =>
           MCP_TOOL_SPECS.indexOf(spec(a)) - MCP_TOOL_SPECS.indexOf(spec(b)),
       ),

@@ -3,6 +3,7 @@ import { redactSecrets, scrubDeep, secretValues } from '../redact.js';
 import { FileService } from '../server/service.js';
 import type { FileOperation, UploadPolicy } from '../types/index.js';
 import { type McpToolSpec, toolSpecs } from './catalog.js';
+import { deliveryHandlers } from './tools/delivery.js';
 import { diagnosticHandlers } from './tools/diagnostics.js';
 import { readHandlers } from './tools/read.js';
 import { errorDetailsOf } from './tools/shared.js';
@@ -29,6 +30,7 @@ const DIAG_HANDLERS: Readonly<Record<string, McpToolHandler>> =
 const DATA_HANDLERS: Readonly<Record<string, McpDataToolHandler>> = {
   ...readHandlers,
   ...writeHandlers,
+  ...deliveryHandlers,
 };
 
 /** Thrown by `callMcpTool` for a name the runtime does not serve. */

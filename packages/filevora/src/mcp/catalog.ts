@@ -211,6 +211,47 @@ const ATTRS = {
     'String attributes: at most 50 keys of 1 to 64 characters (letters, digits, _ . : -; keys starting with filevora are reserved), values of at most 1024 characters.',
 } as const;
 const VISIBILITY = { type: 'string', enum: ['private', 'public'] } as const;
+const PRESET = {
+  type: 'string',
+  minLength: 1,
+  maxLength: 64,
+  description: 'A preset name configured on the server.',
+} as const;
+const WAIT = {
+  type: 'boolean',
+  description:
+    'Wait for the file to finish (default false). Cancelling the call stops the wait, not the import.',
+} as const;
+const WAIT_SECONDS = {
+  type: 'integer',
+  minimum: 1,
+  maximum: 120,
+  description:
+    'Longest wait with wait=true, 1 to 120 seconds (default 60); then state is timeout.',
+} as const;
+const EXPIRES_IN = {
+  type: 'integer',
+  minimum: 30,
+  maximum: 86_400,
+  description:
+    'Link lifetime, 30 to 86400 seconds; lowered to the server cap mcp.maxUrlTtlSeconds (FILEVORA_MCP_MAX_URL_TTL_SECONDS, default 900), which is also the default.',
+} as const;
+/** Outcome of a long operation (`import_from_url`, `reprocess_file`). */
+const LONG_STATES = [
+  'queued',
+  'ready',
+  'partially_ready',
+  'failed',
+  'timeout',
+] as const;
+
+/** Model-facing warning of the delivery tools (D9). */
+const DELIVERY_BEARER =
+  "Returns a bearer link: anyone holding it can fetch the file until `expiresAt`. Do not paste it anywhere the user did not ask for. TTL is capped at the server's limit (default 15 minutes). Trashing the file invalidates links.";
+
+/** Where the identity and the link base of a delivery tool come from. */
+const DELIVERY_IDENTITY =
+  'The tenant comes from the server, never from arguments; the link points at the server-configured files handler, never at a model-chosen host.';
 
 // Output fragments (validated by the SDK's JSON Schema validator).
 const NULLABLE_STRING = { type: ['string', 'null'] } as const;
@@ -1085,6 +1126,183 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
       additionalProperties: false,
     },
     outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'import_from_url',
+    title: 'Import a file from a URL',
+    description: `Import a file into the configured tenant from a public http(s) URL (POST /files/from-url / files.createFromUrl). Needs scope write. Downloads from a public http(s) URL with the server's SSRF rules (private networks, credentials in URLs, and non-allowed ports are refused). Never accepts webhooks. Every redirect is checked again and the resolved address is pinned; refusals answer REMOTE_URL_SCHEME, REMOTE_URL_CREDENTIALS, REMOTE_URL_PORT, REMOTE_URL_HOST, or REMOTE_URL_BLOCKED (a refused redirect ends the import with state failed and that errorCode). The URL is never echoed back; the file name is the last path segment of the URL. Optional preset, visibility (public requires FILEVORA_ALLOW_PUBLIC_FILES), describe, and attrs. Returns as soon as the import is queued unless \`wait\` is true; with wait, it follows the download and processing for at most waitSeconds (default 60, at most 120) and reports progress when the client asked for it. Returns { file: FileSummary, jobId, state (queued, ready, partially_ready, failed, or timeout; timeout is not an error: the import goes on), progress (0 to 1, or null), errorCode }; never URLs. Every call creates a new file. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.import',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    long: true,
+    // Additive (a new file per call), not idempotent, open world (fetches a
+    // URL on the internet).
+    annotations: { ...WRITE, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 2048,
+          format: 'uri',
+          description:
+            'A public http or https URL, without a username or password.',
+        },
+        preset: PRESET,
+        visibility: VISIBILITY,
+        describe: {
+          type: 'boolean',
+          description:
+            'Also run a Gemini description once the file is stored (needs FILEVORA_GEMINI_API_KEY; the file is sent to Google Gemini).',
+        },
+        attrs: ATTRS,
+        wait: WAIT,
+        waitSeconds: WAIT_SECONDS,
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        file: FILE_SUMMARY,
+        jobId: NULLABLE_STRING,
+        state: { enum: LONG_STATES },
+        progress: { type: ['number', 'null'] },
+        errorCode: NULLABLE_STRING,
+      },
+      required: ['file', 'jobId', 'state', 'progress', 'errorCode'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'reprocess_file',
+    title: 'Reprocess the failed versions of a file',
+    description: `Re-run processing of one of the configured tenant's files (POST /files/:fileId/reprocess / files.reprocessFile with onlyFailed always true). Needs scope write. Re-runs processing for failed versions only; never deletes or replaces ready versions. A file that is still uploading or processing answers JOB_NOT_RETRYABLE; when a processing job is already active, that job is returned instead of a new one. Optional preset (also stored as the file's preset), describe (re-runs the Gemini description, which replaces the stored one and sends the file to Google Gemini), and wait / waitSeconds (default 60, at most 120) to follow processing with progress. Returns { job, state (queued, ready, partially_ready, failed, or timeout; timeout is not an error), progress (0 to 1, or null), errorCode }; never URLs or payloads. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'files.reprocess',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    long: true,
+    // Not only additive: preset overwrites the stored preset and describe
+    // replaces the stored description; not idempotent (each call may queue a
+    // job); open world (describe sends the file to Google Gemini).
+    annotations: { ...WRITE, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        preset: PRESET,
+        describe: {
+          type: 'boolean',
+          description:
+            'Also re-run the Gemini description (needs FILEVORA_GEMINI_API_KEY).',
+        },
+        wait: WAIT,
+        waitSeconds: WAIT_SECONDS,
+      },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        job: JOB,
+        state: { enum: LONG_STATES },
+        progress: { type: ['number', 'null'] },
+        errorCode: NULLABLE_STRING,
+      },
+      required: ['job', 'state', 'progress', 'errorCode'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_delivery_url',
+    title: 'Mint a delivery link',
+    description: `Mint a signed delivery link for one version of one of the configured tenant's files (files.signUrl; served by the host's files handler). Needs scope delivery. ${DELIVERY_BEARER} version is a version name from get_file (file.versions[].name) or original (the default); an unknown or failed version answers DELIVERY_NOT_FOUND, a file that is not stored yet NOT_FOUND. download=true makes browsers save the file instead of showing it. expiresInSeconds (30 to 86400) is lowered to the cap; capped says so. Returns { fileId, version, url, expiresAt, ttlSeconds, capped }. Needs FILEVORA_PUBLIC_BASE_URL (stdio) or the HTTP handler's deliveryBaseUrl: INVALID_CONFIG otherwise. ${DELIVERY_IDENTITY}`,
+    mode: 'data',
+    scope: 'delivery',
+    operation: 'delivery.sign',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    // Not read-only (mints a credential), not idempotent (a new link per
+    // call), open world (the link works for anyone who holds it).
+    annotations: { ...WRITE, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        version: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 64,
+          description: 'original (default) or a version name from get_file.',
+        },
+        expiresInSeconds: EXPIRES_IN,
+        download: {
+          type: 'boolean',
+          description: 'Serve as an attachment (browsers save the file).',
+        },
+      },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        fileId: { type: 'string' },
+        version: { type: 'string' },
+        url: { type: 'string' },
+        expiresAt: { type: 'string' },
+        ttlSeconds: { type: 'integer' },
+        capped: { type: 'boolean' },
+      },
+      required: [
+        'fileId',
+        'version',
+        'url',
+        'expiresAt',
+        'ttlSeconds',
+        'capped',
+      ],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_hls_url',
+    title: 'Mint an HLS playback link',
+    description: `[Experimental] Mint a signed HLS master playlist link for one of the configured tenant's video files (files.getHlsUrl). Needs scope delivery. Excluded from the 1.0 semver stability promise. ${DELIVERY_BEARER} A file without a ready HLS package answers NOT_FOUND. A public file's link does not expire (expiresAt and ttlSeconds are null). expiresInSeconds (30 to 86400) is lowered to the cap; capped says so. Returns { fileId, url, expiresAt, ttlSeconds, capped }. Needs FILEVORA_PUBLIC_BASE_URL (stdio) or the HTTP handler's deliveryBaseUrl: INVALID_CONFIG otherwise. ${DELIVERY_IDENTITY}`,
+    mode: 'data',
+    scope: 'delivery',
+    operation: 'delivery.sign',
+    experimental: true,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        expiresInSeconds: EXPIRES_IN,
+      },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        fileId: { type: 'string' },
+        url: { type: 'string' },
+        expiresAt: NULLABLE_STRING,
+        ttlSeconds: { type: ['integer', 'null'] },
+        capped: { type: 'boolean' },
+      },
+      required: ['fileId', 'url', 'expiresAt', 'ttlSeconds', 'capped'],
+      additionalProperties: false,
+    },
   },
 ];
 

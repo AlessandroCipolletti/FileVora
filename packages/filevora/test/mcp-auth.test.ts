@@ -63,6 +63,10 @@ const DATA_CALLS: Record<string, Record<string, unknown>> = {
   set_visibility: { fileId: 'file_missing', visibility: 'private' },
   trash_file: { fileId: 'file_missing' },
   restore_file: { fileId: 'file_missing' },
+  import_from_url: { url: 'http://127.0.0.1/authorize-check.png' },
+  reprocess_file: { fileId: 'file_missing' },
+  get_delivery_url: { fileId: 'file_missing' },
+  get_hls_url: { fileId: 'file_missing' },
 };
 /** The seven tools that took `tenantId` in 1.5.0. */
 const FORMER_TENANT_TOOLS = [
@@ -92,6 +96,10 @@ const DATA_OPERATIONS: Record<string, string> = {
   set_visibility: 'file.visibility',
   trash_file: 'file.trash',
   restore_file: 'file.restore',
+  import_from_url: 'file.import',
+  reprocess_file: 'files.reprocess',
+  get_delivery_url: 'delivery.sign',
+  get_hls_url: 'delivery.sign',
 };
 const VALID_FLAGS =
   '--tenant, --principal, --owner, --scopes, --authorize, --upload-root, --list-tools, --json, --help';
@@ -608,7 +616,7 @@ test(
         '--owner',
         'o1',
         '--scopes',
-        'read,write',
+        'read,write,delivery',
         '--authorize',
         fixture('mcp-authorize-record.mjs'),
       ],
@@ -688,7 +696,7 @@ test(
         '--tenant',
         't1',
         '--scopes',
-        'read,write',
+        'read,write,delivery',
         '--authorize',
         './test/fixtures/mcp-authorize-deny.mjs',
       ],
@@ -711,7 +719,7 @@ test(
   },
 );
 
-test('doctor reports the four mcp-* checks without printing identity values', async () => {
+test('doctor reports the five mcp-* checks without printing identity values', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-mcp-doctor-'));
   try {
     const byId = (report: Awaited<ReturnType<typeof runDoctor>>) =>
@@ -734,8 +742,14 @@ test('doctor reports the four mcp-* checks without printing identity values', as
       'mcp-sdk',
       'mcp-identity',
       'mcp-scopes',
+      'mcp-delivery',
       'mcp-upload-root',
     ]);
+    assert.equal(checks['mcp-delivery']?.status, 'pass');
+    assert.equal(
+      checks['mcp-delivery']?.message,
+      'delivery scope not granted: no delivery tools',
+    );
     assert.equal(checks['mcp-sdk']?.status, 'pass');
     assert.equal(checks['mcp-identity']?.status, 'pass');
     assert.equal(
@@ -772,6 +786,35 @@ test('doctor reports the four mcp-* checks without printing identity values', as
       await runDoctor({}, { FILEVORA_MCP_UPLOAD_ROOT: dir }),
     );
     assert.equal(development['mcp-upload-root']?.status, 'pass');
+    // delivery scope: a usable FILEVORA_PUBLIC_BASE_URL is required on stdio.
+    const secretBase = 'https://links.example.com/doctor-base-7e';
+    for (const [base, status] of [
+      [undefined, 'warn'],
+      ['not a url', 'warn'],
+      ['ftp://files.example.com/x', 'warn'],
+      ['https://user:pw@links.example.com/x', 'warn'],
+      [`${secretBase}?token=1`, 'warn'],
+      [secretBase, 'pass'],
+    ] as const) {
+      const report = byId(
+        await runDoctor(
+          {},
+          {
+            FILEVORA_MCP_SCOPES: 'read,delivery',
+            ...(base !== undefined ? { FILEVORA_PUBLIC_BASE_URL: base } : {}),
+          },
+        ),
+      );
+      const check = report['mcp-delivery'];
+      assert.equal(check?.status, status, String(base));
+      assert.equal(check?.required, false);
+      assert.equal(
+        check?.code,
+        status === 'warn' ? 'DOCTOR_MCP_DELIVERY_BASE_URL' : 'OK',
+      );
+      assert.ok(!JSON.stringify(check).includes('doctor-base-7e'));
+      assert.ok(!JSON.stringify(check).includes('pw@'));
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

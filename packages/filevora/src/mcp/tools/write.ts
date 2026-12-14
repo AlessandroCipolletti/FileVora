@@ -1,8 +1,12 @@
 import { fail, isFileSdkError } from '../../errors/error.js';
-import type { Visibility } from '../../types/index.js';
+import type { ProgressEvent } from '../../progress/event.js';
+import type { FileRecord, Visibility } from '../../types/index.js';
 import {
+  longSummaryText,
+  type McpLongState,
   type McpWriteKind,
   projectFileDetail,
+  projectFileSummary,
   projectJob,
   writeSummaryText,
 } from '../project.js';
@@ -11,7 +15,7 @@ import type {
   McpDataToolHandler,
   McpToolResult,
 } from '../types.js';
-import { stringArg, withErrorDetails } from './shared.js';
+import { numberArg, stringArg, withErrorDetails } from './shared.js';
 
 /**
  * `data` write tools (scope `write`, ADR 0038). Same identity rules as the
@@ -131,6 +135,126 @@ function fileIdArg(args: Record<string, unknown>): string {
   return stringArg(args, 'fileId')!;
 }
 
+/** Default and largest `waitSeconds` of the long tools. */
+const DEFAULT_WAIT_SECONDS = 60;
+const MAX_WAIT_SECONDS = 120;
+/** Delay between progress snapshots while waiting. */
+const WAIT_POLL_MS = 250;
+/** `total` of the progress notifications of the long tools. */
+const PROGRESS_TOTAL = 3;
+
+/** A catalog-shaped error code from a progress snapshot (never free text). */
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+function errorCodeOf(value: unknown): string | null {
+  return typeof value === 'string' && ERROR_CODE.test(value) ? value : null;
+}
+
+/** The state of a terminal progress snapshot, as the long tools report it. */
+function terminalState(snapshot: ProgressEvent): McpLongState {
+  if (snapshot.state === 'partially_ready') return 'partially_ready';
+  if (
+    snapshot.state === 'failed' ||
+    snapshot.state === 'quarantined' ||
+    snapshot.state === 'deleted'
+  )
+    return 'failed';
+  // `ready`, or `none` (stored; nothing to process).
+  return 'ready';
+}
+
+/**
+ * Progress position of a snapshot on the 0..3 scale of the long tools:
+ * 0 checking, 1 queued, 1..2 downloading, 2..3 processing (or uploading),
+ * 3 done.
+ */
+function progressPosition(snapshot: ProgressEvent): number {
+  if (snapshot.terminal) return PROGRESS_TOTAL;
+  const ratio =
+    snapshot.percentage === null
+      ? 0
+      : Math.min(Math.max(snapshot.percentage, 0), 100) / 100;
+  const start = snapshot.phase === 'download' ? 1 : 2;
+  // Never reach the next step before the phase is really over.
+  return start + Math.min(ratio, 0.99);
+}
+
+/** Sends a progress notification when the client asked for one and it increases. */
+function progressSender(
+  ctx: McpDataContext,
+): (progress: number, message: string) => Promise<void> {
+  let last = -Infinity;
+  return async (progress, message) => {
+    if (!ctx.progress || !(progress > last)) return;
+    last = progress;
+    await ctx.progress({ progress, total: PROGRESS_TOTAL, message });
+  };
+}
+
+interface WaitOutcome {
+  state: McpLongState;
+  progress: number | null;
+  errorCode: string | null;
+  jobId: string | null;
+}
+
+/**
+ * Follows `files.watchProgress` until the file is terminal, `waitSeconds`
+ * pass (`timeout`, not an error: the work goes on), or the client cancels
+ * (`CANCELLED`; the SDK sends no response to a cancelled request). Never
+ * passes a `baseUrl`, so snapshots carry no version URLs; only the state,
+ * the ratio, a catalog error code, and the job id are kept.
+ */
+async function waitForFile(
+  fileId: string,
+  args: Record<string, unknown>,
+  ctx: McpDataContext,
+  send: (progress: number, message: string) => Promise<void>,
+): Promise<WaitOutcome> {
+  const seconds = Math.min(
+    numberArg(args, 'waitSeconds') ?? DEFAULT_WAIT_SECONDS,
+    MAX_WAIT_SECONDS,
+  );
+  const signal = AbortSignal.any([
+    ctx.signal,
+    AbortSignal.timeout(seconds * 1000),
+  ]);
+  let progress: number | null = null;
+  let jobId: string | null = null;
+  for await (const snapshot of ctx.files.watchProgress(fileId, ctx.request, {
+    signal,
+    intervalMs: WAIT_POLL_MS,
+  })) {
+    if (ctx.signal.aborted) break;
+    if (typeof snapshot.jobId === 'string') jobId = snapshot.jobId;
+    if (snapshot.percentage !== null)
+      progress = Math.min(Math.max(snapshot.percentage, 0), 100) / 100;
+    if (snapshot.terminal) {
+      const state = terminalState(snapshot);
+      await send(PROGRESS_TOTAL, state === 'failed' ? 'failed' : 'done');
+      return {
+        state,
+        progress: state === 'failed' ? progress : 1,
+        errorCode: errorCodeOf(snapshot.errorCode),
+        jobId,
+      };
+    }
+    await send(
+      progressPosition(snapshot),
+      snapshot.phase === 'download' ? 'downloading' : 'processing',
+    );
+  }
+  if (ctx.signal.aborted) throw fail('CANCELLED');
+  return { state: 'timeout', progress, errorCode: null, jobId };
+}
+
+/** The job id the service recorded on a file (server-generated), if any. */
+function recordJobId(record: FileRecord): string | null {
+  const value = (record.metadata as Record<string, unknown> | undefined)
+    ?.filevoraJobId;
+  return typeof value === 'string' && value.length <= 256 ? value : null;
+}
+
 export const writeHandlers: Record<string, McpDataToolHandler> = {
   create_text_file: async (args, ctx) => {
     const text = stringArg(args, 'text')!;
@@ -211,5 +335,106 @@ export const writeHandlers: Record<string, McpDataToolHandler> = {
         throw withErrorDetails(error, { descriptionsReady: false });
       throw error;
     }
+  },
+  import_from_url: async (args, ctx) => {
+    const send = progressSender(ctx);
+    await send(0, 'checking URL');
+    const visibility = visibilityArg(args);
+    const preset = stringArg(args, 'preset');
+    const attrs = attrsArg(args);
+    // The service runs the SSRF checks (scheme, credentials, port, host
+    // lists, resolved addresses) before anything is stored, and again on
+    // every redirect hop with the address pinned: the same call as
+    // POST /files/from-url. Never a webhook (D19). Its errors never quote
+    // the URL.
+    const created = await ctx.files.createFromUrl(
+      {
+        url: stringArg(args, 'url')!,
+        ...(preset ? { preset } : {}),
+        ...(visibility ? { visibility } : {}),
+        ...(typeof args.describe === 'boolean'
+          ? { describe: args.describe }
+          : {}),
+        ...(attrs ? { attrs } : {}),
+      },
+      ctx.request,
+    );
+    await send(1, 'queued');
+    let outcome: WaitOutcome = {
+      state: 'queued',
+      progress: null,
+      errorCode: null,
+      jobId: recordJobId(created),
+    };
+    let record = created;
+    if (args.wait === true) {
+      outcome = await waitForFile(created.id, args, ctx, send);
+      outcome.jobId ??= recordJobId(created);
+      // The stored name, MIME type, size, and states after the wait.
+      record = await ctx.files
+        .get(created.id, ctx.request)
+        .catch(() => created);
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: longSummaryText('import_from_url', outcome.state),
+        },
+      ],
+      structuredContent: {
+        file: projectFileSummary(record),
+        jobId: outcome.jobId,
+        state: outcome.state,
+        progress: outcome.progress,
+        errorCode: outcome.errorCode,
+      },
+    };
+  },
+  reprocess_file: async (args, ctx) => {
+    const send = progressSender(ctx);
+    const fileId = fileIdArg(args);
+    const preset = stringArg(args, 'preset');
+    await send(0, 'queueing');
+    // onlyFailed is always true over MCP: ready versions are never replaced.
+    const job = await ctx.files.reprocessFile(
+      fileId,
+      {
+        onlyFailed: true,
+        ...(preset ? { preset } : {}),
+        ...(args.describe === true ? { describe: true } : {}),
+      },
+      ctx.request,
+    );
+    await send(1, 'queued');
+    let outcome: WaitOutcome;
+    if (args.wait === true) {
+      outcome = await waitForFile(fileId, args, ctx, send);
+    } else {
+      // One snapshot: in sync processing mode the job already ran.
+      const snapshot = await ctx.files.processingSnapshot(fileId, ctx.request);
+      outcome = snapshot.terminal
+        ? {
+            state: terminalState(snapshot),
+            progress: terminalState(snapshot) === 'failed' ? null : 1,
+            errorCode: errorCodeOf(snapshot.errorCode),
+            jobId: job.id,
+          }
+        : { state: 'queued', progress: null, errorCode: null, jobId: job.id };
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: longSummaryText('reprocess_file', outcome.state),
+        },
+      ],
+      structuredContent: {
+        job: projectJob(job),
+        state: outcome.state,
+        progress: outcome.progress,
+        errorCode: outcome.errorCode,
+      },
+    };
   },
 };

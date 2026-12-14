@@ -396,9 +396,10 @@ test('validator: prototype keys, nested identity names, and unsupported schemas'
     [
       {
         type: 'object',
-        additionalProperties: { type: 'string', format: 'uri' },
+        additionalProperties: { type: 'string', format: 'email' },
       },
-      /additionalProperties uses the unsupported keyword format/,
+      // `format` is supported for `uri` only (04b).
+      /additionalProperties uses an unsupported format/,
     ],
     [
       {
@@ -445,7 +446,7 @@ test('buildMcpServer refuses to register a schema the validator does not enforce
           },
         ],
       }),
-    /unsupported keyword format/,
+    /uses an unsupported format/,
   );
 });
 

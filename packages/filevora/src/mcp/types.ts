@@ -56,6 +56,13 @@ export interface McpRuntime {
   authorize: McpAuthorize;
   /** Optional upload policy for `RequestContext.policy`. */
   policy?: McpPolicy;
+  /**
+   * Absolute base URL of the host's files handler, for links minted by the
+   * delivery tools (D9). When absent, `config.publicBaseUrl` is used; with
+   * neither, the delivery tools answer `INVALID_CONFIG` (never the service's
+   * `http://localhost` fallback). The HTTP transport (step 05) passes the request.
+   */
+  deliveryBaseUrl?: (request?: Request) => string | undefined;
   /** Lazily created from `config` on the first `data` call; closed by the owner of the runtime. */
   files?: Files;
   /** Diagnostics sink. Never stdout on stdio. */

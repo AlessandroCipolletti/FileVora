@@ -174,6 +174,8 @@ test('the MCP server lists its tools', async () => {
     'set_visibility',
     'trash_file',
     'restore_file',
+    'import_from_url',
+    'reprocess_file',
   ]);
   // The old describe_file meaning (description config status) is descriptions_status.
   const describe = await handleMcpMessage(

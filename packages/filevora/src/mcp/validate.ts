@@ -29,8 +29,17 @@ export const MCP_SUPPORTED_SCHEMA_KEYWORDS = [
   'anyOf',
   'maxProperties',
   'propertyNames',
+  'format',
   'description',
 ] as const;
+
+/**
+ * `format` values this validator enforces. `uri`: an absolute URI (a scheme
+ * followed by `:` that the WHATWG URL parser accepts). Which schemes are
+ * allowed is the tool's business (import_from_url: the service's SSRF rules).
+ */
+const FORMATS = new Set(['uri']);
+const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
 type Schema = Record<string, unknown>;
 
@@ -78,6 +87,12 @@ export function assertSupportedSchema(
       throw new Error(
         `${at}.additionalProperties must be a boolean or a schema.`,
       );
+    }
+    if (
+      keyword === 'format' &&
+      !(typeof value === 'string' && FORMATS.has(value))
+    ) {
+      throw new Error(`${at} uses an unsupported format.`);
     }
     if (keyword === 'propertyNames' && !isSchema(value)) {
       throw new Error(`${at}.propertyNames must be a schema.`);
@@ -203,6 +218,12 @@ function check(schema: Schema, value: unknown, path: string): string | null {
       codePoints(value, schema.maxLength) > schema.maxLength
     )
       return `${label(path)} must have at most ${schema.maxLength} characters.`;
+    // The value (a URL may carry credentials) is never echoed.
+    if (
+      schema.format === 'uri' &&
+      !(URI_SCHEME.test(value) && URL.canParse(value))
+    )
+      return `${label(path)} must be an absolute URI.`;
   }
   if (typeof value === 'number') {
     if (typeof schema.minimum === 'number' && value < schema.minimum)

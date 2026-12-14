@@ -1380,8 +1380,60 @@ function mcpChecks(
     mcpSdkCheck(mcp),
     mcpIdentityCheck(mcp),
     mcpScopesCheck(mcp),
+    mcpDeliveryCheck(
+      mcp,
+      config?.publicBaseUrl ??
+        options.publicBaseUrl ??
+        env.FILEVORA_PUBLIC_BASE_URL,
+    ),
     mcpUploadRootCheck(mcp, production),
   ];
+}
+
+/**
+ * The stdio delivery tools mint links on `FILEVORA_PUBLIC_BASE_URL`; without
+ * an absolute http(s) URL they answer INVALID_CONFIG. Never prints the URL.
+ */
+function mcpDeliveryCheck(
+  mcp: ResolvedMcp,
+  publicBaseUrl: string | undefined,
+): DoctorCheck {
+  if (!mcp.scopes.includes('delivery')) {
+    return described({
+      id: 'mcp-delivery',
+      status: 'pass',
+      required: false,
+      message: 'delivery scope not granted: no delivery tools',
+      code: 'OK',
+      explanation: `${MCP_EXPERIMENTAL} get_delivery_url and get_hls_url are registered only with the delivery scope.`,
+      fix: 'No change is required.',
+    });
+  }
+  let usable: boolean;
+  try {
+    const parsed = new URL(publicBaseUrl ?? '');
+    usable =
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      !parsed.hash;
+  } catch {
+    usable = false;
+  }
+  return described({
+    id: 'mcp-delivery',
+    status: usable ? 'pass' : 'warn',
+    required: false,
+    message: usable
+      ? 'delivery links use the configured public base URL'
+      : 'delivery scope granted, but FILEVORA_PUBLIC_BASE_URL is not an absolute http(s) URL: filevora mcp delivery tools answer INVALID_CONFIG',
+    code: usable ? 'OK' : 'DOCTOR_MCP_DELIVERY_BASE_URL',
+    explanation: `${MCP_EXPERIMENTAL} get_delivery_url and get_hls_url of filevora mcp mint links on FILEVORA_PUBLIC_BASE_URL, which must point at the host's files handler (no credentials, query, or fragment). createFilesMcpHandler can pass deliveryBaseUrl instead.`,
+    fix: usable
+      ? 'No change is required.'
+      : 'Set FILEVORA_PUBLIC_BASE_URL to the absolute URL of the files handler (for example https://app.example.com/api), or drop the delivery scope.',
+  });
 }
 
 function mcpSdkCheck(mcp: ResolvedMcp): DoctorCheck {

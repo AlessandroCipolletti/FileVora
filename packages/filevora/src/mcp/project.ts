@@ -490,3 +490,57 @@ const WRITE_SENTENCE: Record<McpWriteKind, string> = {
 export function writeSummaryText(kind: McpWriteKind): string {
   return `${WRITE_SENTENCE[kind]} Details are in structuredContent. ${UNTRUSTED_NOTE}`;
 }
+
+/** Outcome of `import_from_url` / `reprocess_file` (`state` in their results). */
+export type McpLongState =
+  'queued' | 'ready' | 'partially_ready' | 'failed' | 'timeout';
+
+const LONG_SENTENCE: Record<
+  'import_from_url' | 'reprocess_file',
+  Record<McpLongState, string>
+> = {
+  import_from_url: {
+    queued: 'Queued 1 import from a URL; it continues in the background.',
+    ready: 'Imported 1 file from a URL.',
+    partially_ready:
+      'Imported 1 file from a URL; some versions failed (reprocess_file re-runs them).',
+    failed: 'The import from a URL failed; errorCode says why.',
+    timeout:
+      'The import from a URL is still running after waitSeconds; it continues in the background.',
+  },
+  reprocess_file: {
+    queued: 'Queued the reprocessing of 1 file.',
+    ready: 'Reprocessed 1 file.',
+    partially_ready: 'Reprocessed 1 file; some versions still failed.',
+    failed: 'The reprocessing of 1 file failed; errorCode says why.',
+    timeout:
+      'The reprocessing is still running after waitSeconds; it continues in the background.',
+  },
+};
+
+/**
+ * The text block of a long operation: a fixed sentence per tool and outcome,
+ * never a user string or a URL (D10).
+ */
+export function longSummaryText(
+  kind: 'import_from_url' | 'reprocess_file',
+  state: McpLongState,
+): string {
+  return `${LONG_SENTENCE[kind][state]} Details are in structuredContent. ${UNTRUSTED_NOTE}`;
+}
+
+/**
+ * The text block of a delivery tool. The link itself is server-minted (base
+ * URL from the server configuration, server-generated id, a validated
+ * version name), so it is repeated here for clients that only show text.
+ */
+export function deliverySummaryText(
+  url: string,
+  expiresAt: string | null,
+): string {
+  const until =
+    expiresAt === null
+      ? 'It does not expire (public file).'
+      : `It works until ${expiresAt}.`;
+  return `Minted 1 bearer link: anyone holding it can fetch the file. ${until} Share it only where the user asked. ${url}`;
+}
