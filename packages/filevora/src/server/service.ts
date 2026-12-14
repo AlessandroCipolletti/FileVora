@@ -395,6 +395,9 @@ function telemetryKind(mime: unknown) {
   return typeof mime === 'string' ? fileKindOf(mime) : undefined;
 }
 
+/** Filter of `FileService.listEvents` (internal helpers share it). */
+type EventListFilter = NonNullable<Parameters<FileService['listEvents']>[1]>;
+
 /** Telemetry upload mode of an upload session transport. */
 function sessionUploadMode(transport: string): 'chunked' | 'direct' {
   return transport.startsWith('s3-') ? 'direct' : 'chunked';
@@ -402,6 +405,7 @@ function sessionUploadMode(transport: string): 'chunked' | 'direct' {
 
 export class FileService {
   private sql: Sql | undefined;
+  private sqlOpening: Promise<Sql> | undefined;
   private storage: StorageDriver | undefined;
   private storageReady = false;
   private secret: string | undefined;
@@ -442,9 +446,19 @@ export class FileService {
   private async db(): Promise<Sql> {
     if (this.sql) return this.sql;
     this.ensureStorage();
-    this.sql = await openBackend(this.config);
-    this.secret = this.secretFor();
-    return this.sql;
+    // Concurrent first calls share one open (one connection pool, one
+    // startup migration and its `filevora.db.migrate` span). A failed open
+    // is retried by the next call.
+    this.sqlOpening ??= openBackend(this.config)
+      .then((sql) => {
+        this.sql = sql;
+        this.secret = this.secretFor();
+        return sql;
+      })
+      .finally(() => {
+        this.sqlOpening = undefined;
+      });
+    return this.sqlOpening;
   }
 
   private ensureStorage(): void {
@@ -666,7 +680,7 @@ export class FileService {
           [now, fileId],
         );
         this.ensureWorker();
-        return this.getJob(uploadJob, ctx);
+        return this.readJob(uploadJob, ctx);
       }
     }
     await this.dispatchMarkedQueued({
@@ -1509,10 +1523,14 @@ export class FileService {
   }
 
   async retentionSweep(opts: { dryRun?: boolean } = {}, ctx: RequestContext) {
-    return this.runRetentionCleanup({
-      dryRun: opts.dryRun,
-      tenantId: ctx.principal.tenantId,
-      actorId: ctx.principal.id,
+    return this.traced(ctx, 'retention.run', {}, async () => {
+      const report = await this.runRetentionCleanup({
+        dryRun: opts.dryRun,
+        tenantId: ctx.principal.tenantId,
+        actorId: ctx.principal.id,
+      });
+      this.tel.setAttributes({ 'filevora.count': report.items.length });
+      return report;
     });
   }
 
@@ -1521,9 +1539,13 @@ export class FileService {
    * Uses purgeFile so audit rows and file.trashed / file.purged webhooks fire.
    */
   async retentionCleanupAll(opts: { dryRun?: boolean } = {}) {
-    return this.runRetentionCleanup({
-      dryRun: opts.dryRun,
-      actorId: 'system',
+    return this.traced(undefined, 'retention.run', {}, async () => {
+      const report = await this.runRetentionCleanup({
+        dryRun: opts.dryRun,
+        actorId: 'system',
+      });
+      this.tel.setAttributes({ 'filevora.count': report.items.length });
+      return report;
     });
   }
 
@@ -1751,7 +1773,16 @@ export class FileService {
   }
 
   async cancelJob(jobId: string, ctx: RequestContext): Promise<ProcessingJob> {
-    const job = await this.getJob(jobId, ctx);
+    return this.traced(ctx, 'jobs.cancel', { 'filevora.job.id': jobId }, () =>
+      this.stopJob(jobId, ctx),
+    );
+  }
+
+  private async stopJob(
+    jobId: string,
+    ctx: RequestContext,
+  ): Promise<ProcessingJob> {
+    const job = await this.readJob(jobId, ctx);
     if (
       job.state === 'succeeded' ||
       job.state === 'failed' ||
@@ -1794,7 +1825,7 @@ export class FileService {
         throw error;
       }
     });
-    return this.getJob(jobId, ctx);
+    return this.readJob(jobId, ctx);
   }
 
   /** List durable job rows for the caller's tenant (never includes payloads). */
@@ -1814,11 +1845,15 @@ export class FileService {
     items: import('../types/index.js').JobSummary[];
     nextCursor: string | null;
   }> {
-    const sql = await this.db();
-    const { listJobRows } = await import('../jobs/store.js');
-    return listJobRows(sql, {
-      tenantId: ctx.principal.tenantId,
-      ...filter,
+    return this.traced(ctx, 'jobs.read', {}, async () => {
+      const sql = await this.db();
+      const { listJobRows } = await import('../jobs/store.js');
+      const page = await listJobRows(sql, {
+        tenantId: ctx.principal.tenantId,
+        ...filter,
+      });
+      this.tel.setAttributes({ 'filevora.count': page.items.length });
+      return page;
     });
   }
 
@@ -1830,6 +1865,15 @@ export class FileService {
     jobId: string,
     ctx: RequestContext,
   ): Promise<import('../types/index.js').JobSummary> {
+    return this.traced(ctx, 'jobs.retry', {}, () =>
+      this.retryFailedJob(jobId, ctx),
+    );
+  }
+
+  private async retryFailedJob(
+    jobId: string,
+    ctx: RequestContext,
+  ): Promise<import('../types/index.js').JobSummary> {
     const sql = await this.db();
     const { assertJobRetryable, planRetryJob } =
       await import('../jobs/actions.js');
@@ -1837,6 +1881,11 @@ export class FileService {
     const { recordSystemEvent } = await import('../webhooks/notify.js');
     const row = await assertJobRetryable(sql, jobId, ctx.principal.tenantId);
     const plan = planRetryJob(row, ctx.principal.id);
+    // The new job's id (the retried one is `retry_of` on the job row).
+    this.tel.setAttributes({
+      'filevora.job.id': plan.newId,
+      'filevora.file.id': plan.fileId,
+    });
     await this.dispatchJob({
       id: plan.newId,
       fileId: plan.fileId,
@@ -1892,6 +1941,16 @@ export class FileService {
     ctx: RequestContext,
     opts: { dryRun?: boolean; limit?: number } = {},
   ): Promise<import('../types/index.js').RetryReport> {
+    return this.traced(ctx, 'jobs.retry.bulk', {}, () =>
+      this.retryMatchingJobs(filter, ctx, opts),
+    );
+  }
+
+  private async retryMatchingJobs(
+    filter: Parameters<FileService['retryJobs']>[0],
+    ctx: RequestContext,
+    opts: { dryRun?: boolean; limit?: number },
+  ): Promise<import('../types/index.js').RetryReport> {
     const sql = await this.db();
     const { planBulkRetry } = await import('../jobs/actions.js');
     const { recordSystemEvent } = await import('../webhooks/notify.js');
@@ -1904,6 +1963,8 @@ export class FileService {
         requestedBy: ctx.principal.id,
       },
     );
+    // Jobs retried (0 in a dry run).
+    this.tel.setAttributes({ 'filevora.count': plans.length });
     for (const plan of plans) {
       await this.dispatchJob({
         id: plan.newId,
@@ -1942,6 +2003,23 @@ export class FileService {
       onlyFailed?: boolean;
       describe?: boolean;
     } = {},
+    ctx: RequestContext,
+  ): Promise<import('../types/index.js').JobSummary> {
+    return this.traced(
+      ctx,
+      'files.reprocess',
+      { 'filevora.file.id': fileId },
+      async () => {
+        const job = await this.requeueFile(fileId, options, ctx);
+        this.tel.setAttributes({ 'filevora.job.id': job.id });
+        return job;
+      },
+    );
+  }
+
+  private async requeueFile(
+    fileId: string,
+    options: NonNullable<Parameters<FileService['reprocessFile']>[1]>,
     ctx: RequestContext,
   ): Promise<import('../types/index.js').JobSummary> {
     const record = await this.readFile(fileId, ctx);
@@ -2046,6 +2124,17 @@ export class FileService {
       limit?: number;
     },
   ): Promise<{ replayed: number; nextCursor: string | null }> {
+    return this.traced(ctx, 'events.read', {}, async () => {
+      const result = await this.replayToWebhook(ctx, input);
+      this.tel.setAttributes({ 'filevora.count': result.replayed });
+      return result;
+    });
+  }
+
+  private async replayToWebhook(
+    ctx: RequestContext,
+    input: Parameters<FileService['replayEvents']>[1],
+  ): Promise<{ replayed: number; nextCursor: string | null }> {
     const { assertWebhookUrl } = await import('../webhooks/target.js');
     const { enqueueWebhookJob } = await import('../webhooks/deliver.js');
     const { webhookProgress, buildWebhookBody } =
@@ -2058,7 +2147,7 @@ export class FileService {
       });
     }
     const sql = await this.db();
-    const page = await this.listEvents(ctx, {
+    const page = await this.queryEvents(ctx, {
       after: input.after,
       ...(input.types ? { types: input.types } : {}),
       limit: input.limit ?? 50,
@@ -2092,7 +2181,13 @@ export class FileService {
     return { replayed, nextCursor: page.nextCursor };
   }
 
-  /** Poll the durable event log with a settle-window cursor (ADR 0035). */
+  /**
+   * Poll the durable event log with a settle-window cursor (ADR 0035).
+   *
+   * Telemetry (D13): the `filevora.events.read` span covers the first query
+   * only and ends before a long poll starts waiting; a re-query that returns
+   * events gets its own short sibling span. Waiting never has a span.
+   */
   async listEvents(
     ctx: RequestContext,
     filter: {
@@ -2105,28 +2200,89 @@ export class FileService {
       signal?: AbortSignal;
     } = {},
   ): Promise<import('../types/index.js').EventPage> {
-    const sql = await this.db();
-    const { listEventRows, waitForEventWake, EVENT_SETTLE_WINDOW_MS } =
-      await import('../events/outbox.js');
-    const maxWait = Math.min(
-      Math.max(filter.waitMs ?? 0, 0),
+    const maxWait = this.eventWaitMs(filter.waitMs);
+    const page = await this.traced(
+      ctx,
+      'events.read',
+      {
+        'filevora.events.long_poll': maxWait > 0,
+        'filevora.events.wait_ms': maxWait,
+      },
+      async () => {
+        const first = await this.queryEvents(ctx, filter);
+        this.tel.setAttributes({
+          'filevora.events.count': first.events.length,
+        });
+        return first;
+      },
+    );
+    if (page.events.length > 0 || maxWait <= 0) return page;
+    return this.waitForEvents(ctx, filter, maxWait, page);
+  }
+
+  /** The long-poll wait, capped by `events.maxWaitSeconds`. */
+  private eventWaitMs(waitMs: number | undefined): number {
+    return Math.min(
+      Math.max(waitMs ?? 0, 0),
       this.config.events.maxWaitSeconds * 1000,
     );
-    // Production uses the ADR settle window; tests skip it for speed.
-    const settleWindowMs =
-      this.config.env === 'test' ? 0 : EVENT_SETTLE_WINDOW_MS;
-    const run = () =>
-      listEventRows(sql, {
-        tenantId: ctx.principal.tenantId,
-        retentionDays: this.config.events.retentionDays,
-        settleWindowMs,
-        ...(filter.after ? { after: filter.after } : {}),
-        ...(filter.types ? { types: filter.types } : {}),
-        ...(filter.fileId ? { fileId: filter.fileId } : {}),
-        ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
-      });
-    let page = await run();
+  }
+
+  /**
+   * The first poll of `watchEvents` with telemetry on: `listEvents` with the
+   * first query as the `filevora.events.stream` span (it validates the cursor,
+   * so a failure shows on that span) and the wait untraced, like the SSE route.
+   */
+  private async firstWatchPage(
+    ctx: RequestContext,
+    filter: EventListFilter,
+  ): Promise<import('../types/index.js').EventPage> {
+    const tel = this.tel;
+    const maxWait = this.eventWaitMs(filter.waitMs);
+    const page = await tel.span(
+      'filevora.events.stream',
+      { 'filevora.operation': 'events.read' },
+      () => tel.suppressed(() => this.queryEvents(ctx, filter)),
+    );
     if (page.events.length > 0 || maxWait <= 0) return page;
+    return tel.suppressed(() => this.waitForEvents(ctx, filter, maxWait, page));
+  }
+
+  /** One event-log query. No telemetry of its own. */
+  private async queryEvents(
+    ctx: RequestContext,
+    filter: EventListFilter,
+  ): Promise<import('../types/index.js').EventPage> {
+    const sql = await this.db();
+    const { listEventRows, EVENT_SETTLE_WINDOW_MS } =
+      await import('../events/outbox.js');
+    return listEventRows(sql, {
+      tenantId: ctx.principal.tenantId,
+      retentionDays: this.config.events.retentionDays,
+      settleWindowMs: this.eventSettleWindowMs(EVENT_SETTLE_WINDOW_MS),
+      ...(filter.after ? { after: filter.after } : {}),
+      ...(filter.types ? { types: filter.types } : {}),
+      ...(filter.fileId ? { fileId: filter.fileId } : {}),
+      ...(filter.limit !== undefined ? { limit: filter.limit } : {}),
+    });
+  }
+
+  /** Production uses the ADR settle window; tests skip it for speed. */
+  private eventSettleWindowMs(windowMs: number): number {
+    return this.config.env === 'test' ? 0 : windowMs;
+  }
+
+  /** The long-poll wait after an empty first query. Runs outside any span. */
+  private async waitForEvents(
+    ctx: RequestContext,
+    filter: EventListFilter,
+    maxWait: number,
+    empty: import('../types/index.js').EventPage,
+  ): Promise<import('../types/index.js').EventPage> {
+    const { waitForEventWake, EVENT_SETTLE_WINDOW_MS } =
+      await import('../events/outbox.js');
+    const settleWindowMs = this.eventSettleWindowMs(EVENT_SETTLE_WINDOW_MS);
+    let page = empty;
     const deadline = Date.now() + maxWait;
     // Long poll: Redis pub/sub is only a wake-up hint, the database is the
     // source of truth. A wake can arrive before the writer commits, for an
@@ -2153,8 +2309,50 @@ export class FileService {
           filter.signal,
         );
       }
-      page = await run();
+      page = await this.requeryEvents(ctx, filter);
       if (page.events.length > 0) return page;
+    }
+    return page;
+  }
+
+  /**
+   * A long-poll re-query. Empty results (one per wake or second of waiting)
+   * record nothing; a result with events, or a failure, is recorded as a
+   * short `filevora.events.read` span covering the query (D13).
+   */
+  private async requeryEvents(
+    ctx: RequestContext,
+    filter: EventListFilter,
+  ): Promise<import('../types/index.js').EventPage> {
+    const tel = this.tel;
+    if (!tel.active) return this.queryEvents(ctx, filter);
+    const startTime = Date.now();
+    const attrs = (count?: number) => ({
+      'filevora.operation': 'events.read',
+      'filevora.events.long_poll': true,
+      'filevora.events.count': count,
+      'filevora.tenant.id': ctx.principal.tenantId,
+    });
+    let page: import('../types/index.js').EventPage;
+    try {
+      page = await tel.suppressed(() => this.queryEvents(ctx, filter));
+    } catch (error) {
+      return tel.span(
+        'filevora.events.read',
+        attrs(),
+        () => {
+          throw error;
+        },
+        { startTime },
+      );
+    }
+    if (page.events.length > 0) {
+      await tel.span(
+        'filevora.events.read',
+        attrs(page.events.length),
+        () => undefined,
+        { startTime },
+      );
     }
     return page;
   }
@@ -2180,15 +2378,26 @@ export class FileService {
     let cursor = opts.after;
     const intervalMs = opts.intervalMs ?? 500;
     const seen = new Set<string>();
+    const tel = this.tel;
+    // Telemetry (D13): the first poll's query is one `filevora.events.stream`
+    // span; every later poll (and every wait) runs with Filevora spans
+    // suppressed, so a long-lived watcher never emits a span per poll.
+    let first = true;
     while (!opts.signal?.aborted) {
-      const page = await this.listEvents(ctx, {
+      const filter: EventListFilter = {
         ...(cursor ? { after: cursor } : {}),
         ...(opts.types ? { types: opts.types } : {}),
         ...(opts.fileId ? { fileId: opts.fileId } : {}),
         waitMs: intervalMs,
         limit: 100,
         ...(opts.signal ? { signal: opts.signal } : {}),
-      });
+      };
+      const page = !tel.active
+        ? await this.listEvents(ctx, filter)
+        : first
+          ? await this.firstWatchPage(ctx, filter)
+          : await tel.suppressed(() => this.listEvents(ctx, filter));
+      first = false;
       for (const event of page.events) {
         if (seen.has(event.id)) continue;
         seen.add(event.id);
@@ -2274,7 +2483,7 @@ export class FileService {
     }
     for (const jobId of encodeJobIds) {
       try {
-        await this.cancelJob(jobId, ctx);
+        await this.stopJob(jobId, ctx);
       } catch {
         await stopRunner(jobId).catch(() => undefined);
         await removeProcessingJob({
@@ -2446,6 +2655,16 @@ export class FileService {
     ctx: RequestContext,
     opts?: { baseUrl?: string },
   ): Promise<ProgressEvent> {
+    return this.traced(ctx, 'job.read', { 'filevora.file.id': fileId }, () =>
+      this.snapshotProgress(fileId, ctx, opts),
+    );
+  }
+
+  private async snapshotProgress(
+    fileId: string,
+    ctx: RequestContext,
+    opts?: { baseUrl?: string },
+  ): Promise<ProgressEvent> {
     const record = await this.readFile(fileId, ctx);
     const jobId = record.metadata.filevoraJobId ?? null;
     const errorCode =
@@ -2541,12 +2760,21 @@ export class FileService {
       opts.descriptionTimeoutMs ?? DESCRIPTION_STREAM_TIMEOUT_MS;
     let previous = '';
     let processingDoneAt: number | null = null;
+    const tel = this.tel;
+    const snapshotOpts = opts.baseUrl ? { baseUrl: opts.baseUrl } : {};
+    // Telemetry (D13): the first snapshot is the `filevora.job.read` span
+    // (what `GET /files/:fileId/progress` records); later polls are
+    // suppressed, so a long watch never emits a span per poll.
+    let first = true;
     while (!opts.signal?.aborted) {
-      const snapshot = await this.processingSnapshot(
-        fileId,
-        ctx,
-        opts.baseUrl ? { baseUrl: opts.baseUrl } : {},
-      );
+      const snapshot = !tel.active
+        ? await this.snapshotProgress(fileId, ctx, snapshotOpts)
+        : first
+          ? await this.processingSnapshot(fileId, ctx, snapshotOpts)
+          : await tel.suppressed(() =>
+              this.snapshotProgress(fileId, ctx, snapshotOpts),
+            );
+      first = false;
       const line = JSON.stringify(snapshot);
       if ((!snapshot.quiet || snapshot.terminal) && line !== previous) {
         previous = line;
@@ -2564,6 +2792,16 @@ export class FileService {
   }
 
   async getJob(jobId: string, ctx: RequestContext): Promise<ProcessingJob> {
+    // `GET /jobs/:jobId` is `jobs.read` in the route table.
+    return this.traced(ctx, 'jobs.read', { 'filevora.job.id': jobId }, () =>
+      this.readJob(jobId, ctx),
+    );
+  }
+
+  private async readJob(
+    jobId: string,
+    ctx: RequestContext,
+  ): Promise<ProcessingJob> {
     const sql = await this.db();
     const { getJobRow, projectJobRow } = await import('../jobs/store.js');
     const row = await getJobRow(sql, jobId, ctx.principal.tenantId);
@@ -3891,9 +4129,19 @@ export class FileService {
     ctx: RequestContext,
     opts?: DeleteFileOptions,
   ): Promise<void> {
+    return this.traced(ctx, 'file.delete', { 'filevora.file.id': fileId }, () =>
+      this.deleteFile(fileId, ctx, opts),
+    );
+  }
+
+  private async deleteFile(
+    fileId: string,
+    ctx: RequestContext,
+    opts?: DeleteFileOptions,
+  ): Promise<void> {
     const permanent = opts?.permanent === true || !this.config.trash.enabled;
     if (!permanent) {
-      await this.trash(fileId, ctx);
+      await this.trashFile(fileId, ctx);
       return;
     }
     const sql = await this.db();
@@ -3907,6 +4155,15 @@ export class FileService {
   }
 
   async trash(fileId: string, ctx: RequestContext): Promise<FileRecord> {
+    return this.traced(ctx, 'file.trash', { 'filevora.file.id': fileId }, () =>
+      this.trashFile(fileId, ctx),
+    );
+  }
+
+  private async trashFile(
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
@@ -3981,6 +4238,18 @@ export class FileService {
   }
 
   async restore(fileId: string, ctx: RequestContext): Promise<FileRecord> {
+    return this.traced(
+      ctx,
+      'file.restore',
+      { 'filevora.file.id': fileId },
+      () => this.restoreFile(fileId, ctx),
+    );
+  }
+
+  private async restoreFile(
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
@@ -4046,6 +4315,12 @@ export class FileService {
   }
 
   async purge(fileId: string, ctx: RequestContext): Promise<void> {
+    return this.traced(ctx, 'file.purge', { 'filevora.file.id': fileId }, () =>
+      this.purgeOne(fileId, ctx),
+    );
+  }
+
+  private async purgeOne(fileId: string, ctx: RequestContext): Promise<void> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
@@ -4061,6 +4336,18 @@ export class FileService {
   async emptyTrash(
     ctx: RequestContext,
     options: EmptyTrashOptions = {},
+  ): Promise<EmptyTrashReport> {
+    return this.traced(ctx, 'trash.empty', {}, async () => {
+      const report = await this.purgeTrash(ctx, options);
+      // Files purged (would be purged, in a dry run).
+      this.tel.setAttributes({ 'filevora.count': report.filesPurged });
+      return report;
+    });
+  }
+
+  private async purgeTrash(
+    ctx: RequestContext,
+    options: EmptyTrashOptions,
   ): Promise<EmptyTrashReport> {
     const sql = await this.db();
     const params: unknown[] = [ctx.principal.tenantId];
@@ -4115,6 +4402,18 @@ export class FileService {
     opts: { dryRun?: boolean } = {},
     ctx: RequestContext,
   ): Promise<PurgeExpiredTrashReport> {
+    // Not a route operation: an internal span (D5), the caller's child.
+    return this.tel.span('filevora.trash.purge_expired', {}, async (span) => {
+      const report = await this.purgeExpired(opts, ctx);
+      span.set({ 'filevora.count': report.filesPurged });
+      return report;
+    });
+  }
+
+  private async purgeExpired(
+    opts: { dryRun?: boolean },
+    ctx: RequestContext,
+  ): Promise<PurgeExpiredTrashReport> {
     const sql = await this.db();
     const now = nowIso();
     const rows = await sql.all<FileRow>(
@@ -4162,6 +4461,17 @@ export class FileService {
     ctx: RequestContext,
     options: GetUsageOptions = {},
   ): Promise<UsageReport> {
+    return this.traced(ctx, 'usage.read', {}, () =>
+      this.readUsage(ctx, options),
+    );
+  }
+
+  private async readUsage(
+    ctx: RequestContext,
+    options: GetUsageOptions,
+    /** False for the per-tenant reads of `getUsageAll` (one span, many tenants). */
+    recordCacheHit = true,
+  ): Promise<UsageReport> {
     const tenantId = ctx.principal.tenantId;
     const ownerId = options.ownerId?.trim() || undefined;
     const ttl = this.config.usage.cacheTtlSeconds;
@@ -4169,16 +4479,23 @@ export class FileService {
     const cacheKey = usageCacheKey(tenantId, ownerId, scope);
     if (!options.fresh && ttl > 0) {
       const cached = await readUsageCache<UsageReport>(cacheKey);
-      if (cached && cached.schemaVersion === 1) {
+      const hit = Boolean(cached && cached.schemaVersion === 1);
+      // Set only when the cache was consulted.
+      if (recordCacheHit) {
+        this.tel.setAttributes({ 'filevora.usage.cache_hit': hit });
+      }
+      if (cached && hit) {
         return { ...cached, cached: true };
       }
     }
     const sql = await this.db();
-    const report = await computeUsageReport(sql, {
-      tenantId,
-      ...(ownerId ? { ownerId } : {}),
-      resolved: this.resolvedQuota(ctx),
-    });
+    const report = await this.tel.span('filevora.usage.compute', {}, () =>
+      computeUsageReport(sql, {
+        tenantId,
+        ...(ownerId ? { ownerId } : {}),
+        resolved: this.resolvedQuota(ctx),
+      }),
+    );
     if (ttl > 0) await writeUsageCache(cacheKey, report, ttl);
     return report;
   }
@@ -4194,6 +4511,20 @@ export class FileService {
     items: UsageReport[];
     nextCursor: string | null;
   }> {
+    return this.traced(ctx, 'usage.read', {}, async () => {
+      const result = await this.readUsageAll(ctx, opts);
+      this.tel.setAttributes({ 'filevora.count': result.items.length });
+      return result;
+    });
+  }
+
+  private async readUsageAll(
+    ctx: RequestContext,
+    opts: { limit?: number; cursor?: string; fresh?: boolean },
+  ): Promise<{
+    items: UsageReport[];
+    nextCursor: string | null;
+  }> {
     const sql = await this.db();
     const page = await listUsageTenantIds(sql, {
       limit: opts.limit ?? 50,
@@ -4202,12 +4533,13 @@ export class FileService {
     const items: UsageReport[] = [];
     for (const tenantId of page.tenantIds) {
       items.push(
-        await this.getUsage(
+        await this.readUsage(
           {
             principal: { id: ctx.principal.id, tenantId },
             ...(ctx.policy ? { policy: ctx.policy } : {}),
           },
           { fresh: opts.fresh === true },
+          false,
         ),
       );
     }
@@ -4278,14 +4610,26 @@ export class FileService {
     fileIds: string[],
     ctx: RequestContext,
   ): Promise<BatchFileOpResult[]> {
-    return this.runBatchFileOp(fileIds, (fileId) => this.trash(fileId, ctx));
+    return this.traced(
+      ctx,
+      'file.trash',
+      { 'filevora.count': Array.isArray(fileIds) ? fileIds.length : 0 },
+      () =>
+        this.runBatchFileOp(fileIds, (fileId) => this.trashFile(fileId, ctx)),
+    );
   }
 
   async restoreMany(
     fileIds: string[],
     ctx: RequestContext,
   ): Promise<BatchFileOpResult[]> {
-    return this.runBatchFileOp(fileIds, (fileId) => this.restore(fileId, ctx));
+    return this.traced(
+      ctx,
+      'file.restore',
+      { 'filevora.count': Array.isArray(fileIds) ? fileIds.length : 0 },
+      () =>
+        this.runBatchFileOp(fileIds, (fileId) => this.restoreFile(fileId, ctx)),
+    );
   }
 
   private async runBatchFileOp(

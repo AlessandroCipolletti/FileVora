@@ -1,5 +1,6 @@
 import type { ResolvedConfig } from '../config/load.js';
 import { fail } from '../errors/error.js';
+import { telemetryFor } from '../telemetry/index.js';
 import { hostSql } from './host-sql.js';
 import { migrate } from './migrate.js';
 import { openMysql } from './mysql-sql.js';
@@ -7,8 +8,17 @@ import { openPostgres } from './postgres-sql.js';
 import { openSqlite, type Sql } from './sqlite.js';
 import { markVersionMetadataColumn } from './version-columns.js';
 
-/** Open the host database and migrate the Filevora tables. */
-export async function openBackend(config: ResolvedConfig): Promise<Sql> {
+/**
+ * Open the host database and migrate the Filevora tables (unless
+ * `autoMigrate` is off). `forceMigrate` is the explicit `filevora migrate` /
+ * `files.migrate()`, which ignores `autoMigrate: false`.
+ */
+export async function openBackend(
+  config: ResolvedConfig,
+  opts: { forceMigrate?: boolean } = {},
+): Promise<Sql> {
+  const migrates =
+    opts.forceMigrate === true || config.database.autoMigrate !== false;
   if (!config.database.url && !config.database.filename) {
     throw fail('INVALID_CONFIG', {
       message:
@@ -21,9 +31,14 @@ export async function openBackend(config: ResolvedConfig): Promise<Sql> {
       : config.database.driver === 'mysql'
         ? await openMysql(config.database.url)
         : openSqlite(config.database.filename);
-  if (config.database.autoMigrate !== false) {
+  if (migrates) {
     try {
-      await migrate(sql, config.database.driver);
+      // `filevora migrate`, `files.migrate()`, and the startup auto-migration
+      // (once per opened backend: `FileService` and the worker keep theirs).
+      // The caller's config object keeps one telemetry handle per config (D4).
+      await telemetryFor(config).span('filevora.db.migrate', {}, () =>
+        migrate(sql, config.database.driver),
+      );
     } catch (error) {
       await sql.close();
       throw error;
@@ -31,6 +46,6 @@ export async function openBackend(config: ResolvedConfig): Promise<Sql> {
   }
   const host = hostSql(sql);
   // Without auto-migrate the schema may predate 1.4.0; readers detect it lazily.
-  if (config.database.autoMigrate !== false) markVersionMetadataColumn(host);
+  if (migrates) markVersionMetadataColumn(host);
   return host;
 }

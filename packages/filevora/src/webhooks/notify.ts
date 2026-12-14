@@ -2,6 +2,7 @@ import type { ResolvedConfig } from '../config/load.js';
 import { createId } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { insertEventRow, publishEventWake } from '../events/outbox.js';
+import { currentTelemetry } from '../telemetry/index.js';
 import { enqueueWebhookJob, type WebhookEventName } from './deliver.js';
 import {
   buildWebhookBody,
@@ -71,6 +72,7 @@ export async function recordAssetEvent(
     actor: options.actor ?? 'system',
     redisUrl: options.deferWake ? null : config.queue.redisUrl,
   });
+  eventWritten(event, eventId);
   return {
     eventId,
     tenantId: target.tenantId,
@@ -196,6 +198,7 @@ export async function recordSystemEventRow(
     actor: input.actor ?? 'system',
     redisUrl: input.deferWake ? null : config.queue.redisUrl,
   });
+  eventWritten(input.type, eventId);
   let webhookBody: Record<string, unknown> = envelope;
   if (input.webhook && input.fileId && WEBHOOK_EVENT_SET.has(input.type)) {
     try {
@@ -251,6 +254,17 @@ const WEBHOOK_EVENT_SET = new Set<string>([
   'job.failed',
   'job.retried',
 ]);
+
+/**
+ * D11: a span event on the active Filevora span, so a trace backend finds the
+ * trace for an event id. Never the payload. A no-op outside a Filevora span.
+ */
+function eventWritten(type: string, eventId: string): void {
+  currentTelemetry().spanEvent('filevora.event.written', {
+    'filevora.event.type': type,
+    'filevora.event.id': eventId,
+  });
+}
 
 function parseMeta(raw: string | undefined): Record<string, string> {
   if (!raw) return {};

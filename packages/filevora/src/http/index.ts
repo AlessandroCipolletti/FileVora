@@ -234,6 +234,43 @@ export function createFilesHandler(
       // Service methods called below reuse this span (D8).
       const template = routeTemplates.get(route.name);
       if (template) tel.setHttpRoute(template);
+      // D13: a long poll or a stream outlives its request work, so the
+      // generic operation span would cover the whole wait. `authorize` and
+      // `policy` still run; only the span differs.
+      if (route.name === 'list-events') {
+        // The service records `filevora.events.read` and ends it before waiting.
+        return await authorizeAndDispatch(
+          options,
+          request,
+          principal,
+          route,
+          basePath,
+          url.origin,
+          requestId,
+          tel,
+        );
+      }
+      if (route.name === 'stream-events') {
+        // A short setup span; it ends when the Response is returned.
+        return await tel.span(
+          'filevora.events.stream',
+          () => ({
+            'filevora.operation': route.operation,
+            'filevora.route': route.name,
+          }),
+          () =>
+            authorizeAndDispatch(
+              options,
+              request,
+              principal,
+              route,
+              basePath,
+              url.origin,
+              requestId,
+              tel,
+            ),
+        );
+      }
       return await tel.operation(
         route.operation,
         () => ({
@@ -1436,13 +1473,16 @@ async function streamEvents(
     ...(fileId ? { fileId } : {}),
   };
   // Throws EVENTS_CURSOR_EXPIRED (410) / LIST_QUERY_INVALID before streaming.
-  await options.files.listEvents(ctx, { ...filter, limit: 1 });
+  // Part of the `filevora.events.stream` setup span: no separate read span.
+  await tel.suppressed(() =>
+    options.files.listEvents(ctx, { ...filter, limit: 1 }),
+  );
   const encoder = new TextEncoder();
   const stop = new AbortController();
   let closed = false;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const stream = new ReadableStream<Uint8Array>({
-    // The polling loop outlives the operation span: no Filevora spans (D13).
+    // The polling loop outlives the setup span: no Filevora spans (D13).
     start: (controller) =>
       tel.suppressed(async () => {
         const send = (chunk: string) => {

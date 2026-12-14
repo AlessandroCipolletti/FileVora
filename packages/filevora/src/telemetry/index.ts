@@ -71,6 +71,11 @@ export interface TelemetrySpanOptions {
   links?: TelemetryLink[];
   /** Start a new trace instead of a child of the active span. */
   root?: boolean;
+  /**
+   * Start time in epoch milliseconds, for a span recorded after its work ran
+   * (a long-poll re-query is traced only when it returned events, D13).
+   */
+  startTime?: number;
 }
 
 export interface Telemetry {
@@ -403,6 +408,9 @@ class OtelTelemetry implements Telemetry {
         {
           kind: spanKind(api, opts?.kind),
           ...(links ? { links } : {}),
+          ...(opts?.startTime !== undefined
+            ? { startTime: opts.startTime }
+            : {}),
         },
         opts?.root ? api.ROOT_CONTEXT : parent,
       ),

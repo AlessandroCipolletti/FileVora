@@ -6,6 +6,7 @@ import {
   queueScope,
   redisUrlFor,
 } from '../queue/processing-queue.js';
+import { telemetryFor } from '../telemetry/index.js';
 import { touchJobRow, type JobRow } from './store.js';
 
 const DAY_MS = 86_400_000;
@@ -25,6 +26,24 @@ export interface JobReconcileReport {
  * Safe to call from the retention cleanup loop.
  */
 export async function reconcileJobsAndEvents(input: {
+  sql: Sql;
+  config: ResolvedConfig;
+  nowMs?: number;
+}): Promise<JobReconcileReport> {
+  // `filevora.count` = jobs marked lost. Database calls are not traced here
+  // (the host's driver instrumentation does that).
+  return telemetryFor(input.config).span(
+    'filevora.jobs.reconcile',
+    {},
+    async (span) => {
+      const report = await reconcile(input);
+      span.set({ 'filevora.count': report.markedLost });
+      return report;
+    },
+  );
+}
+
+async function reconcile(input: {
   sql: Sql;
   config: ResolvedConfig;
   nowMs?: number;

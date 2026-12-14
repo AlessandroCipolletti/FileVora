@@ -48,6 +48,7 @@ import { JOB_SCHEMA_VERSION } from '../version.js';
 import { postWebhook, type WebhookEventName } from '../webhooks/deliver.js';
 import { redactString } from '../redact.js';
 import { runCleanup } from '../retention/cleanup.js';
+import { telemetryFor } from '../telemetry/index.js';
 import { mergePdfBuffers, splitPdfBuffer } from '../processors/pdf-tools.js';
 import { openStorage, readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
@@ -276,6 +277,35 @@ async function executeJob(
   return result;
 }
 
+async function runRetentionSweep(
+  sql: Sql,
+  storage: Awaited<ReturnType<typeof openStorage>>,
+  config: ResolvedConfig,
+  dryRun: boolean,
+  retention: { retentionCleanup?: RetentionCleanupFn },
+): Promise<Record<string, unknown>> {
+  if (retention.retentionCleanup) {
+    return {
+      ...(await retention.retentionCleanup(config, { dryRun })),
+    };
+  }
+  // Fallback when entrypoints omit the FileService hook (e.g. some unit tests).
+  const report = await runCleanup({
+    sql,
+    storage,
+    retention: config.retention,
+    uploadTtlSeconds: config.upload.ttlSeconds,
+    hlsPresetNames: combinedHlsPresetNames(config.presets),
+    dryRun,
+    purgeEmbeddings: true,
+  });
+  if (!dryRun) {
+    const { reconcileJobsAndEvents } = await import('../jobs/reconcile.js');
+    await reconcileJobsAndEvents({ sql, config }).catch(() => undefined);
+  }
+  return { ...report };
+}
+
 async function executeJobInner(
   sql: Sql,
   job: RunnableJob,
@@ -331,26 +361,24 @@ async function executeJobInner(
     if (data.type === 'retention') {
       const payload = data.payload as { dryRun?: boolean };
       const dryRun = Boolean(payload.dryRun);
-      if (retention.retentionCleanup) {
-        return {
-          ...(await retention.retentionCleanup(config, { dryRun })),
-        };
-      }
-      // Fallback when entrypoints omit the FileService hook (e.g. some unit tests).
-      const report = await runCleanup({
-        sql,
-        storage,
-        retention: config.retention,
-        uploadTtlSeconds: config.upload.ttlSeconds,
-        hlsPresetNames: combinedHlsPresetNames(config.presets),
-        dryRun,
-        purgeEmbeddings: true,
-      });
-      if (!dryRun) {
-        const { reconcileJobsAndEvents } = await import('../jobs/reconcile.js');
-        await reconcileJobsAndEvents({ sql, config }).catch(() => undefined);
-      }
-      return { ...report };
+      // One span per scheduled sweep; `filevora.count` = files affected.
+      return await telemetryFor(config).span(
+        'filevora.retention.sweep',
+        {},
+        async (span) => {
+          const report = await runRetentionSweep(
+            sql,
+            storage,
+            config,
+            dryRun,
+            retention,
+          );
+          const items = (report as { items?: unknown }).items;
+          if (Array.isArray(items))
+            span.set({ 'filevora.count': items.length });
+          return report;
+        },
+      );
     }
     if (data.type === 'webhook') {
       const payload = data.payload as {
