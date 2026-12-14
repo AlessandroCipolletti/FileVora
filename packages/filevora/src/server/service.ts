@@ -174,6 +174,7 @@ import type { FileTransformInput } from '../transform/schema.js';
 import type { DoctorReport } from '../diagnostics/doctor.js';
 import {
   combinedHlsPresetNames,
+  findPreset,
   isHlsOnlyPreset,
   listPresets,
   publishesHls,
@@ -481,6 +482,17 @@ export class FileService {
   /** Telemetry handle for this config (ADR 0037). A WeakMap lookup; the no-op when disabled. */
   private get tel(): Telemetry {
     return telemetryFor(this.config);
+  }
+
+  /**
+   * `filevora.preset` only for a built-in or configured preset name. A name
+   * from the request body is untrusted text until validated: an unknown one
+   * is rejected and never recorded (05b privacy harness).
+   */
+  private knownPreset(name: unknown): string | undefined {
+    return typeof name === 'string' && findPreset(name, this.config.presets)
+      ? name
+      : undefined;
   }
 
   /**
@@ -821,7 +833,7 @@ export class FileService {
       () => ({
         'filevora.upload.mode': 'direct',
         'filevora.file.kind': telemetryKind(input?.mimeType),
-        'filevora.preset': input?.preset,
+        'filevora.preset': this.knownPreset(input?.preset),
         'filevora.bytes': input?.bytes,
       }),
       () => this.grantDirectUpload(input, ctx),
@@ -1418,10 +1430,9 @@ export class FileService {
       'process.request',
       () => ({
         'filevora.file.id': assetId,
-        'filevora.preset':
-          isRecord(input) && typeof input.preset === 'string'
-            ? input.preset
-            : undefined,
+        'filevora.preset': this.knownPreset(
+          isRecord(input) ? input.preset : undefined,
+        ),
       }),
       () => this.queueTransform(assetId, input, ctx),
     );
@@ -3037,7 +3048,7 @@ export class FileService {
       () => ({
         'filevora.upload.mode': 'chunked',
         'filevora.file.kind': telemetryKind(input?.mimeType),
-        'filevora.preset': input?.preset,
+        'filevora.preset': this.knownPreset(input?.preset),
         'filevora.bytes': input?.bytes,
       }),
       () => this.openUploadSession(input, ctx),

@@ -312,6 +312,18 @@ export function audioToolPresetFromPayload(
 export const HLS_TRANSFORM_PRESET = 'hls';
 
 /**
+ * Names of the presets `expandTransform` synthesizes (`frames`, `pdf-stills`,
+ * `audio-tools`, `hls`). They are not in the catalog, but job payloads carry
+ * them as the preset name.
+ */
+export const SYNTHESIZED_PRESET_NAMES: ReadonlySet<string> = new Set([
+  'frames',
+  'pdf-stills',
+  'audio-tools',
+  HLS_TRANSFORM_PRESET,
+]);
+
+/**
  * @experimental A `video.hls` transform carried on the job payload. Re-checks
  * the operation (the payload comes from the database) and accepts exactly one
  * output named `hls` with one `video.hls` operation.

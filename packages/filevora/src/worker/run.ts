@@ -30,6 +30,7 @@ import {
   hlsTransformPresetDefaults,
   pdfStillPresetFromPayload,
   audioToolPresetFromPayload,
+  SYNTHESIZED_PRESET_NAMES,
 } from '../presets/expand.js';
 import {
   assertQuotaLimits,
@@ -384,8 +385,14 @@ function jobSpanAttributes(
     'filevora.file.id': data.fileId,
     'filevora.tenant.id': data.tenantId,
     'filevora.job.attempt': attemptCount(job),
-    // Never payload values: only a preset name that passes the name rule.
-    'filevora.preset': typeof preset === 'string' ? preset : undefined,
+    // Never payload values: only a preset name that passes the name rule
+    // and names a built-in, configured, or synthesized transform preset.
+    'filevora.preset':
+      typeof preset === 'string' &&
+      (SYNTHESIZED_PRESET_NAMES.has(preset) ||
+        findPreset(preset, config.presets))
+        ? preset
+        : undefined,
   } as const;
 }
 

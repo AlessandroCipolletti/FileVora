@@ -436,6 +436,27 @@ describe('spans with an in-memory SDK', () => {
     );
   });
 
+  test('setAttributes and spanEvent inside suppressed() leave the enclosing span alone', async () => {
+    const handle = handleWith({ tracerProvider: tracing.provider });
+    await handle.span(
+      'filevora.events.stream',
+      { 'filevora.operation': 'events.read' },
+      async () => {
+        await handle.suppressed(() => {
+          handle.setAttributes({ 'filevora.events.count': 3 });
+          handle.spanEvent('filevora.event.written', {
+            'filevora.event.type': 'file.trashed',
+          });
+        });
+        handle.setAttributes({ 'filevora.route': 'stream-events' });
+      },
+    );
+    const [stream] = tracing.spans();
+    assert.equal(stream?.attributes['filevora.events.count'], undefined);
+    assert.equal(stream?.attributes['filevora.route'], 'stream-events');
+    assert.deepEqual(stream?.events, []);
+  });
+
   test('root spans start a new trace and carry links', async () => {
     const handle = handleWith({ tracerProvider: tracing.provider });
     let carrier: Record<string, string> | undefined;

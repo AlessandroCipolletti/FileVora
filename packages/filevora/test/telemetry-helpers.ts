@@ -72,6 +72,69 @@ export function memoryMetrics(): MemoryMetrics {
   };
 }
 
+/** One exported metric data point (Filevora scope only). */
+export interface MetricPoint {
+  name: string;
+  unit: string;
+  attributes: Record<string, unknown>;
+}
+
+/** Every data point of the Filevora meter scope in a collection. */
+export function metricPoints(result: CollectionResult): MetricPoint[] {
+  const points: MetricPoint[] = [];
+  for (const scope of result.resourceMetrics.scopeMetrics) {
+    if (scope.scope.name !== 'filevora') continue;
+    for (const metric of scope.metrics) {
+      for (const point of metric.dataPoints) {
+        points.push({
+          name: metric.descriptor.name,
+          unit: metric.descriptor.unit,
+          attributes: { ...point.attributes },
+        });
+      }
+    }
+  }
+  return points;
+}
+
+/** Exported names and keys (step 05b catalog coverage; step 06 manifest test). */
+export interface EmittedNames {
+  spans: string[];
+  spanEvents: string[];
+  spanAttributes: string[];
+  metrics: string[];
+  metricAttributes: string[];
+}
+
+/**
+ * Distinct span names, span event names, span/event/link attribute keys,
+ * metric names, and metric attribute keys that were exported. The OTel
+ * `exception` event and its `exception.*` keys are reported as is.
+ */
+export function collectEmittedNames(
+  spans: readonly ReadableSpan[],
+  points: readonly MetricPoint[],
+): EmittedNames {
+  const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
+  return {
+    spans: sorted(spans.map((span) => span.name)),
+    spanEvents: sorted(
+      spans.flatMap((span) => span.events.map((event) => event.name)),
+    ),
+    spanAttributes: sorted(
+      spans.flatMap((span) => [
+        ...Object.keys(span.attributes),
+        ...span.events.flatMap((event) => Object.keys(event.attributes ?? {})),
+        ...span.links.flatMap((link) => Object.keys(link.attributes ?? {})),
+      ]),
+    ),
+    metrics: sorted(points.map((point) => point.name)),
+    metricAttributes: sorted(
+      points.flatMap((point) => Object.keys(point.attributes)),
+    ),
+  };
+}
+
 /**
  * Install an AsyncLocalStorage context manager for the test file. Returns a
  * function that disables it and restores the API's global state.

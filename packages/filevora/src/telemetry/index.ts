@@ -745,13 +745,19 @@ class OtelTelemetry implements Telemetry {
     });
   }
 
-  /** The active Filevora span, unless it has ended. */
+  /**
+   * The active Filevora span, unless it has ended or the active context is
+   * suppressed: work inside `suppressed()` (the SSE setup's cursor check, the
+   * polling loops) must not write attributes or events onto the span that
+   * encloses the suppressed scope (found by the 05b harness:
+   * `filevora.events.count` landed on `filevora.events.stream`).
+   */
   private current(): RecordingSpan | undefined {
-    const span = safe(
-      () =>
-        this.api.context.active().getValue(this.keys.span) as
-          RecordingSpan | undefined,
-    );
+    const span = safe(() => {
+      const ctx = this.api.context.active();
+      if (ctx.getValue(this.keys.suppress) === true) return undefined;
+      return ctx.getValue(this.keys.span) as RecordingSpan | undefined;
+    });
     return span?.ended ? undefined : span;
   }
 
