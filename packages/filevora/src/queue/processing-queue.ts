@@ -317,6 +317,18 @@ export async function closeProcessingQueue(input: {
   await queue.close();
 }
 
+/**
+ * Close every cached queue connection in this process. For process-level
+ * shutdown only (the `filevora worker` CLI): `runWorker` keeps the cached
+ * queue open for in-process callers that share it, and that open Redis
+ * socket would keep a finished CLI worker alive.
+ */
+export async function closeAllProcessingQueues(): Promise<void> {
+  const open = [...queues.values()];
+  queues.clear();
+  await Promise.allSettled(open.map((queue) => queue.close()));
+}
+
 export async function removeProcessingJob(input: {
   env: string;
   redisUrl?: string;

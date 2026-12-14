@@ -1,3 +1,4 @@
+import { flushTelemetry } from '../telemetry/index.js';
 import { retentionCleanupWithFiles } from './retention-cleanup.js';
 import { runWorker } from './run.js';
 
@@ -14,6 +15,8 @@ const parentPid = process.ppid;
 const parentGone = () => {
   if (abort.signal.aborted) return;
   abort.abort();
+  // Best effort: export buffered spans while the job winds down.
+  void flushTelemetry(2000).catch(() => undefined);
   // Nobody waits for a graceful stop. An active job stalls and BullMQ hands
   // it to another worker, so do not let a stuck job keep this process alive.
   setTimeout(() => process.exit(1), 10_000).unref();
@@ -27,8 +30,14 @@ const watchParent = setInterval(() => {
 }, 1_000);
 watchParent.unref();
 
-await runWorker({
-  signal: abort.signal,
-  retentionCleanup: retentionCleanupWithFiles,
-});
+// A setup module (ADR 0037 D9) arrives through `node --import`, so it ran
+// before this file's imports. Flush its providers before exiting (2 s cap).
+try {
+  await runWorker({
+    signal: abort.signal,
+    retentionCleanup: retentionCleanupWithFiles,
+  });
+} finally {
+  await flushTelemetry(2000).catch(() => undefined);
+}
 process.exit(0);

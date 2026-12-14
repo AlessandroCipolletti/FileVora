@@ -22,7 +22,7 @@ export const CLI_COMMANDS = [
   'events replay --tenant <id> --to <webhookUrl> --after <cursor> [--json]',
   'init [--framework express|fastify|hono|next|node] [--database-url url] [--dry-run] [--json]',
   'init --profile local-s3',
-  'worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]',
+  'worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path] [--telemetry-setup=module]',
   '--help',
   '--version',
 ] as const;

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { ResolvedConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import { nowIso } from '../ids.js';
+import { resolveSetupModule } from '../telemetry/setup-loader.js';
 
 const LEASE_ID = 'embedded';
 
@@ -213,7 +214,9 @@ export function ensureEmbeddedWorker(config: ResolvedConfig): {
     path.dirname(fileURLToPath(import.meta.url)),
     'child.js',
   );
-  const child = spawn(process.execPath, [childPath], {
+  const setup = childSetupModule(config);
+  const args = setup ? ['--import', setup, childPath] : [childPath];
+  const child = spawn(process.execPath, args, {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -229,6 +232,7 @@ export function ensureEmbeddedWorker(config: ResolvedConfig): {
   // Do not keep the host alive just for the channel; the child handle
   // behaves as before.
   child.channel?.unref();
+  if (setup) warnWhenSetupFails(child);
   const now = nowIso();
   const expires = new Date(
     Date.now() + config.queue.leaseSeconds * 1000,
@@ -240,6 +244,57 @@ export function ensureEmbeddedWorker(config: ResolvedConfig): {
     expires_at: expires,
   });
   return { pid: child.pid ?? 0, child };
+}
+
+const SETUP_WARNING_CODE = 'FILEVORA_TELEMETRY_SETUP';
+const SETUP_FAILURE_WINDOW_MS = 10_000;
+const setupWarned = new Set<'missing' | 'exited'>();
+
+function warnSetupOnce(kind: 'missing' | 'exited', message: string): void {
+  if (setupWarned.has(kind)) return;
+  setupWarned.add(kind);
+  process.emitWarning(message, { code: SETUP_WARNING_CODE });
+}
+
+/**
+ * `file:` URL of the telemetry setup module for the child's `--import`
+ * (ADR 0037 D9), resolved against this process's cwd. A module that cannot be
+ * resolved never fails the host request: the child starts without it and the
+ * host gets one process warning. Paths are never part of the warning.
+ */
+function childSetupModule(config: ResolvedConfig): string | undefined {
+  const telemetry = config.telemetry as ResolvedConfig['telemetry'] | undefined;
+  if (!telemetry?.enabled || !telemetry.setupModule) return undefined;
+  try {
+    return resolveSetupModule(telemetry.setupModule);
+  } catch {
+    warnSetupOnce(
+      'missing',
+      'Telemetry setup module could not be loaded for the worker child',
+    );
+    return undefined;
+  }
+}
+
+/**
+ * A setup module that throws makes `node --import` exit before the worker
+ * starts, and the child's stderr is ignored. Tell the host once instead of
+ * leaving jobs queued with no clue.
+ */
+function warnWhenSetupFails(child: ChildProcess): void {
+  const started = Date.now();
+  child.once('exit', (code) => {
+    if (
+      code !== null &&
+      code !== 0 &&
+      Date.now() - started < SETUP_FAILURE_WINDOW_MS
+    ) {
+      warnSetupOnce(
+        'exited',
+        `The embedded worker started with a telemetry setup module and exited with code ${code} right after start; check that the setup module loads (node --import <module>) and the worker configuration`,
+      );
+    }
+  });
 }
 
 export function heartbeatSupervisor(

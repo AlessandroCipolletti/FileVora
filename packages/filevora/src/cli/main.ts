@@ -660,25 +660,50 @@ export async function runCli(
       if (sub === '--help' || args.includes('--help')) {
         out.stdout(
           [
-            'filevora worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path]',
+            'filevora worker [--once] [--max-jobs=N] [--max-idle-ms=M] [--config=path] [--telemetry-setup=module]',
             'Poll the processing queue in this process. Does not spawn another worker.',
             '  --once          drain one ready job, then exit',
             '  --max-jobs      exit after N jobs',
             '  --max-idle-ms   exit after M ms with an empty queue',
             '  --config        load JSON options written for an embedded worker',
+            '  --telemetry-setup  import an OpenTelemetry setup module first (experimental)',
             'Redis and BullMQ are required. Run this beside the host process.',
             '',
           ].join('\n'),
         );
         return 0;
       }
+      const runOptions = workerRunFromArgs(args, env);
       const { runWorker } = await import('../worker/run.js');
       const { retentionCleanupWithFiles } =
         await import('../worker/retention-cleanup.js');
-      await runWorker({
-        ...workerRunFromArgs(args, env),
-        retentionCleanup: retentionCleanupWithFiles,
-      });
+      // SIGTERM/SIGINT stop the worker gracefully (the active job finishes,
+      // telemetry is flushed), like the embedded child. A second signal
+      // exits at once.
+      const stop = new AbortController();
+      const onSignal = (signal: NodeJS.Signals) => {
+        if (stop.signal.aborted) process.exit(signal === 'SIGINT' ? 130 : 143);
+        stop.abort();
+      };
+      process.on('SIGTERM', onSignal);
+      process.on('SIGINT', onSignal);
+      try {
+        await runWorker({
+          ...runOptions,
+          signal: stop.signal,
+          retentionCleanup: retentionCleanupWithFiles,
+        });
+      } finally {
+        process.off('SIGTERM', onSignal);
+        process.off('SIGINT', onSignal);
+        // runWorker leaves the cached queue connection open for in-process
+        // callers; this process is done with it, and it would keep the
+        // event loop alive after a bounded run.
+        const { closeAllProcessingQueues } =
+          await import('../queue/processing-queue.js');
+        await closeAllProcessingQueues();
+        await flushWorkerTelemetry();
+      }
       return 0;
     }
     out.stderr(`Unknown command. Run filevora --help.\n`);
@@ -709,6 +734,20 @@ function hlsInfoText(info: HlsInfo): string {
     ),
     '',
   ].join('\n');
+}
+
+/**
+ * Best effort, bounded at 2 s: export what the host's providers still buffer
+ * before the worker exits. Telemetry never changes the worker's exit code.
+ * Imported lazily so the CLI's static graph stays unchanged.
+ */
+async function flushWorkerTelemetry(): Promise<void> {
+  try {
+    const { flushTelemetry } = await import('../telemetry/index.js');
+    await flushTelemetry(2000);
+  } catch {
+    // ignore
+  }
 }
 
 function workerRunFromArgs(
