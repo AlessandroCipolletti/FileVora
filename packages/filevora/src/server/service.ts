@@ -476,6 +476,8 @@ export class FileService {
     { received: number; total: number | null }
   >();
   private remoteStops = new Set<AbortController>();
+  /** In-flight URL imports; `close()` waits for them after aborting. */
+  private remoteTasks = new Set<Promise<void>>();
 
   constructor(readonly config: ResolvedConfig) {}
 
@@ -686,6 +688,20 @@ export class FileService {
 
   async close(): Promise<void> {
     for (const stop of this.remoteStops) stop.abort();
+    // An aborted import still records its outcome. Wait (bounded) so it does
+    // not run after the database closed: `db()` would open it again, which
+    // leaks a connection and recreates a removed SQLite directory.
+    if (this.remoteTasks.size > 0) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        Promise.allSettled([...this.remoteTasks]),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 5_000);
+          timer.unref();
+        }),
+      ]);
+      clearTimeout(timer);
+    }
     if (this.worker && !this.worker.killed) this.worker.kill('SIGTERM');
     await this.sql?.close();
     this.sql = undefined;
@@ -3288,7 +3304,7 @@ export class FileService {
     this.remoteStops.add(stop);
     this.remoteProgress.set(fileId, { received: 0, total: null });
     const downloadStarted = Date.now();
-    void this.finishRemote(
+    const task: Promise<void> = this.finishRemote(
       fileId,
       input.url,
       ctx,
@@ -3298,7 +3314,9 @@ export class FileService {
       clearTimeout(timer);
       this.remoteStops.delete(stop);
       this.remoteProgress.delete(fileId);
+      this.remoteTasks.delete(task);
     });
+    this.remoteTasks.add(task);
     await this.bumpUsageCache(ctx.principal.tenantId);
     return this.readFile(fileId, ctx);
   }
