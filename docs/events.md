@@ -40,6 +40,10 @@ Consumers that need URLs call `getDeliveryUrls` / `POST /files/:fileId/delivery`
 
 Experimental HLS output ([docs/hls.md](hls.md)): when a file has an HLS package, `versions.hls` in the webhook body carries the master playlist `url` (valid `hls.urlTtlSeconds`) and an additive `hls` object (`packageId`, `segmentSeconds`, `segmentFormat`, `audio`, `renditions`). Stored events keep the `hls` object without the URL. Deduplicate across channels with `eventId` / event `id` (they are the same).
 
+## Events written through MCP
+
+Writes made by the MCP server (experimental data tools, [docs/mcp.md](mcp.md)) call the same service methods as HTTP, so they write the same events with the same names, `actor` = the MCP principal id. Stored event rows written during an MCP call also carry `payload.via: "mcp"` (`files.listEvents`, `GET /events`, `GET /events/stream`, MCP `list_events`). Webhook bodies are unchanged and never carry `via`, and rows the worker writes later (for example `processing.completed` after an MCP `import_from_url`) do not carry it either: they are not written during the MCP call.
+
 ## Cursor and ordering
 
 Poll with `after=<cursor>`. The cursor is `(created_at, id)`. Production returns only rows older than a **2 second settle window** so concurrent commits cannot leave gaps. Trade-off: up to ~2s visibility latency; identical behavior on SQLite, PostgreSQL, and MySQL.

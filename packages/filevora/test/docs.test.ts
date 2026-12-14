@@ -419,6 +419,34 @@ test('every experimental feature in capabilities.json is explicitly labeled expe
         },
       ],
     },
+    mcpDataTools: {
+      labelRe:
+        /(?:MCP|mcpDataTools)[^\n]{0,160}experimental|experimental[^\n]{0,160}(?:MCP|mcpDataTools)/i,
+      extraDocs: [
+        {
+          file: 'docs/mcp.md',
+          re: /^# MCP server \(experimental data tools\)/m,
+        },
+        {
+          file: 'docs/agents/mcp.md',
+          re: /^# MCP server \(experimental data tools\)/m,
+        },
+        {
+          file: 'docs/configuration.md',
+          re: /FILEVORA_MCP_SCOPES[^\n]*experimental/i,
+        },
+        { file: '.env.example', re: /^# MCP server \(experimental\)/m },
+        {
+          file: 'docs/reference/cli.md',
+          re: /--scopes[^\n]*experimental/i,
+        },
+        { file: 'adr/0038-mcp-server.md', re: /^# ADR 0038: MCP server/m },
+        {
+          file: 'docs/agents/capabilities.json',
+          re: /"mcpDataTools": "experimental"/,
+        },
+      ],
+    },
   };
 
   const requiredDocs = [

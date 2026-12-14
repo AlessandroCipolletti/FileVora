@@ -57,6 +57,18 @@ Only when the host runs OpenTelemetry (**experimental**, [docs/agents/observabil
 - Alert at least on the job failure ratio (`filevora.job.count` with `filevora.outcome` `failed` or `lost`), waiting queue depth growth, webhook failures (`filevora.webhook.delivery.count`), quota rejections, and delivery 5xx (`filevora.delivery.count`). Ready-made: [Grafana dashboard](../observability/grafana-dashboard.json) and [Prometheus alert rules](../observability/alerts.yaml) (default OTLP → Prometheus names, thresholds marked `PLACEHOLDER` to tune; [details](../observability.md#dashboards-and-alerts)).
 - Overhead is measured in [docs/benchmarks/observability.md](../benchmarks/observability.md); size nothing extra for the API without an SDK.
 
+## MCP server (experimental data tools)
+
+Only when the host lets AI agents call Filevora (**experimental** MCP data tools, [docs/agents/mcp.md](mcp.md), full guide [docs/mcp.md](../mcp.md)):
+
+- `@modelcontextprotocol/server` (`^2.5.0`) is installed next to `filevora`; `filevora doctor` `mcp-sdk` passes.
+- stdio: every client config sets `--tenant` (or `FILEVORA_MCP_TENANT`); secrets live in the `env` block or the process environment, never in `args` or a committed `.mcp.json`. HTTP: `authenticate` returns the signed-in principal; `authorize` and `policy` are the files handler's.
+- Scopes are a decision: `read` by default; `write` and `delivery` only where the user agreed (`DOCTOR_MCP_SCOPES` warns). MCP clients do not auto-approve `write` or `delivery` tools.
+- HTTP: `FILEVORA_PUBLIC_BASE_URL` or `allowedHosts` matches the public host (any other `Host` gets 403); browser origins are in `allowedOrigins`; the handler is mounted before any body parser; reverse proxies forward the original `Host`.
+- `delivery`: `FILEVORA_PUBLIC_BASE_URL` (stdio) or `deliveryBaseUrl` (HTTP) points at the files handler (`mcp-delivery` passes), and the MCP process has the files handler's `FILEVORA_SIGNING_SECRET`; `FILEVORA_MCP_MAX_URL_TTL_SECONDS` stays short (default 900).
+- Limits: `FILEVORA_MCP_RATE_LIMIT_PER_MINUTE` and `FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS` fit the expected agents; Redis is 5 or later; alert on `filevora.mcp.limit.unavailable`; choose `FILEVORA_MCP_LIMITS_ON_REDIS_ERROR=deny` if limits must hold during a Redis outage.
+- `FILEVORA_MCP_UPLOAD_ROOT` is unset in production unless a dedicated directory with nothing secret in it is meant for the model (`mcp-upload-root` warns in production).
+
 ## Upload safety, retention, trash, and webhooks
 
 - Keep `FILEVORA_EXIF_STRIP=gps` (default) or `all` to strip location metadata from image derivatives.

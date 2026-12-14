@@ -19,4 +19,21 @@ Tested in this repository:
 - Webhook HMAC verification rejects an old timestamp, and private or loopback targets are rejected when loopback is not allowed.
 - The optional explainer receives a redacted report and cannot replace the error code.
 
+## MCP server (experimental data tools)
+
+The MCP server ([docs/mcp.md](mcp.md), decision record [ADR 0038](../adr/0038-mcp-server.md#security-model)) lets a language model call Filevora. The model is treated as untrusted input. Tested in `packages/filevora/test/mcp-*.test.ts`:
+
+| Threat | Mitigation |
+| --- | --- |
+| The model chooses the tenant | No tool accepts `tenantId` (or `ownerId`, except the `get_usage` filter); identity comes from `filevora mcp --tenant` / `FILEVORA_MCP_TENANT` or the host `authenticate` callback. Data tools without identity answer `MCP_IDENTITY_REQUIRED`. |
+| The model chooses the configuration | No tool accepts `env`; diagnostics read the server's own configuration and redact it; every result is scrubbed of the server's secret values. |
+| Prompt injection through file names, tags, attrs, descriptions, event payloads, text bodies | Allowlisted, capped projections in `structuredContent`; control and bidi characters removed; fixed text summaries; an untrusted-content note in tool descriptions. Hosts should never auto-approve `write` or `delivery` tools. |
+| Delivery links leaking | A separate `delivery` scope; TTL capped by `FILEVORA_MCP_MAX_URL_TTL_SECONDS` (default 900 s); the base URL comes from configuration, never from a request header; links never in events, logs, or telemetry. |
+| SSRF through `import_from_url` | The `POST /files/from-url` checks on every hop; no tool accepts a webhook URL. |
+| Runaway agent loops | Per-principal rate and concurrency limits (`RATE_LIMITED`), clamped page sizes, bounded waits. |
+| Local file exfiltration (`upload_local_file`) | Off by default, stdio only, an explicit root, a confinement chain with post-open checks; hidden, key, credential, hard-linked, and non-regular files refused. The symlink race is narrowed, not closed ([details](mcp.md#local-uploads-upload_local_file)). |
+| Destructive actions | Permanent delete, purge, empty trash, bulk operations, retention cleanup, events replay, webhook registration, URL revocation, and configuration changes are not MCP tools in any scope. |
+| Data leaking through telemetry or logs | Spans and metrics never record arguments, results, URLs, paths, file names, request headers, or principal ids; the tenant id only under the `FILEVORA_OTEL_RECORD_TENANT` rules. stdout carries only MCP messages; stderr is scrubbed of the server's secret values. |
+| Cross-site and DNS-rebinding requests to the HTTP endpoint | `Host` allowlist, `Origin` check, `POST` only, body cap, authentication before any tool runs. |
+
 Networked MinIO, Postgres, and MySQL tests run when `FILEVORA_S3_ENDPOINT`, `FILEVORA_POSTGRES_URL`, or `FILEVORA_MYSQL_URL` is set, and they skip with a reason when it is unset. AWS S3 and Cloudflare R2 are not certified. The package is published on npm as `filevora`. Publishing is a maintainer action.

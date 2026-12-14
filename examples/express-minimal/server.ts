@@ -33,8 +33,9 @@ app.all(
   new RegExp(`^${FILEVORA_BASE_PATH}(/.*)?$`),
   expressMiddleware(handler),
 );
-// Mount before any body parser: the MCP handler reads the raw body.
-app.post('/mcp', expressMiddleware(mcp));
+// Mount before any body parser: the MCP handler reads the raw body. `all`, not
+// `post`: the handler answers GET and DELETE with the 405 stateless MCP requires.
+app.all('/mcp', expressMiddleware(mcp));
 
 await runHttpExample({
   recipe: 'express-minimal',
@@ -56,6 +57,10 @@ await runHttpExample({
       const { tools } = await client.listTools();
       if (!tools.some((tool) => tool.name === 'list_files'))
         throw new Error('MCP tools/list did not list list_files.');
+      // Stateless Streamable HTTP: GET (no SSE stream) is the handler's 405.
+      const get = await fetch(`${origin}/mcp`, { headers: SMOKE_IDENTITY });
+      if (get.status !== 405)
+        throw new Error(`GET /mcp answered ${get.status}, expected 405.`);
     } finally {
       await client.close();
     }

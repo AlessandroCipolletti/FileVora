@@ -149,7 +149,7 @@ const handler = createFilesHandler({
 });
 ```
 
-`handler` is `(request: Request) => Promise<Response>`. In Node, pass it through `handleNodeRequest` from `filevora/http`. `health: true` serves `GET /health` with no principal. A working host is in [examples/node-minimal](examples/node-minimal). Runnable recipes for [Express](examples/express-minimal), [Nest-style controllers](examples/nestjs-minimal), [Next.js App Router](examples/nextjs-minimal), [S3](examples/s3-compatible), and [Postgres with a worker](examples/distributed-postgres) live in `examples/`. `pnpm run recipes` runs them, and the machine-readable list is [filevora.integration.json](filevora.integration.json).
+`handler` is `(request: Request) => Promise<Response>`. In Node, pass it through `handleNodeRequest` from `filevora/http`. `health: true` serves `GET /health` with no principal. A working host is in [examples/node-minimal](examples/node-minimal). Runnable recipes for [Express](examples/express-minimal), [Nest-style controllers](examples/nestjs-minimal), [Next.js App Router](examples/nextjs-minimal), [S3](examples/s3-compatible), [MCP over stdio](examples/mcp-stdio) (experimental data tools), and [Postgres with a worker](examples/distributed-postgres) live in `examples/`. `pnpm run recipes` runs them, and the machine-readable list is [filevora.integration.json](filevora.integration.json).
 
 **3. Upload from the browser.** `complete()` resolves when the original is stored. Encoding may still be running.
 
@@ -205,7 +205,8 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Upload safety.** Optional ClamAV scan after the original is stored and before encoding. No scanner means the scan is skipped. `FILEVORA_EXIF_STRIP` defaults to `gps`. `FILEVORA_TYPE_MAX_BYTES` limits size by the sniffed type, not the extension.
 - **Test helpers.** `filevora/testing` uses SQLite, an in-process S3 emulator, Redis, and synchronous processing when `env` is `test`. [docs/agents/testing.md](docs/agents/testing.md)
 - **Init and doctor.** `filevora init` detects Express, Fastify, Hono, Next.js, or Node and writes files only with `--force` when they already exist. The env template sets `FILEVORA_DEFAULT_PRESET`. `filevora doctor` checks config, database, storage, Redis, ffmpeg, ffprobe, the scanner, webhooks, unknown env vars, and that the default preset exists. `health: true` serves that report. [docs/agents/init.md](docs/agents/init.md) · [docs/agents/doctor.md](docs/agents/doctor.md)
-- **Manifest and MCP.** `filevora manifest --json` and `readManifest()` return the versioned capability document. `filevora mcp` exposes lookup, redacted config validation, and doctor over stdio with the optional peer `@modelcontextprotocol/server`; experimental data tools act on the tenant the server is started with (`--tenant`), never a tool argument. [docs/agents/manifest.md](docs/agents/manifest.md)
+- **Manifest and MCP.** `filevora manifest --json` and `readManifest()` return the versioned capability document. `filevora mcp` is an MCP server over stdio (stable: the transport, protocol negotiation, and the diagnostic tools `manifest_lookup`, `validate_config`, `doctor`, `validate_list_query`, `descriptions_status`). It needs the optional peer `@modelcontextprotocol/server` (`^2.5.0`), which Filevora does not install. [docs/agents/manifest.md](docs/agents/manifest.md)
+- **MCP data tools (experimental).** An AI agent can list, search, and inspect files, create text files, import from URLs, manage tags, attrs, visibility, trash, and jobs, read usage and events, and mint short-lived delivery links, through `filevora mcp --tenant <id> --scopes read` (stdio) or `createFilesMcpHandler` from `filevora/mcp` (Streamable HTTP behind your `authenticate`). Scopes `read` (default), `write`, `delivery`; per-principal rate limits shared through Redis. Shipped and tested, but excluded from the 1.x semver stability promise. The tenant comes from the server or your authentication, never from the model: 1.6.0 removed the `tenantId`/`env` tool arguments (security); see [docs/mcp.md#migrating-from-15](docs/mcp.md#migrating-from-15). [docs/mcp.md](docs/mcp.md) · [docs/agents/mcp.md](docs/agents/mcp.md)
 - **Storage.** S3-compatible storage via `FILEVORA_S3_BUCKET`, `FILEVORA_S3_REGION`, `FILEVORA_S3_ENDPOINT`, `FILEVORA_S3_ACCESS_KEY_ID`, and `FILEVORA_S3_SECRET_ACCESS_KEY`. Clients can PUT straight to S3 with a signed single or multipart upload; complete verifies the object and starts processing ([docs/direct-upload.md](docs/direct-upload.md)). `filevora init --profile local-s3` writes a MinIO Compose file and does not start Docker. Postgres tables use `FILEVORA_DATABASE_SCHEMA` (default `filevora`).
 - **Descriptions.** Optional Gemini descriptions for images, video, audio, and PDFs. `describe` overrides `FILEVORA_DESCRIBE_FILES` (default off). Content is sent to Google only when a description runs. [docs/descriptions.md](docs/descriptions.md)
 - **Semantic search (experimental).** Optional natural-language search (`POST /files/semantic-search`, `files.semanticSearch`, MCP `semantic_search_files`) using `gemini-embedding-2` vectors stored in your host database. Shipped and tested, but excluded from the 1.0 semver stability promise (`minScore` default `0.65` is provisional). [docs/search.md](docs/search.md)
@@ -571,7 +572,7 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 | `manifest --json` | Print the same manifest. |
 | `config validate --json` | Resolve config and print it with secrets redacted. |
 | `doctor --json` | Run health checks. Exit code 1 when a required check fails. |
-| `mcp` | MCP stdio server: `manifest_lookup`, `validate_config`, `doctor`, `validate_list_query`, `descriptions_status`. Experimental: `--tenant`, `--principal`, `--owner`, `--scopes` set the server-side identity and scopes for the data tools (`list_files`, `get_usage`, `list_jobs`, ...; without a tenant they return `MCP_IDENTITY_REQUIRED`); `--authorize <module>` decides every data tool call; `--list-tools --json` prints the tools it would list. Tools never take `tenantId` or `env`. |
+| `mcp` | MCP stdio server (needs `@modelcontextprotocol/server`): `manifest_lookup`, `validate_config`, `doctor`, `validate_list_query`, `descriptions_status`. Experimental MCP data tools: `--tenant`, `--principal`, `--owner`, `--scopes read,write,delivery` set the server-side identity and scopes for the data tools (`list_files`, `get_file`, `create_text_file`, `trash_file`, `get_delivery_url`, ...; without a tenant they return `MCP_IDENTITY_REQUIRED`); `--authorize <module>` decides every data tool call; `--upload-root <dir>` enables `upload_local_file`; `--list-tools --json` prints the tools it would list. Tools never take `tenantId` or `env`. Unknown flags exit 1. [docs/mcp.md](docs/mcp.md) |
 | `migrate` | Create `filevora_assets` and `filevora_asset_versions`. Stored mode only. |
 | `cleanup [--dry-run] [--json]` | Run retention (and purge expired trash). `--tenant` selects the tenant. |
 | `trash purge-expired [--dry-run] [--json]` | Permanently delete trashed files whose `purge_after` has elapsed. `--tenant` selects the tenant. |
@@ -601,6 +602,7 @@ Start at [llms.txt](llms.txt). The manifest is the source of truth for routes, e
 - [docs/agents/capabilities.json](docs/agents/capabilities.json) — versioned manifest (exports, routes, env, errors, progress)
 - [docs/agents/capabilities.schema.json](docs/agents/capabilities.schema.json) — schema
 - [docs/agents/manifest.md](docs/agents/manifest.md) — how the manifest is generated
+- [docs/agents/mcp.md](docs/agents/mcp.md) — MCP server for AI agents (experimental data tools); full guide [docs/mcp.md](docs/mcp.md)
 - [docs/quickstart.md](docs/quickstart.md) — step-by-step setup
 - [docs/migrating-to-1.0.md](docs/migrating-to-1.0.md) — mechanical upgrade guide from `0.5.x` to `1.0`
 - [docs/compatibility.md](docs/compatibility.md) — runtimes, drivers, S3 test status, optional binaries
@@ -630,7 +632,7 @@ Start at [llms.txt](llms.txt). The manifest is the source of truth for routes, e
 ```bash
 npx filevora manifest --json
 npx filevora doctor --json
-npx filevora mcp
+npx filevora mcp --tenant <tenant-id> --scopes read
 ```
 
 ```ts

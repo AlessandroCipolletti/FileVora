@@ -53,7 +53,7 @@ React has no trash hooks — call `filevora/client` or HTTP from the host UI.
 - Pins: retention never trashes pinned; user may trash pinned; expired auto-purge ignores pin.
 - Derived files (transform `replace: false`, split, merge) are independent of source trash/restore.
 - Retention grace (`gracePeriodDays > 0`) moves candidates to trash with `trashReason=retention`.
-- Events: `file.trashed`, `file.restored`, `file.purged` (`schemaVersion: 1`). MCP: `list_files` `trashed` filter only — never trash/restore/purge/empty tools.
+- Events: `file.trashed`, `file.restored`, `file.purged` (`schemaVersion: 1`). MCP (experimental): `list_files` `trashed` filter (scope `read`), `trash_file` / `restore_file` for one file (scope `write`) — never purge, permanent delete, or empty-trash tools.
 - CLI: `filevora trash purge-expired`, `filevora trash stats`. Doctor: trash / trash-cleanup / trash-expired-backlog checks.
 
 ## Common mistakes

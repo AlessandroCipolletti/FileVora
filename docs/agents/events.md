@@ -16,6 +16,8 @@ Cursor-polled lifecycle outbox as a webhook alternative. Full guide: [docs/event
 
 At-least-once · ordered per tenant (settle window) · dedupe by event id · authorize `events.read` (also for the SSE stream). Terminal job events commit in the same transaction as the job row (and the file row where the worker owns it); see the call-site table in the full guide.
 
+Rows written during an MCP tool call (experimental MCP data tools) carry `payload.via: "mcp"`; webhook bodies never do ([details](../events.md#events-written-through-mcp)).
+
 Events are always written (webhook or not). When webhooks are configured, delivery is driven from the outbox; failures show up as `webhook` jobs. Retention: `FILEVORA_EVENTS_RETENTION_DAYS` (default 7). `filevora doctor` reports log size and oldest age.
 
 ## Do not

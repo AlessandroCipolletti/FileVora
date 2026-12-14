@@ -69,6 +69,16 @@ Every HLS request re-checks the file: a changed salt (`revokeUrls`, restore), a 
 
 With `hls.segmentDelivery: 'redirect'` (default) segments are `302` redirects to S3 presigned URLs valid `hls.segmentUrlTtlSeconds` (default 300 s); the same presigned caveat applies to those (below). `proxy` streams segments through Filevora and gives an instant cut-off. A `/content/:token` URL signed for the `hls` version answers `DELIVERY_NOT_FOUND`.
 
+## Delivery links through MCP (experimental)
+
+The MCP data tools ([docs/mcp.md](mcp.md#delivery-links), experimental) mint links only with the `delivery` scope: `get_delivery_url` (a signed `/content` URL, through `files.signUrl`) and `get_hls_url` (the HLS master URL, through `files.getHlsUrl`). Both run the `delivery.sign` operation through `authorize`, and the tenant is the MCP server's (stdio `--tenant`) or the authenticated principal's (HTTP), never a tool argument.
+
+- The TTL is capped by `FILEVORA_MCP_MAX_URL_TTL_SECONDS` (default 900, 30 to 86400), lower than the usual delivery TTL because the link passes through a model's context.
+- The base URL is `FILEVORA_PUBLIC_BASE_URL` (stdio) or the handler's `deliveryBaseUrl` (HTTP), never a request header. Without one the tools answer `INVALID_CONFIG`.
+- The links are ordinary delivery tokens: trash and `revokeUrls` end them, and a visibility change also ends a private HLS link, as described above.
+- The MCP process signs with its own `FILEVORA_SIGNING_SECRET`; the files handler that serves the link must hold the same key, or the link fails with `DELIVERY_BAD_SIGNATURE`.
+- No MCP tool returns a signed URL outside these two tools, and none revokes URLs.
+
 ## What a client receives
 
 Private assets: progress events, webhooks, and the versions route return signed `/content` URLs. The original is an S3 presigned URL instead of a raw object URL. A URL with no signature cannot read the object. Cold `GET /content` and `GET /public` read the object through S3, including `Range`.

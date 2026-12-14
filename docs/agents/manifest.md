@@ -10,6 +10,7 @@
 - env variables, from `envSchema`, with the default used when the variable is unset
 - error codes, from `ERROR_CATALOG`, including the cause and the first fix
 - the progress event fields, from `PROGRESS_EVENT_FIELDS`
+- the MCP tools, resources, and scopes (`catalog.mcp`), from `packages/filevora/src/mcp/catalog.ts`
 
 Feature status and the prose notes live in `docs/agents/capabilities.hand.json`. Change those there, then run:
 
@@ -35,4 +36,6 @@ import { readManifest } from 'filevora/manifest';
 - `validate_list_query` with an optional `query` object: checks `GET /files` filters against the server's configuration, without the database
 - `descriptions_status` (no arguments): whether Gemini descriptions can run with the server's configuration
 
-Data tools (experimental) act on the tenant the server is started with (`filevora mcp --tenant <id>` or `FILEVORA_MCP_TENANT`): `list_files`, `get_file`, `semantic_search_files`, `get_usage` (optional `ownerId` filter), `list_jobs`, `get_job`, `list_events`, `get_hls_info` (scope `read`, the default; results in `structuredContent` with an `outputSchema`, list pages capped by `FILEVORA_MCP_MAX_RESULTS`, file names, tags, attrs, descriptions, and event payloads returned only as capped data fields), and `retry_job`, `describe_file` (scope `write`). Without a tenant they answer [`MCP_IDENTITY_REQUIRED`](../errors/MCP_IDENTITY_REQUIRED.md). Since 1.6.0 no tool accepts `tenantId`, `ownerId` (except the `get_usage` filter), or `env`; passing one fails input validation.
+Over HTTP (`createFilesMcpHandler`) only `manifest_lookup` is served among them. The MCP data tools, resources, scopes, limits, and the HTTP handler are **experimental** (`mcpDataTools`) and documented in [docs/agents/mcp.md](mcp.md) (agent short form) and [docs/mcp.md](../mcp.md) (full guide, generated tool catalog). They act on the tenant the server is started with (`filevora mcp --tenant <id>` or `FILEVORA_MCP_TENANT`) or that the host's `authenticate` returns; without a tenant they answer [`MCP_IDENTITY_REQUIRED`](../errors/MCP_IDENTITY_REQUIRED.md). Since 1.6.0 no tool accepts `tenantId`, `ownerId` (except the `get_usage` filter), or `env`; passing one fails input validation.
+
+The manifest carries the whole MCP catalog in `catalog.mcp` (tools with scopes, annotations, input and output schemas; resources; scopes; limits; never-exposed operations). Read it with `manifest_lookup { "section": "catalog.mcp.tools" }`.

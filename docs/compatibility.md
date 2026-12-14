@@ -68,6 +68,17 @@ Filevora never registers providers, exporters, propagators, or context managers.
 
 `filevora mcp` serves MCP over stdio through the optional peer dependency `@modelcontextprotocol/server` (`^2.5.0`). MCP protocol revisions: 2026-07-28 and 2024-10-07…2025-11-25 (2024-10-07, 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25). Without the peer the package still imports; `filevora mcp` prints an install hint and exits 1.
 
+| Item | Supported | Notes |
+| --- | --- | --- |
+| `@modelcontextprotocol/server` | `^2.5.0` (optional peer dependency) | Loaded only by `filevora mcp` and `createFilesMcpHandler` (`filevora/mcp`, `createNextMcpHandlers`). Never installed by Filevora. The repository tests use the official SDK v2 client (`@modelcontextprotocol/client`) against both transports. |
+| Protocol `2026-07-28` | stdio and Streamable HTTP | Per-request negotiation (`server/discover`), no `initialize`, no sessions, no `ping`. |
+| Protocols `2024-10-07` to `2025-11-25` | stdio and Streamable HTTP | `initialize` negotiation and `ping`; HTTP is stateless (no protocol sessions; `GET` and `DELETE` answer 405). |
+| Node | same as the package (`>=22.13`) | The SDK itself needs Node 20 or later. |
+| Next.js | App Router | `createNextMcpHandlers` in a route file with `export const runtime = 'nodejs'`. |
+| Redis | 5 or later | HTTP rate and concurrency limits share budgets through `REDIS_URL`. |
+
+The MCP data tools, resources, scopes, limits, and the HTTP handler are experimental (`mcpDataTools`); see [docs/mcp.md](mcp.md#protocol-versions).
+
 ## Optional external services
 
 - **Google Gemini (`FILEVORA_GEMINI_API_KEY`):** optional and off by default. Required only for AI descriptions (`FILEVORA_DESCRIBE_FILES=true` or `describe: true`), description list filters (`q`, `descriptionStatus`, `hasDescription`), and semantic search (`POST /files/semantic-search`). Missing key returns `DESCRIPTION_NOT_CONFIGURED`.

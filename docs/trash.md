@@ -145,7 +145,7 @@ CLI:
 
 Doctor reports trash enabled / retention days, expired backlog (`DOCTOR_TRASH_EXPIRED_BACKLOG`), and warns when trash is enabled but this process will not auto-run cleanup (`DOCTOR_TRASH_CLEANUP`).
 
-MCP may list trash via `list_files` `trashed` filter. It never exposes purge or empty-trash tools.
+MCP (experimental, [docs/mcp.md](mcp.md)): `list_files` lists trash with the `trashed` filter (scope `read`); `trash_file` and `restore_file` move one file at a time (scope `write`, `authorize` operations `file.trash` / `file.restore`, the same events as HTTP plus `payload.via: "mcp"`). Purge, permanent delete, and empty trash are never MCP tools, in any scope.
 
 ## Recommended host UI
 

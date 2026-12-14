@@ -80,6 +80,19 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  examples/mcp-stdio:
+    dependencies:
+      '@modelcontextprotocol/server':
+        specifier: ^2.5.0
+        version: 2.5.0
+      filevora:
+        specifier: workspace:*
+        version: link:../../packages/filevora
+    devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: ^2.5.0
+        version: 2.5.0
+
   examples/nestjs-minimal:
     dependencies:
       filevora:

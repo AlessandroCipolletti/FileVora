@@ -199,7 +199,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   ],
   library_methods: ['libraryMethods'],
   test_helpers: ['testHelpers'],
-  mcp: ['mcpServer'],
+  mcp: ['mcpServer', 'mcpDataTools'],
   observability: ['observability'],
 };
 

@@ -481,6 +481,7 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'semanticSearch',
     'hlsOutput',
     'observability',
+    'mcpDataTools',
   ]);
   for (const [id, status] of Object.entries(manifest.features)) {
     if (status === 'tested')

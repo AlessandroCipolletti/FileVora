@@ -51,7 +51,8 @@
     "aiDiagnostics",
     "semanticSearch",
     "hlsOutput",
-    "observability"
+    "observability",
+    "mcpDataTools"
   ],
   "capability_requirements": {
     "video_processing": ["ffmpeg"],
@@ -98,6 +99,11 @@
     {
       "id": "distributed-postgres",
       "path": "examples/distributed-postgres",
+      "status": "supported"
+    },
+    {
+      "id": "mcp-stdio",
+      "path": "examples/mcp-stdio",
       "status": "supported"
     }
   ],

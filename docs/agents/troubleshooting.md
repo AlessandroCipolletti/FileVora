@@ -8,6 +8,8 @@
 
 Observability (experimental) doctor codes (`DOCTOR_OTEL_API`, `DOCTOR_OTEL_PROVIDERS`, `DOCTOR_OTEL_WORKER_SETUP`, `DOCTOR_OTEL_SETUP_MODULE`, `DOCTOR_OTEL_DOUBLE_SETUP`), the `FILEVORA_TELEMETRY_SETUP` process warning, and traces that stop at the queue are explained in [docs/observability.md](../observability.md#troubleshooting) and [doctor.md](doctor.md).
 
+MCP server (experimental data tools) errors (`MCP_IDENTITY_REQUIRED`: configure `--tenant` / `FILEVORA_MCP_TENANT`, never pass `tenantId`; the `... is not accepted` input-validation error for 1.5-style `tenantId` / `env` arguments; `RATE_LIMITED`; HTTP 401/403/405/413/415 from `createFilesMcpHandler`) and doctor codes (`DOCTOR_MCP_SDK`, `DOCTOR_MCP_SCOPES`, `DOCTOR_MCP_DELIVERY_BASE_URL`, `DOCTOR_MCP_UPLOAD_ROOT`) are explained in [docs/mcp.md](../mcp.md#troubleshooting), [mcp.md](mcp.md), and [doctor.md](doctor.md).
+
 HLS output (experimental) errors (`HLS_UNSUPPORTED_SOURCE`, `DELIVERY_NOT_FOUND` on HLS URLs, `DOCTOR_FFMPEG_HLS`, `DOCTOR_HLS_LIMITS`, `DOCTOR_HLS_SCHEMA`) are explained in [docs/hls.md](../hls.md#troubleshooting) (doctor codes under [Requirements](../hls.md#requirements)) and in [hls.md](hls.md).
 
 `filevora doctor --json` reports Node, config, S3, the host database, Redis, FFmpeg, libwebp, pdftoppm, trash backlog, jobs/events health (failed/stuck/lost, Redis failed set, event-log age), and webhook delivery failures. A missing FFmpeg, libwebp encoder, or pdftoppm is a warning. `ok` stays true when every required check passed. Video posters then use Sharp. Normalize skips the page-1 PNG, and a `pdf.pages` job fails with `PROCESSOR_UNAVAILABLE`, while text extraction still runs.

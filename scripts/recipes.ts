@@ -67,6 +67,7 @@ const RECIPES: Recipe[] = [
     args: ['--check'],
   },
   { id: 's3-compatible', entry: 'examples/s3-compatible/run.ts', args: [] },
+  { id: 'mcp-stdio', entry: 'examples/mcp-stdio/run.ts', args: [] },
   {
     id: 'distributed-postgres',
     entry: 'examples/distributed-postgres/run.ts',

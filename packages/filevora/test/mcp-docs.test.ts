@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -491,4 +491,181 @@ test('docs/stability.md safe-default rows agree with the code defaults', () => {
     checked += 1;
   }
   assert.ok(checked >= 30, `checked ${checked} rows`);
+});
+
+/** Repository Markdown and agent index files an agent may read. */
+function agentFacingDocs(): Array<{ file: string; text: string }> {
+  const files = [
+    'README.md',
+    'AGENTS.md',
+    'llms.txt',
+    'llms-full.txt',
+    ...listMarkdown('docs'),
+    ...listMarkdown('skills'),
+    ...listMarkdown('examples'),
+  ];
+  return files.map((file) => ({
+    file,
+    text: readFileSync(path.join(REPO, file), 'utf8'),
+  }));
+}
+
+function listMarkdown(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(path.join(REPO, dir), {
+    withFileTypes: true,
+  })) {
+    const rel = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules') continue;
+      out.push(...listMarkdown(rel));
+    } else if (entry.name.endsWith('.md')) out.push(rel);
+  }
+  return out;
+}
+
+/** The `## Migrating from 1.5` section of docs/mcp.md (it may show the old calls). */
+function withoutMigrationSection(file: string, text: string): string {
+  if (file !== path.join('docs', 'mcp.md')) return text;
+  const start = text.indexOf('\n## Migrating from 1.5');
+  if (start < 0) return text;
+  const next = text.indexOf('\n## ', start + 1);
+  return text.slice(0, start) + (next < 0 ? '' : text.slice(next));
+}
+
+test('docs/agents/mcp.md names every MCP tool and the identity rule', () => {
+  const doc = readFileSync(path.join(REPO, 'docs/agents/mcp.md'), 'utf8');
+  assert.match(doc, /^# MCP server \(experimental data tools\)/m);
+  for (const spec of MCP_TOOL_SPECS)
+    assert.ok(
+      doc.includes(`\`${spec.name}\``),
+      `docs/agents/mcp.md names ${spec.name}`,
+    );
+  assert.match(doc, /MCP_IDENTITY_REQUIRED/);
+  assert.match(doc, /Never try to pass `tenantId`/);
+  assert.match(doc, /--tenant/);
+});
+
+test('docs/mcp.md documents the migration, limits, and Redis fallback', () => {
+  const doc = readFileSync(path.join(REPO, 'docs/mcp.md'), 'utf8');
+  assert.match(doc, /^## Migrating from 1\.5$/m);
+  assert.ok(
+    doc.includes(
+      'There is no compatibility mode: the model can never choose the tenant or the configuration.',
+    ),
+  );
+  for (const needle of [
+    'MCP_IDENTITY_REQUIRED',
+    'FILEVORA_MCP_LIMITS_ON_REDIS_ERROR',
+    'filevora.mcp.limit.unavailable',
+    'errors/RATE_LIMITED.md',
+    'errors/MCP_IDENTITY_REQUIRED.md',
+  ])
+    assert.ok(doc.includes(needle), `docs/mcp.md mentions ${needle}`);
+  // Every env variable of the limits table is documented.
+  for (const key of MCP_LIMITS_SPEC.env)
+    assert.ok(doc.includes(`\`${key}\``), `docs/mcp.md documents ${key}`);
+  // The exact removed-argument and identity messages agents will see.
+  assert.ok(
+    doc.includes(ERROR_CATALOG.MCP_IDENTITY_REQUIRED.message),
+    'identity message',
+  );
+  assert.ok(
+    doc.includes(
+      'tenantId, ownerId and env are not tool arguments since Filevora 1.6.0; configure the server (see docs/errors/MCP_IDENTITY_REQUIRED.md).',
+    ),
+  );
+  // The unknown-flag message is the CLI's.
+  assert.throws(
+    () => parseMcpArgs(['--tenat', 'acme']),
+    (error: Error) => {
+      assert.ok(doc.includes(error.message), error.message);
+      return true;
+    },
+  );
+});
+
+test('no doc tells agents to pass tenantId or env to MCP tools, or misstates the dependency', () => {
+  const hits: string[] = [];
+  for (const { file, text } of agentFacingDocs()) {
+    if (file === path.join('docs', 'errors', 'MCP_IDENTITY_REQUIRED.md'))
+      continue;
+    const body = withoutMigrationSection(file, text);
+    for (const [index, line] of body.split('\n').entries()) {
+      const where = `${file}:${index + 1}`;
+      if (
+        !/\bMCP\b|filevora mcp|_files\b|\b(?:list_jobs|get_job|retry_job|get_usage|list_events|get_hls_info)\b/i.test(
+          line,
+        )
+      )
+        continue;
+      // A tool call or argument list that carries tenantId or env.
+      if (/"tenantId"\s*:|\{\s*tenantId\b|\btenantId\s*\(required\)/.test(line))
+        hits.push(`${where} passes tenantId`);
+      if (/"env"\s*:\s*\{/.test(line) && /"arguments"/.test(line))
+        hits.push(`${where} passes env`);
+      if (
+        /deprecated[^\n]{0,80}tenantId|refused in production|removed in 2\.0/i.test(
+          line,
+        )
+      )
+        hits.push(
+          `${where} describes a deprecation window that does not exist`,
+        );
+      if (/does not add (?:a|any) dependenc|no extra dependenc/i.test(line))
+        hits.push(`${where} says MCP adds no dependency`);
+    }
+  }
+  assert.deepEqual(hits, []);
+});
+
+test('docs/mcp.md client configs start a valid filevora mcp with identity flags and env-only configuration', () => {
+  const doc = readFileSync(path.join(REPO, 'docs/mcp.md'), 'utf8');
+  const start = doc.indexOf('\n## Configure an MCP client (stdio)');
+  const end = doc.indexOf('\n## ', start + 1);
+  assert.ok(start > 0 && end > start);
+  const section = doc.slice(start, end);
+  const blocks = [...section.matchAll(/```json\n([\s\S]*?)```/g)].map(
+    (match) =>
+      JSON.parse(match[1]!) as {
+        mcpServers: Record<
+          string,
+          { command: string; args: string[]; env: Record<string, string> }
+        >;
+      },
+  );
+  assert.ok(
+    blocks.length >= 3,
+    'the .mcp.json, Claude Desktop, and Cursor configs',
+  );
+  for (const block of blocks) {
+    const server = block.mcpServers.filevora!;
+    const args =
+      server.command === 'npx' ? server.args.slice(1) : server.args.slice();
+    if (server.command === 'npx') assert.equal(server.args[0], 'filevora');
+    else assert.match(server.command, /node_modules\/\.bin\/filevora$/);
+    assert.equal(args[0], 'mcp');
+    // The flags parse, and the identity is a flag, never a secret in args.
+    const flags = parseMcpArgs(args.slice(1));
+    assert.ok(flags.tenant, 'every config sets --tenant');
+    assert.ok(!args.some((arg) => /:\/\/|SECRET|PASSWORD/i.test(arg)));
+    for (const key of Object.keys(server.env))
+      assert.ok(key in ENV_OPTION_MAP, `${key} is a Filevora variable`);
+  }
+  // The `claude mcp add` command passes the same flags after `--`.
+  const add =
+    /claude mcp add filevora[\s\S]*?-- npx filevora mcp ([^\n`]+)/.exec(
+      section,
+    );
+  assert.ok(add, 'claude mcp add example');
+  assert.ok(parseMcpArgs(add[1]!.trim().split(/\s+/)).tenant);
+});
+
+test('docs mount the MCP endpoint for every method, so GET and DELETE reach the 405', () => {
+  const hits: string[] = [];
+  for (const { file, text } of agentFacingDocs())
+    for (const [index, line] of text.split('\n').entries())
+      if (/\.post\(\s*['"]\/(?:api\/)?mcp['"]/.test(line))
+        hits.push(`${file}:${index + 1}`);
+  assert.deepEqual(hits, []);
 });
