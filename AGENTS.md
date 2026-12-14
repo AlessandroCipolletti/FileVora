@@ -50,7 +50,8 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 
 ## Layout
 
-- `packages/filevora` is the only published package. Public imports are `filevora/server`, `filevora/client`, `filevora/http`, `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/react`, `filevora/worker`, `filevora/types`, `filevora/testing`, and `filevora/manifest`.
+- `packages/filevora` is the only published package. Public imports are `filevora/server`, `filevora/client`, `filevora/http`, `filevora/next`, `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/react`, `filevora/worker`, `filevora/types`, `filevora/testing`, `filevora/manifest`, and the experimental `filevora/mcp` ([ADR 0038](adr/0038-mcp-server.md)).
+- The MCP tool, resource, scope, and limit catalog is pure data in `packages/filevora/src/mcp/catalog.ts`. The manifest (`catalog.mcp`) and the generated region of `docs/mcp.md` come from it through `pnpm manifest`; `packages/filevora/test/mcp-docs.test.ts` checks they agree. A new `filevora mcp` flag goes into both `parseMcpArgs` and `MCP_TRANSPORTS.stdio.flags`.
 - `src/client` must not import Node built-ins, `sharp`, or cloud SDKs. `packages/filevora/test/foundations.test.ts` bundles the source and the Vite output with esbuild to enforce that.
 - Do not point `new URL('./file.js', import.meta.url)` at a local module. Vite rewrites that into an inlined asset. The worker child path is `path.join(dirname, 'child.js')` so `dist/worker/child.js` stays a real file.
 - Processing progress is SSE consumed with `fetch`, so the host `Authorization` header is preserved. Polling is the fallback. Do not store signed URLs in the resume store. `history()` refetches them. See `adr/0017-processing-progress-channel.md` and `adr/0018-upload-history-storage.md`.
@@ -60,7 +61,7 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 - Architecture choices live in `adr/`. Change a decision with a new ADR, not a silent edit.
 - Public API boundary, semver rules, deprecation policy, migration guarantees, and audited safe defaults live in [docs/stability.md](docs/stability.md) ([ADR 0032](adr/0032-stability-policy.md)).
 - Public environment variables are unified under `FILEVORA_*` (with `REDIS_URL` as the sole exception); HTTP routes use `/uploads/*` and `/files/*` ([ADR 0027](adr/0027-configuration-surface-1.0.md), [ADR 0028](adr/0028-public-naming-and-routes-1.0.md)).
-- Experimental features (`semanticSearch`, `aiDiagnostics`, `hlsOutput`) are shipped and tested, marked `"experimental": true` in `docs/agents/capabilities.json`, and excluded from the 1.0 semver stability promise ([ADR 0030](adr/0030-experimental-features.md)).
+- Experimental features (`semanticSearch`, `aiDiagnostics`, `hlsOutput`, `observability`, and `mcpDataTools`) are shipped and tested, marked `"experimental": true` in `docs/agents/capabilities.json`, and excluded from the 1.0 semver stability promise ([ADR 0030](adr/0030-experimental-features.md)).
 
 ## Rules that tests enforce
 

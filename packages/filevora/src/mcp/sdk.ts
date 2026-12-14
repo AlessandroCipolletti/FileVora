@@ -24,6 +24,15 @@ export function mcpSdkInstallHint(): string {
   return MCP_SDK_INSTALL_HINT;
 }
 
+/**
+ * The optional peer's package name and range, for the manifest
+ * (`catalog.mcp.sdk`). A function for the same reason as `mcpSdkInstallHint`:
+ * the package name stays in this module's `dist` file.
+ */
+export function mcpSdkPeer(): { package: string; peerRange: string } {
+  return { package: MCP_SDK_PACKAGE, peerRange: MCP_SDK_PEER_RANGE };
+}
+
 export interface McpSdk {
   server: typeof import('@modelcontextprotocol/server');
   stdio: typeof import('@modelcontextprotocol/server/stdio');

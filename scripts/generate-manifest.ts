@@ -19,6 +19,7 @@ import {
   buildWebhookBodySchema,
   renderEnvTable,
   renderErrorsTable,
+  renderMcpTables,
   renderRestApiTable,
   renderTelemetryTables,
 } from './build-schemas.ts';
@@ -213,6 +214,16 @@ const nextTelemetryRef = replaceMarked(
   ),
 );
 
+const mcpDocPath = path.join(root, 'docs/mcp.md');
+const currentMcpDoc = readFileSync(mcpDocPath, 'utf8');
+const nextMcpDoc = replaceMarked(
+  currentMcpDoc,
+  'mcp-tools',
+  renderMcpTables(
+    (manifest.catalog as { mcp: Parameters<typeof renderMcpTables>[0] }).mcp,
+  ),
+);
+
 const check = process.argv.includes('--check');
 if (check) {
   const stale = generatedFiles
@@ -228,6 +239,7 @@ if (check) {
   if (currentConfigDoc !== nextConfigDoc) stale.push('docs/configuration.md');
   if (currentTelemetryRef !== nextTelemetryRef)
     stale.push('docs/reference/telemetry.md');
+  if (currentMcpDoc !== nextMcpDoc) stale.push('docs/mcp.md');
   if (stale.length > 0) {
     process.stderr.write(
       `Generated manifest, schemas, reference docs, or README regions are out of date: ${stale.join(', ')}. Run pnpm manifest.\n`,
@@ -246,4 +258,5 @@ if (check) {
     writeFileSync(configDocPath, nextConfigDoc);
   if (currentTelemetryRef !== nextTelemetryRef)
     writeFileSync(telemetryRefPath, nextTelemetryRef);
+  if (currentMcpDoc !== nextMcpDoc) writeFileSync(mcpDocPath, nextMcpDoc);
 }

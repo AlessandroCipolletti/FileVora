@@ -8,9 +8,27 @@ import {
   envSchema,
   type EnvVarKey,
   filesOptionsSchema,
+  MCP_SCOPES,
 } from '../config/schema.js';
 import { ERROR_CATALOG } from '../errors/catalog.js';
 import { HTTP_ROUTES } from '../http/route-table.js';
+import {
+  MCP_ERROR_CODES,
+  MCP_IDENTITY_REQUIRED_PREFIX,
+  MCP_LIMITS_SPEC,
+  MCP_NEVER_EXPOSED,
+  MCP_PROTOCOL_VERSIONS,
+  MCP_REMOVED_ARGUMENT_HINT,
+  MCP_REMOVED_ARGUMENTS,
+  MCP_RESOURCE_SPECS,
+  MCP_SCOPE_DESCRIPTIONS,
+  MCP_SERVER_NAME,
+  MCP_SHARED_OUTPUT_SCHEMAS,
+  MCP_TOOL_SPECS,
+  MCP_TRANSPORTS,
+  toolSpecs,
+} from '../mcp/catalog.js';
+import { mcpSdkPeer } from '../mcp/sdk.js';
 import { PROGRESS_EVENT_FIELDS } from '../progress/event.js';
 import {
   TELEMETRY_ATTRIBUTES,
@@ -242,6 +260,105 @@ function telemetryCatalog(): Record<string, unknown> {
   };
 }
 
+const MCP_SCHEMA_REF_PREFIX = '#/catalog/mcp/schemas/';
+
+/**
+ * A tool's output schema with every shared fragment (`MCP_SHARED_OUTPUT_SCHEMAS`,
+ * matched by identity) replaced by a `$ref` into `catalog.mcp.schemas`, so the
+ * manifest lists `FileDetail`, `FileSummary`, and `Job` once.
+ */
+function withSchemaRefs(value: unknown): unknown {
+  for (const [name, schema] of Object.entries(MCP_SHARED_OUTPUT_SCHEMAS)) {
+    if (value === schema) return { $ref: `${MCP_SCHEMA_REF_PREFIX}${name}` };
+  }
+  if (Array.isArray(value)) return value.map(withSchemaRefs);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, withSchemaRefs(item)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * The MCP catalog as plain JSON (ADR 0038): tools with scopes, operations,
+ * annotations, and input/output schemas, resources, scopes, identity rules,
+ * transports, limits, error codes, and the never-exposed list, all from
+ * `src/mcp/catalog.ts`. The diagnostic tools and the stdio transport are
+ * stable (`mcpServer`); everything marked `experimental` belongs to
+ * `mcpDataTools` (ADR 0030).
+ */
+function mcpCatalog(): Record<string, unknown> {
+  const sdk = mcpSdkPeer();
+  return {
+    experimental: true,
+    features: { stable: 'mcpServer', experimental: 'mcpDataTools' },
+    serverName: MCP_SERVER_NAME,
+    protocolVersions: {
+      modern: [...MCP_PROTOCOL_VERSIONS.modern],
+      legacy: [...MCP_PROTOCOL_VERSIONS.legacy],
+    },
+    sdk: { package: sdk.package, peerRange: sdk.peerRange, optional: true },
+    transports: MCP_TRANSPORTS,
+    identity: {
+      stdio: {
+        flags: ['--tenant', '--principal', '--owner'],
+        env: [
+          'FILEVORA_MCP_TENANT',
+          'FILEVORA_MCP_PRINCIPAL',
+          'FILEVORA_MCP_OWNER',
+        ],
+        defaultPrincipal: ENV_OPTION_MAP.FILEVORA_MCP_PRINCIPAL.default,
+      },
+      http: { callback: 'authenticate', unauthenticatedStatus: 401 },
+      missingErrorCode: 'MCP_IDENTITY_REQUIRED',
+      listedDescriptionPrefix: MCP_IDENTITY_REQUIRED_PREFIX.trim(),
+      removedArguments: [...MCP_REMOVED_ARGUMENTS],
+      removedArgumentHint: MCP_REMOVED_ARGUMENT_HINT,
+    },
+    scopes: MCP_SCOPES.map((scope) => ({
+      name: scope,
+      default: scope === ENV_OPTION_MAP.FILEVORA_MCP_SCOPES.default,
+      description: MCP_SCOPE_DESCRIPTIONS[scope],
+      tools: toolSpecs({ mode: 'data', scopes: [scope], uploadRoot: true }).map(
+        (spec) => spec.name,
+      ),
+      resources: MCP_RESOURCE_SPECS.filter((spec) => spec.scope === scope).map(
+        (spec) => spec.uri,
+      ),
+    })),
+    limits: MCP_LIMITS_SPEC,
+    errorCodes: MCP_ERROR_CODES,
+    schemas: MCP_SHARED_OUTPUT_SCHEMAS,
+    tools: MCP_TOOL_SPECS.map((spec) => ({
+      name: spec.name,
+      title: spec.title,
+      description: spec.description,
+      mode: spec.mode,
+      stability: spec.mode === 'diag' ? 'stable' : 'experimental',
+      scope: spec.scope,
+      operation: spec.operation,
+      transports: [...spec.transports],
+      experimental: spec.experimental,
+      ...(spec.long ? { long: true } : {}),
+      ...(spec.requiresUploadRoot ? { requiresUploadRoot: true } : {}),
+      annotations: spec.annotations,
+      inputSchema: spec.inputSchema,
+      ...(spec.outputSchema
+        ? { outputSchema: withSchemaRefs(spec.outputSchema) }
+        : {}),
+    })),
+    resources: MCP_RESOURCE_SPECS.map((spec) => ({
+      ...spec,
+      stability: spec.experimental ? 'experimental' : 'stable',
+    })),
+    neverExposed: {
+      tools: [...MCP_NEVER_EXPOSED.tools],
+      operations: [...MCP_NEVER_EXPOSED.operations],
+    },
+  };
+}
+
 export function buildManifest(hand: ManifestHand): Record<string, unknown> {
   const allowedStatuses = new Set<string>(FEATURE_STATUSES);
   for (const [feature, status] of Object.entries(hand.features)) {
@@ -337,6 +454,7 @@ export function buildManifest(hand: ManifestHand): Record<string, unknown> {
       })),
       progress: PROGRESS_EVENT_FIELDS,
       telemetry: telemetryCatalog(),
+      mcp: mcpCatalog(),
     },
   };
 }

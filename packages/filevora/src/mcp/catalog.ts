@@ -378,6 +378,20 @@ const FILE_DETAIL = {
   required: Object.keys(FILE_DETAIL_PROPERTIES),
   additionalProperties: false,
 } as const;
+/**
+ * Output fragments shared by several tools. The manifest (`catalog.mcp.schemas`)
+ * lists each once and points at it with `$ref`
+ * (`#/catalog/mcp/schemas/<name>`) wherever a tool's `outputSchema` uses this
+ * exact object; the servers always send the inlined schema.
+ */
+export const MCP_SHARED_OUTPUT_SCHEMAS: Readonly<
+  Record<'FileSummary' | 'FileDetail' | 'Job', JsonSchemaObject>
+> = {
+  FileSummary: FILE_SUMMARY as unknown as JsonSchemaObject,
+  FileDetail: FILE_DETAIL as unknown as JsonSchemaObject,
+  Job: JOB as unknown as JsonSchemaObject,
+};
+
 /** `{ file: McpFileDetail }`: the result of `get_file` and of the file write tools. */
 const FILE_RESULT: JsonSchemaObject = {
   type: 'object',
@@ -391,7 +405,7 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
     name: 'manifest_lookup',
     title: 'Look up the Filevora manifest',
     description:
-      'Read the Filevora capability manifest, or one catalog section.',
+      'Read the Filevora capability manifest, or one section of it by dotted path (for example catalog.errors or catalog.mcp.tools). Without a section the whole manifest is returned, which is large (well over 100 KB of JSON): prefer a section.',
     mode: 'diag',
     scope: null,
     operation: null,
@@ -405,7 +419,7 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
           type: 'string',
           maxLength: 200,
           description:
-            'catalog.exports, catalog.endpoints, catalog.env, catalog.errors, catalog.progress, or features',
+            'A dotted path such as features, catalog.exports, catalog.endpoints, catalog.config, catalog.env, catalog.errors, catalog.progress, catalog.telemetry, catalog.mcp, or catalog.mcp.tools',
         },
       },
       additionalProperties: false,
@@ -1392,6 +1406,105 @@ export const MCP_NEVER_EXPOSED: {
     'delivery.revoke',
   ],
 };
+
+/** What each scope grants (D8). Order = `MCP_SCOPES` (`config/schema.ts`). */
+export const MCP_SCOPE_DESCRIPTIONS: Readonly<Record<McpScope, string>> = {
+  read: 'List, get, and search files; usage; jobs and events (read); file resources. The default scope.',
+  write:
+    'Create text files, import from URL, upload from the upload root (stdio), tags, attrs, visibility, trash and restore, retry and reprocess, descriptions.',
+  delivery:
+    'Mint short-lived delivery links. Separate because a link is a bearer credential that can leave the conversation.',
+};
+
+/**
+ * The two transports (D2, D4, D15, D21). Pure data for the manifest; the
+ * HTTP handler reads its defaults from here.
+ */
+export const MCP_TRANSPORTS = {
+  stdio: {
+    entry: 'filevora mcp',
+    stability: 'stable',
+    framing: 'newline-delimited JSON-RPC 2.0',
+    flags: [
+      '--tenant',
+      '--principal',
+      '--owner',
+      '--scopes',
+      '--authorize',
+      '--upload-root',
+      '--list-tools',
+      '--json',
+      '--help',
+    ],
+    identity: 'server-configured',
+    limits: 'memory',
+  },
+  http: {
+    entry: 'filevora/mcp',
+    factory: 'createFilesMcpHandler',
+    stability: 'experimental',
+    methods: ['POST'],
+    sessions: false,
+    legacy: 'stateless',
+    identity: 'authenticate',
+    maxBodyBytes: { default: 1_048_576, max: 64 * 1_048_576 },
+    protectedResourceMetadataPath: '/.well-known/oauth-protected-resource',
+    batchRevisions: ['2025-03-26', '2024-11-05', '2024-10-07'],
+    limits: 'redis',
+  },
+} as const;
+
+/**
+ * The limits design (D16). Pure data for the manifest; `limits.ts` takes its
+ * defaults and key prefix from here.
+ */
+export const MCP_LIMITS_SPEC = {
+  env: [
+    'FILEVORA_MCP_RATE_LIMIT_PER_MINUTE',
+    'FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS',
+    'FILEVORA_MCP_MAX_RESULTS',
+    'FILEVORA_MCP_LIMITS_ON_REDIS_ERROR',
+  ],
+  errorCode: 'RATE_LIMITED',
+  key: 'sha256(tenantId NUL principalId), first 32 hex characters',
+  windowMs: 60_000,
+  http: {
+    store: 'redis',
+    shared: true,
+    keyPrefix: 'filevora:mcp:',
+    keys: {
+      rate: 'filevora:mcp:rl:{<key>}',
+      concurrency: 'filevora:mcp:cc:{<key>}',
+    },
+    leaseMs: 60_000,
+    renewMs: 20_000,
+    timeoutMs: 250,
+    circuitMs: 5_000,
+    onRedisError: 'allow',
+    minRedisVersion: '5',
+  },
+  stdio: { store: 'memory', shared: false },
+} as const;
+
+/** Error codes the MCP layer itself returns (service codes pass through unchanged). */
+export const MCP_ERROR_CODES: ReadonlyArray<{ code: string; when: string }> = [
+  {
+    code: 'MCP_IDENTITY_REQUIRED',
+    when: 'A data tool was called on a stdio server without a configured tenant.',
+  },
+  {
+    code: 'RATE_LIMITED',
+    when: 'The principal is over rateLimitPerMinute or maxConcurrentOperations, or the limit store is down with onRedisError=deny.',
+  },
+  {
+    code: 'FORBIDDEN',
+    when: 'authorize() denied or threw, policy() threw a non-Filevora error, or an upload_local_file path is outside the upload root or not an allowed regular file.',
+  },
+  {
+    code: 'CANCELLED',
+    when: 'The client cancelled the call.',
+  },
+];
 
 /**
  * The catalog entries a server registers. `diag` tools are always selected; a

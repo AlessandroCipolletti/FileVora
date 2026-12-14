@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { fail } from '../errors/error.js';
+import { MCP_LIMITS_SPEC } from './catalog.js';
 
 /**
  * MCP limits (ADR 0038, D16): calls per minute and concurrent long
@@ -147,12 +148,12 @@ export function limitKeyHash(key: McpLimitKey): string {
 
 /** Rate key (a hash with fields `w`, `c`, `p`); `{…}` is a Redis Cluster hash tag. */
 export function rateKey(key: McpLimitKey): string {
-  return `filevora:mcp:rl:{${limitKeyHash(key)}}`;
+  return `${MCP_LIMITS_SPEC.http.keyPrefix}rl:{${limitKeyHash(key)}}`;
 }
 
 /** Concurrency key (a sorted set of lease ids scored by expiry, ms). */
 export function concurrencyKey(key: McpLimitKey): string {
-  return `filevora:mcp:cc:{${limitKeyHash(key)}}`;
+  return `${MCP_LIMITS_SPEC.http.keyPrefix}cc:{${limitKeyHash(key)}}`;
 }
 
 const NOOP_LEASE: McpLease = Object.freeze({ release: async () => {} });
@@ -166,7 +167,7 @@ export function noopLimiter(): McpLimiter {
   };
 }
 
-const MINUTE_MS = 60_000;
+const MINUTE_MS = MCP_LIMITS_SPEC.windowMs;
 
 /** Whole seconds (at least 1) until `ms` milliseconds have passed. */
 function seconds(ms: number): number {
@@ -359,11 +360,11 @@ class LimitStoreTimeout extends Error {
  */
 export function createRedisLimiter(options: RedisLimiterOptions): McpLimiter {
   const limits = options.limits;
-  const leaseMs = options.leaseMs ?? 60_000;
-  const renewMs = options.renewMs ?? 20_000;
+  const leaseMs = options.leaseMs ?? MCP_LIMITS_SPEC.http.leaseMs;
+  const renewMs = options.renewMs ?? MCP_LIMITS_SPEC.http.renewMs;
   const windowMs = options.windowMs ?? MINUTE_MS;
-  const timeoutMs = options.timeoutMs ?? 250;
-  const circuitMs = options.circuitMs ?? 5_000;
+  const timeoutMs = options.timeoutMs ?? MCP_LIMITS_SPEC.http.timeoutMs;
+  const circuitMs = options.circuitMs ?? MCP_LIMITS_SPEC.http.circuitMs;
   const connectTimeoutMs = options.connectTimeoutMs ?? 1_000;
   const connectionName = options.connectionName ?? MCP_LIMITER_CONNECTION_NAME;
 

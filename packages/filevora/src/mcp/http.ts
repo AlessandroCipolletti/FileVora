@@ -6,11 +6,12 @@ import {
 import { createRequestId, fail } from '../errors/error.js';
 import type { Files } from '../server/index.js';
 import type { FileOperation, Principal, UploadPolicy } from '../types/index.js';
-import type {
-  McpScope,
-  McpToolAnnotations,
-  McpToolMode,
-  McpTransportKind,
+import {
+  MCP_TRANSPORTS,
+  type McpScope,
+  type McpToolAnnotations,
+  type McpToolMode,
+  type McpTransportKind,
 } from './catalog.js';
 import { telemetryFor } from '../telemetry/index.js';
 import {
@@ -152,12 +153,13 @@ export type McpHttpHandler = ((request: Request) => Promise<Response>) & {
   close(): Promise<void>;
 };
 
-const DEFAULT_MAX_BODY_BYTES = 1_048_576;
-const MAX_BODY_BYTES_LIMIT = 64 * 1_048_576;
+// Defaults and fixed values live in the catalog (`catalog.mcp.transports.http` in the manifest).
+const DEFAULT_MAX_BODY_BYTES = MCP_TRANSPORTS.http.maxBodyBytes.default;
+const MAX_BODY_BYTES_LIMIT = MCP_TRANSPORTS.http.maxBodyBytes.max;
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
-const WELL_KNOWN = '/.well-known/oauth-protected-resource';
+const WELL_KNOWN = MCP_TRANSPORTS.http.protectedResourceMetadataPath;
 /** Revisions whose Streamable HTTP transport accepts JSON-RPC batches (2025-06-18 removed them). */
-const BATCH_REVISIONS = new Set(['2025-03-26', '2024-11-05', '2024-10-07']);
+const BATCH_REVISIONS = new Set<string>(MCP_TRANSPORTS.http.batchRevisions);
 
 type HttpState = { runtime: McpRuntime };
 
