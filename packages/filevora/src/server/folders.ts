@@ -15,6 +15,7 @@ import {
   recordSystemEventRow,
 } from '../webhooks/notify.js';
 import { assertFolderName } from './folder-name.js';
+import { decodeListCursor, encodeParentListCursor } from './list-cursor.js';
 import type { RequestContext } from './request-context.js';
 
 /** Depth is 1-based from the root. The 32nd nested folder is allowed. */
@@ -168,6 +169,16 @@ async function loadFolder(
     `SELECT ${FOLDER_COLUMNS} FROM filevora_folders WHERE id = ? AND tenant_id = ?`,
     [id, tenantId],
   );
+}
+
+/** Missing and other-tenant folder ids are FOLDER_NOT_FOUND. A trashed row still exists. */
+export async function requireFolderInTenant(
+  sql: Sql,
+  tenantId: string,
+  folderId: string,
+): Promise<void> {
+  const folder = await loadFolder(sql, tenantId, folderId);
+  if (!folder) throw fail('FOLDER_NOT_FOUND');
 }
 
 function toFolderRecord(row: FolderRow): FolderRecord {
@@ -383,7 +394,7 @@ export async function listFolders(
   const last = page.at(-1);
   const nextCursor =
     rows.length > query.limit && last
-      ? encodeFolderCursor(query.token, last.name, last.id)
+      ? encodeParentListCursor(query.token, last.name, last.id)
       : null;
   return { items: page.map(toFolderRecord), nextCursor };
 }
@@ -521,50 +532,7 @@ function parseFolderList(input: ListFoldersInput): ParsedFolderList {
     token: parent,
     parentId,
     limit,
-    cursor: input.cursor ? decodeFolderCursor(input.cursor, parent) : null,
+    cursor: input.cursor ? decodeListCursor(input.cursor, parent) : null,
     trashed,
   };
-}
-
-function encodeFolderCursor(parent: string, value: string, id: string): string {
-  return Buffer.from(JSON.stringify({ parent, value, id }), 'utf8').toString(
-    'base64url',
-  );
-}
-
-function decodeFolderCursor(
-  cursor: string,
-  parent: string,
-): { value: string; id: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-  } catch {
-    throw fail('LIST_QUERY_INVALID', {
-      message: 'cursor is not a pagination cursor from this list.',
-    });
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw fail('LIST_QUERY_INVALID', {
-      message: 'cursor is not a pagination cursor from this list.',
-    });
-  }
-  const record = parsed as Record<string, unknown>;
-  if (
-    typeof record.parent !== 'string' ||
-    typeof record.value !== 'string' ||
-    record.value.length === 0 ||
-    typeof record.id !== 'string' ||
-    record.id.length === 0
-  ) {
-    throw fail('LIST_QUERY_INVALID', {
-      message: 'cursor is not a pagination cursor from this list.',
-    });
-  }
-  if (record.parent !== parent) {
-    throw fail('LIST_QUERY_INVALID', {
-      message: 'cursor does not match parent.',
-    });
-  }
-  return { value: record.value, id: record.id };
 }

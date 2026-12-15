@@ -5,6 +5,7 @@ import { enqueueAssetDescription } from '../descriptions/queue.js';
 import {
   cursorValue,
   encodeListCursor,
+  encodeParentListCursor,
   parseListQuery,
   storedListSql,
   type ListQueryInput,
@@ -178,12 +179,17 @@ import {
   queryDuplicateGroups,
 } from './dedup-find.js';
 import type { RequestContext } from './request-context.js';
-import { displayNameForInsert, storedDisplayName } from './folder-name.js';
+import {
+  assertFileDisplayName,
+  displayNameForInsert,
+  storedDisplayName,
+} from './folder-name.js';
 import {
   createFolder as createFolderOp,
   listFolders as listFoldersOp,
   moveFolder as moveFolderOp,
   renameFolder as renameFolderOp,
+  requireFolderInTenant,
   resolveFileParent,
   type ListFoldersInput,
 } from './folders.js';
@@ -4601,6 +4607,13 @@ export class FileService {
     ctx: RequestContext,
   ): Promise<Page<FileRecord>> {
     const parsed = parseListQuery(query, this.config);
+    if (parsed.parent && parsed.parent !== 'root') {
+      await requireFolderInTenant(
+        await this.db(),
+        ctx.principal.tenantId,
+        parsed.parent,
+      );
+    }
     const rows = await this.listStored(parsed, ctx);
     const sql = await this.db();
     const page: FileRecord[] = [];
@@ -4618,7 +4631,13 @@ export class FileService {
     const last = rows[parsed.limit - 1];
     const next =
       rows.length > parsed.limit && last
-        ? encodeListCursor(cursorValue(last, parsed.sort), last.id)
+        ? parsed.parent
+          ? encodeParentListCursor(
+              parsed.parent,
+              cursorValue(last, parsed.sort),
+              last.id,
+            )
+          : encodeListCursor(cursorValue(last, parsed.sort), last.id)
         : null;
     return { items: page, nextCursor: next };
   }
@@ -8104,6 +8123,52 @@ export class FileService {
         tenantId: ctx.principal.tenantId,
         fileId: row.id,
         type: 'file.moved',
+        payload: { fileId: row.id },
+        actor: ctx.principal.id,
+        webhook: false,
+        deferWake: true,
+      });
+    });
+    await publishCommittedWake(this.config, ctx.principal.tenantId);
+    return this.readFile(fileId, ctx);
+  }
+
+  /**
+   * Rename the public display name. Works while folders are off.
+   * Updates `display_name` and `updated_at` only.
+   */
+  async renameFile(
+    fileId: string,
+    input: { name: string },
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    const name = assertFileDisplayName(input.name);
+    if (ctx.authorize) {
+      const allowed = await ctx.authorize({
+        principal: ctx.principal,
+        operation: 'file.rename',
+        fileId,
+        file: null,
+      });
+      if (!allowed) throw fail('FORBIDDEN');
+    }
+    const sql = await this.db();
+    await sql.transaction(async () => {
+      const row = await sql.get<{ id: string }>(
+        `SELECT id FROM files
+         WHERE id = ? AND tenant_id = ? AND ${LIVE_FILE_PREDICATE}`,
+        [fileId, ctx.principal.tenantId],
+      );
+      if (!row) throw fail('FILE_NOT_FOUND');
+      const now = nowIso();
+      await sql.run(
+        `UPDATE files SET display_name = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+        [name, now, row.id, ctx.principal.tenantId],
+      );
+      await recordSystemEventRow(sql, this.config, {
+        tenantId: ctx.principal.tenantId,
+        fileId: row.id,
+        type: 'file.renamed',
         payload: { fileId: row.id },
         actor: ctx.principal.id,
         webhook: false,

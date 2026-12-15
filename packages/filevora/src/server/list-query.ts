@@ -1,7 +1,13 @@
 import { fail } from '../errors/error.js';
 import { parseChecksumFilter } from './dedup-find.js';
 import type { TrashedListFilter } from '../types/index.js';
+import { decodeListCursor } from './list-cursor.js';
 import { trashVisibilityPredicate } from './live-file.js';
+
+export { encodeListCursor, encodeParentListCursor } from './list-cursor.js';
+
+/** Well-formed folder id. A `file_` id is not a folder. */
+const FOLDER_ID = /^fld_[A-Za-z0-9_-]+$/;
 
 export const ASSET_TYPES = [
   'image',
@@ -81,6 +87,11 @@ export interface ListQueryInput {
   trashed?: TrashedListFilter | string;
   /** Exact SHA-256 hex of stored original bytes. */
   checksum?: string;
+  /**
+   * Folder scope. Omitted or empty does not filter `parent_id`.
+   * `root` is the root. A folder id lists that folder.
+   */
+  parent?: string;
   sort?: string;
   order?: string;
 }
@@ -120,6 +131,11 @@ export interface ParsedListQuery {
   includeHidden: boolean;
   trashed: TrashedListFilter;
   checksum?: string;
+  /**
+   * Present only when the request set `parent`.
+   * `root` means `parent_id IS NULL`. Any other value is a folder id.
+   */
+  parent?: string;
   sort: SortField;
   order: SortOrder;
 }
@@ -140,7 +156,10 @@ export function descriptionsEnabled(config: {
 
 export function parseListQuery(
   input: ListQueryInput,
-  config: { descriptions: { apiKey: string } },
+  config: {
+    descriptions: { apiKey: string };
+    defaults?: { folders?: boolean };
+  },
 ): ParsedListQuery {
   const types = unique(
     [...listValues(input.type), ...listValues(input.types)].map((value) =>
@@ -277,9 +296,13 @@ export function parseListQuery(
     throw queryError('limit must be an integer from 1 to 100.');
   }
   const checksum = parseChecksumFilter(input.checksum);
+  const parent = parseParentToken(
+    input.parent,
+    config.defaults?.folders === true,
+  );
   return {
     limit,
-    cursor: input.cursor ? decodeCursor(input.cursor) : null,
+    cursor: input.cursor ? decodeListCursor(input.cursor, parent) : null,
     types: types as AssetType[],
     ...(input.kind ? { kind: input.kind } : {}),
     ...(createdFrom ? { createdFrom } : {}),
@@ -309,6 +332,7 @@ export function parseListQuery(
     includeHidden: input.includeHidden === true,
     trashed,
     ...(checksum ? { checksum } : {}),
+    ...(parent ? { parent } : {}),
     sort: sort as SortField,
     order: order as SortOrder,
   };
@@ -407,6 +431,9 @@ export function parseListSearchParams(params: URLSearchParams): ListQueryInput {
     ...(params.get('order') ? { order: params.get('order') ?? undefined } : {}),
     ...(params.get('checksum')
       ? { checksum: params.get('checksum') ?? undefined }
+      : {}),
+    ...(params.get('parent')
+      ? { parent: params.get('parent') ?? undefined }
       : {}),
   };
 }
@@ -535,6 +562,12 @@ export function storedListSql(
   principalId?: string,
 ): { sql: string; params: unknown[] } {
   const { where, params } = storedFilterWhere(query, tenantId, principalId);
+  if (query.parent === 'root') {
+    where.push('parent_id IS NULL');
+  } else if (query.parent) {
+    where.push('parent_id = ?');
+    params.push(query.parent);
+  }
   const column = SORT_COLUMN[query.sort];
   if (query.cursor) {
     const op = query.order === 'desc' ? '<' : '>';
@@ -670,10 +703,6 @@ export function sortRows<T extends ListRow>(
     if (cmp !== 0) return cmp * direction;
     return left.id < right.id ? -direction : left.id > right.id ? direction : 0;
   });
-}
-
-export function encodeListCursor(value: string, id: string): string {
-  return Buffer.from(`${value}\n${id}`).toString('base64url');
 }
 
 export function cursorValue(row: ListRow, sort: SortField): string {
@@ -822,12 +851,31 @@ function integerBound(
   return value;
 }
 
-function decodeCursor(cursor: string): { value: string; id: string } {
-  const raw = Buffer.from(cursor, 'base64url').toString('utf8');
-  const splitAt = raw.indexOf('\n');
-  if (splitAt <= 0)
-    throw queryError('cursor is not a pagination cursor from this list.');
-  return { value: raw.slice(0, splitAt), id: raw.slice(splitAt + 1) };
+/**
+ * Absent, null, or blank: do not filter.
+ * Set while folders are off: LIST_QUERY_INVALID.
+ * `root` is the root. A folder id is that parent (existence is checked by the list).
+ * A `file_` id is FOLDER_NOT_FOUND. Any other token is LIST_QUERY_INVALID.
+ */
+function parseParentToken(
+  raw: unknown,
+  foldersOn: boolean,
+): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'string') {
+    throw queryError('parent must be root or a folder id.');
+  }
+  if (raw.trim() === '') return undefined;
+  if (!foldersOn) {
+    throw queryError('parent is only available when folders are enabled.');
+  }
+  if (raw !== raw.trim()) {
+    throw queryError('parent must be root or a folder id.');
+  }
+  if (raw === 'root') return 'root';
+  if (FOLDER_ID.test(raw)) return raw;
+  if (raw.startsWith('file_')) throw fail('FOLDER_NOT_FOUND');
+  throw queryError('parent must be root or a folder id.');
 }
 
 function likeContains(value: string): string {

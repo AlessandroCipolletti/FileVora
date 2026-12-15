@@ -4,16 +4,16 @@ overview: "PATCH file name works with folders off. GET /files parent filter is o
 todos:
   - id: rename
     content: "renameFile updates display_name only"
-    status: pending
+    status: completed
   - id: list
     content: "Optional parent filter on GET /files without changing the default"
-    status: pending
+    status: completed
   - id: cursor
     content: "Cursor records parent; mismatch is LIST_QUERY_INVALID"
-    status: pending
+    status: completed
   - id: record
     content: "List, get, and search return parentId and displayName"
-    status: pending
+    status: completed
 isProject: true
 ---
 

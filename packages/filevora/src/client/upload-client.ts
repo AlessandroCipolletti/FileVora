@@ -83,6 +83,8 @@ export interface ListFilesQuery {
   trashed?: 'exclude' | 'include' | 'only';
   sort?: 'created' | 'updated' | 'size' | 'filename' | 'trashedAt';
   order?: 'asc' | 'desc';
+  /** `root` or a folder id. Omitted does not filter by folder. */
+  parent?: string;
 }
 
 export interface UploadOptions {
