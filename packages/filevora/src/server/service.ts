@@ -1017,6 +1017,17 @@ export class FileService {
     );
   }
 
+  /**
+   * Process ceiling, tightened by `policy.maxFileBytes` when the host sends it.
+   * An omitted policy field keeps `defaults.maxFileBytes`.
+   */
+  private maxFileBytesFor(ctx: RequestContext): number {
+    return Math.min(
+      this.config.defaults.maxFileBytes,
+      ctx.policy?.maxFileBytes ?? Number.POSITIVE_INFINITY,
+    );
+  }
+
   private async grantDirectUpload(
     input: Parameters<FileService['createDirectUpload']>[0],
     ctx: RequestContext,
@@ -1027,9 +1038,10 @@ export class FileService {
         message: 'bytes must be a positive integer.',
       });
     }
-    if (input.bytes > this.config.defaults.maxFileBytes) {
+    const maxFileBytes = this.maxFileBytesFor(ctx);
+    if (input.bytes > maxFileBytes) {
       throw fail('FILE_TOO_LARGE', {
-        message: `The file is larger than the ${this.config.defaults.maxFileBytes} byte limit.`,
+        message: `The file is larger than the ${maxFileBytes} byte limit.`,
       });
     }
     const filename = sanitizeFilename(input.filename);
@@ -3371,10 +3383,7 @@ export class FileService {
   ): Promise<Upload> {
     assertUploadFields(input);
     const policy = ctx.policy ?? {};
-    const maxFileBytes = Math.min(
-      this.config.defaults.maxFileBytes,
-      policy.maxFileBytes ?? Number.POSITIVE_INFINITY,
-    );
+    const maxFileBytes = this.maxFileBytesFor(ctx);
     const mimeType = input.mimeType.toLowerCase();
     if (
       !Number.isInteger(input.bytes) ||
@@ -3695,11 +3704,17 @@ export class FileService {
               contentType: remote.mime,
             });
             span.set({ 'filevora.bytes': stored.bytes });
+            const maxFileBytes = this.maxFileBytesFor(ctx);
+            if (stored.bytes > maxFileBytes) {
+              throw fail('FILE_TOO_LARGE', {
+                message: `The file is larger than the ${maxFileBytes} byte limit.`,
+              });
+            }
             assertDetectedSize(
               remote.mime,
               stored.bytes,
               this.config.safety.typeMaxBytes,
-              this.config.defaults.maxFileBytes,
+              maxFileBytes,
             );
             return { remote, stored, objectKey };
           } finally {

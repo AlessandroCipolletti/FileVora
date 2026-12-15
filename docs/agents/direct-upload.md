@@ -5,7 +5,7 @@ Server signs. Client writes to S3. Complete verifies and starts processing.
 - `POST /uploads/direct` body `{ filename, mimeType, bytes, mode?: "single" | "multipart", preset? }`.
 - `mode` defaults from `storage.s3.multipartThresholdBytes` (16 MiB).
 - Requires S3 storage configuration (`storage.s3.bucket`, `FILEVORA_S3_BUCKET`).
-- Rejects when `bytes` exceeds `defaults.maxFileBytes` (`FILE_TOO_LARGE`).
+- Rejects when `bytes` exceeds `policy.maxFileBytes` or, when the request omits it, `defaults.maxFileBytes` (`FILE_TOO_LARGE`). The process default stays the ceiling.
 - Single response: `url`, `headers`, `expiresAt`, `uploadId`, `fileId`, `key`. PUT the exact bytes with `headers`.
 - Multipart response: `uploadId`, `multipartUploadId`, `partSize`, `parts[{ partNumber, url, expiresAt }]`. PUT each part. Read `ETag`.
 - `POST /uploads/direct/:uploadId/complete` body `{ parts?: [{ partNumber, etag }] }`. Single uploads send `{}`.

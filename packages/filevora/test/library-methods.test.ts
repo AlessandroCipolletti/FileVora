@@ -157,6 +157,32 @@ test('createUpload applies ctx.policy and rejects missing fields', async () => {
   }
 });
 
+test('createDirectUpload applies policy.maxFileBytes', async () => {
+  const harness = await createTestFiles();
+  const principal = harness.principal;
+  try {
+    await assert.rejects(
+      harness.files.createDirectUpload(
+        { filename: 'a.png', mimeType: 'image/png', bytes: 200 },
+        { principal, policy: { maxFileBytes: 100 } },
+      ),
+      (error) => codeOf(error) === 'FILE_TOO_LARGE',
+    );
+    const png = samplePng();
+    const granted = await harness.files.createDirectUpload(
+      {
+        filename: 'a.png',
+        mimeType: 'image/png',
+        bytes: png.byteLength,
+      },
+      { principal, policy: { maxFileBytes: png.byteLength } },
+    );
+    assert.equal(granted.fileId.startsWith('file_'), true);
+  } finally {
+    await harness.close();
+  }
+});
+
 test('createFromUrl, createDirectUpload, and setVisibility validate like HTTP', async () => {
   const harness = await createTestFiles();
   const ctx = { principal: harness.principal };
