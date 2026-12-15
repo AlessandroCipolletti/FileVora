@@ -5,7 +5,12 @@ import {
 } from '../config/schema.js';
 import { createRequestId, fail } from '../errors/error.js';
 import type { Files } from '../server/index.js';
-import type { FileOperation, Principal, UploadPolicy } from '../types/index.js';
+import type {
+  AuthorizeMany,
+  FileOperation,
+  Principal,
+  UploadPolicy,
+} from '../types/index.js';
 import {
   MCP_TRANSPORTS,
   type McpScope,
@@ -69,6 +74,8 @@ export interface McpHandlerOptions {
    * file is read). A `createFilesHandler` authorize callback fits unchanged.
    */
   authorize: (input: McpHttpAuthorizeInput) => Promise<boolean>;
+  /** Optional batch authorization for bulk/archive (1.8.0), same as HTTP handler. */
+  authorizeMany?: AuthorizeMany;
   /** Required. Server-owned limits for the principal, as for `createFilesHandler`. */
   policy: (input: {
     principal: Principal;

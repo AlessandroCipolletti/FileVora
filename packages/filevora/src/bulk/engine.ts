@@ -19,6 +19,8 @@ export interface BulkSyncPlan {
   params: Record<string, unknown>;
   atomic: boolean;
   startedAt: string;
+  /** Per-item authorization denials (1.8.0). */
+  deniedFileIds?: ReadonlySet<string>;
 }
 
 export type BulkSyncHost = {
@@ -216,7 +218,11 @@ async function runOneItem(
   operation: BulkOperation,
   fileId: string,
   params: Record<string, unknown>,
+  deniedFileIds?: ReadonlySet<string>,
 ): Promise<BulkItemResult> {
+  if (deniedFileIds?.has(fileId)) {
+    return { fileId, ok: false, errorCode: 'FORBIDDEN' };
+  }
   const before = await readBefore(host, fileId, ctx, operation);
   try {
     let after: FileRecord | undefined;
@@ -376,6 +382,7 @@ export async function runBulkSync(
         plan.operation,
         fileId,
         plan.params,
+        plan.deniedFileIds,
       );
     },
   );

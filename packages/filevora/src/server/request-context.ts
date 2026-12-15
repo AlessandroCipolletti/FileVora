@@ -1,4 +1,10 @@
-import type { FileOperation, Principal, UploadPolicy } from '../types/index.js';
+import type {
+  AuthorizeMany,
+  FileOperation,
+  FileRecord,
+  Principal,
+  UploadPolicy,
+} from '../types/index.js';
 
 export interface RequestContext {
   principal: Principal;
@@ -17,6 +23,9 @@ export interface RequestContext {
   authorize?: (input: {
     principal: Principal;
     operation: FileOperation;
-    fileId: string;
+    fileId?: string;
+    file?: FileRecord | null;
   }) => Promise<boolean>;
+  /** Optional batch per-file authorization for bulk/archive (1.8.0). */
+  authorizeMany?: AuthorizeMany;
 }

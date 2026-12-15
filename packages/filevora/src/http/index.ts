@@ -13,6 +13,7 @@ import {
 import { HTTP_ROUTES, matchRoute, type MatchedRoute } from './route-table.js';
 import {
   isDeduplicatedCreateUpload,
+  type AuthorizeMany,
   type FileOperation,
   type FileRecord,
   type HlsDeliveryResult,
@@ -35,6 +36,12 @@ export interface FilesHandlerOptions {
     file?: FileRecord | null;
     request: Request;
   }) => Promise<boolean>;
+  /**
+   * Optional batch authorization for bulk and archive selection (1.8.0). When
+   * set, the bulk engine calls this for per-file decisions instead of many
+   * per-item `authorize` calls.
+   */
+  authorizeMany?: AuthorizeMany;
   /** Required. Server-owned limits. Browser fields named ownerId or tenantId are ignored. */
   policy: (input: {
     principal: Principal;
@@ -424,13 +431,16 @@ async function dispatch(
     authorize: async (input: {
       principal: Principal;
       operation: FileOperation;
-      fileId: string;
+      fileId?: string;
+      file?: FileRecord | null;
     }) =>
       options.authorize({
         principal: input.principal,
         operation: input.operation,
         request,
-        file: { id: input.fileId } as FileRecord,
+        file:
+          input.file ??
+          (input.fileId ? ({ id: input.fileId } as FileRecord) : null),
       }),
   };
   if (route.name === 'cleanup') {

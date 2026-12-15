@@ -171,6 +171,10 @@ import {
   runBulkSync,
   selectionMeta,
 } from '../bulk/engine.js';
+import {
+  assertBulkRequestAuthorized,
+  deniedBulkItems,
+} from '../bulk/authorize.js';
 import { resolveBulkSelection } from '../bulk/selection.js';
 import {
   bulkRunStateFromResult,
@@ -5164,6 +5168,13 @@ export class FileService {
         },
       });
     }
+    await assertBulkRequestAuthorized(ctx, input.operation);
+    const deniedFileIds = await deniedBulkItems(
+      this,
+      ctx,
+      input.operation,
+      selection.fileIds,
+    );
     const bulkId = createId('blk');
     const startedAt = selection.snapshotAt;
     const params = parseBulkParams(input);
@@ -5195,6 +5206,7 @@ export class FileService {
         params,
         atomic: input.atomic === true,
         startedAt,
+        deniedFileIds,
       },
       this.config,
     );
