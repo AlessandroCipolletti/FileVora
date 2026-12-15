@@ -328,6 +328,11 @@ All metrics use UCUM units and explicit histogram bucket advice; hosts can overr
 | `filevora.quota.rejections` | counter | `{rejection}` | `filevora.upload.mode`, `filevora.quota.source` | Requests rejected by a quota (`policy` or `config`); `transform` covers merge, split, and transform, also when the worker rejects the output. |
 | `filevora.dedup.hits` | counter | `{hit}` | `filevora.dedup.mode`, `filevora.dedup.scope`, `filevora.dedup.outcome` | Content deduplication hits when bytes were not stored again. |
 | `filevora.dedup.saved_bytes` | counter | `By` | `filevora.dedup.mode`, `filevora.dedup.scope`, `filevora.dedup.outcome` | Original bytes not written to object storage because existing content was reused. |
+| `filevora.bulk.items` | counter | `{item}` | `filevora.bulk.operation`, `filevora.bulk.mode`, `filevora.outcome` | Bulk items processed in one run or async chunk (success and per-item failure). |
+| `filevora.bulk.duration` | histogram | `s` | `filevora.bulk.operation`, `filevora.bulk.mode`, `filevora.outcome` | Wall time for one bulk run (sync) or async chunk. |
+| `filevora.archive.count` | counter | `{file}` | `filevora.outcome` | Files included in a streamed ZIP after revalidation. |
+| `filevora.archive.bytes` | counter | `By` | `filevora.outcome` | `Content-Length` of a streamed ZIP archive. |
+| `filevora.archive.duration` | histogram | `s` | `filevora.outcome` | Time from stream open until the ZIP body finishes. |
 | `filevora.trash.operations` | counter | `{operation}` | `filevora.trash.operation`, `filevora.trash.reason` | `trash`, `restore`, `purge`, `empty` by reason (`user`, `retention`, `expired`). Repeats that change nothing are not counted; permanent `delete()` is not a trash operation. |
 | `filevora.events.written` | counter | `{event}` | `filevora.event.type` | Event-log rows written. |
 | `filevora.mcp.tool.calls` | counter | `{call}` | `filevora.mcp.tool`, `filevora.mcp.transport`, `filevora.outcome`, `filevora.error.code` | MCP tool calls and resource reads ([MCP](#mcp)). |

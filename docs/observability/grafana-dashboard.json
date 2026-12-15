@@ -1099,6 +1099,239 @@
       ]
     },
     {
+      "id": 35,
+      "type": "row",
+      "title": "Bulk and archives",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 93
+      },
+      "panels": []
+    },
+    {
+      "id": 36,
+      "type": "timeseries",
+      "title": "Bulk items by operation",
+      "description": "filevora.bulk.items by bulk operation, mode, and outcome.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 94
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (filevora_bulk_operation, filevora_bulk_mode, filevora_outcome) (rate(filevora_bulk_items_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{filevora_bulk_operation}} {{filevora_bulk_mode}} {{filevora_outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "type": "timeseries",
+      "title": "Bulk duration (p95)",
+      "description": "filevora.bulk.duration wall time per run or async chunk.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 94
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, filevora_bulk_operation, filevora_bulk_mode) (rate(filevora_bulk_duration_seconds_bucket{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "p95 {{filevora_bulk_operation}} {{filevora_bulk_mode}}"
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "type": "timeseries",
+      "title": "Archive files streamed",
+      "description": "filevora.archive.count: files included in minted ZIP streams.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 102
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (filevora_outcome) (rate(filevora_archive_count_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{filevora_outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "Archive bytes streamed",
+      "description": "filevora.archive.bytes: ZIP Content-Length per second.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 102
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (filevora_outcome) (rate(filevora_archive_bytes_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{filevora_outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Archive stream duration (p95)",
+      "description": "filevora.archive.duration from stream open until the body finishes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 102
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, filevora_outcome) (rate(filevora_archive_duration_seconds_bucket{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "p95 {{filevora_outcome}}"
+        }
+      ]
+    },
+    {
       "id": 29,
       "type": "row",
       "title": "MCP (experimental)",
@@ -1107,7 +1340,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 93
+        "y": 111
       },
       "panels": []
     },
@@ -1124,7 +1357,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 94
+        "y": 112
       },
       "fieldConfig": {
         "defaults": {
@@ -1168,7 +1401,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 94
+        "y": 112
       },
       "fieldConfig": {
         "defaults": {
@@ -1217,7 +1450,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 102
+        "y": 120
       },
       "panels": [
         {
@@ -1233,7 +1466,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 103
+            "y": 121
           },
           "fieldConfig": {
             "defaults": {
@@ -1277,7 +1510,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 103
+            "y": 121
           },
           "fieldConfig": {
             "defaults": {
@@ -1321,7 +1554,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 111
+            "y": 129
           },
           "fieldConfig": {
             "defaults": {

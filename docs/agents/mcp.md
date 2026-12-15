@@ -20,7 +20,8 @@
 | Tags, attrs, visibility | `set_tags`, `set_attrs`, `set_visibility` (write) |
 | Trash or restore one file | `trash_file`, `restore_file` (write) |
 | Retry a job, reprocess, describe with Gemini | `retry_job`, `reprocess_file`, `describe_file` (write) |
-| A short-lived link to the bytes | `get_delivery_url`, `get_hls_url` (delivery) |
+| Tags, attrs, visibility, favorite, or library-hidden on up to 100 ids | `bulk_update_files` (write; no filter, trash, purge, or reprocess) |
+| A short-lived link to the bytes or a ZIP archive | `create_archive_url`, `get_delivery_url`, `get_hls_url` (delivery) |
 | Read file metadata or a text body without a tool call | Resources `filevora://files/{fileId}`, `filevora://files/{fileId}/text`; static `filevora://manifest`, `filevora://docs/llms.txt` |
 
 ## Steps
@@ -57,7 +58,7 @@ Prerequisite for both: the app already runs Filevora (database migrated, `npx fi
 
 - **The model would choose the tenant or the configuration.** Tools have no `tenantId` or `env` arguments since 1.6.0. Configure `--tenant` / `FILEVORA_MCP_TENANT` (stdio) or `authenticate` (HTTP). Never build a wrapper that forwards a model-supplied tenant or environment.
 - **`write` or `delivery` without the user's explicit consent.** `write` changes and trashes files and sends files to Gemini (`describe_file`); `delivery` mints bearer links that can leave the conversation. Ask first.
-- **Purge, permanent delete, empty trash, or bulk operations through MCP.** They are not tools in any scope. Do not build MCP wrappers for them; tell the user to use the host app or the CLI.
+- **Purge, permanent delete, empty trash, filtered bulk, or destructive bulk (trash, restore, purge, reprocess) through MCP.** Only `bulk_update_files` (metadata on explicit `fileIds`, max 100) is a bulk tool. Do not build MCP wrappers for other bulk routes; tell the user to use the host app or the CLI.
 
 ## If you see `MCP_IDENTITY_REQUIRED`
 

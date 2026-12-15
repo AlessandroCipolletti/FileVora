@@ -1432,6 +1432,22 @@ describe('catalog', () => {
         '{operation}',
         ['trash.operation', 'trash.reason'],
       ],
+      [
+        'bulk.items',
+        'counter',
+        '{item}',
+        ['bulk.operation', 'bulk.mode', 'outcome'],
+      ],
+      [
+        'bulk.duration',
+        'histogram',
+        's',
+        ['bulk.operation', 'bulk.mode', 'outcome'],
+        long,
+      ],
+      ['archive.count', 'counter', '{file}', ['outcome']],
+      ['archive.bytes', 'counter', 'By', ['outcome']],
+      ['archive.duration', 'histogram', 's', ['outcome'], long],
       ['events.written', 'counter', '{event}', ['event.type']],
       [
         'mcp.tool.calls',
@@ -1493,7 +1509,7 @@ describe('catalog', () => {
       }
     }
     for (const span of TELEMETRY_SPANS) {
-      assert.match(span.name, /^filevora\.[a-z0-9._]+$/);
+      assert.match(span.name, /^filevora\.[a-z][a-zA-Z0-9._]+$/);
       for (const key of span.attributes) {
         assert.equal(
           known.get(key as never)?.spans,

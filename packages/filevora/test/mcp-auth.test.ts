@@ -66,6 +66,11 @@ const DATA_CALLS: Record<string, Record<string, unknown>> = {
   restore_file: { fileId: 'file_missing' },
   import_from_url: { url: 'http://127.0.0.1/authorize-check.png' },
   reprocess_file: { fileId: 'file_missing' },
+  bulk_update_files: {
+    fileIds: ['file_missing'],
+    tags: [{ tag: 'mcp-check' }],
+  },
+  create_archive_url: { fileIds: ['file_missing'] },
   get_delivery_url: { fileId: 'file_missing' },
   get_hls_url: { fileId: 'file_missing' },
 };
@@ -100,6 +105,8 @@ const DATA_OPERATIONS: Record<string, string> = {
   restore_file: 'file.restore',
   import_from_url: 'file.import',
   reprocess_file: 'files.reprocess',
+  bulk_update_files: 'bulk.tags',
+  create_archive_url: 'archive.create',
   get_delivery_url: 'delivery.sign',
   get_hls_url: 'delivery.sign',
 };

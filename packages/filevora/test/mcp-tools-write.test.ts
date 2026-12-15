@@ -62,6 +62,13 @@ const WRITE_TOOLS = [
 type WriteTool = (typeof WRITE_TOOLS)[number];
 /** The long write tools (tested in `mcp-tools-import.test.ts`). */
 const LONG_WRITE_TOOLS = ['import_from_url', 'reprocess_file'] as const;
+/** Bulk metadata tool in write scope (see `mcp-tools-bulk.test.ts`). */
+const BULK_WRITE_TOOLS = ['bulk_update_files'] as const;
+const MCP_WRITE_DATA_TOOLS = [
+  ...WRITE_TOOLS,
+  ...LONG_WRITE_TOOLS,
+  ...BULK_WRITE_TOOLS,
+] as const;
 
 /** Valid arguments for every write tool on file `fileId` / job `jobId`. */
 function writeCalls(
@@ -256,7 +263,7 @@ test('catalog: the write tools are scoped, annotated, closed, and state what the
   });
   assert.deepEqual(
     all.filter((item) => item.scope === 'write').map((item) => item.name),
-    [...WRITE_TOOLS, ...LONG_WRITE_TOOLS],
+    [...MCP_WRITE_DATA_TOOLS],
   );
   for (const name of WRITE_TOOLS) {
     const item = spec(name);
@@ -571,7 +578,7 @@ test(
     const writeOnly = await listFor(['write']);
     assert.deepEqual(
       writeOnly.names.filter((name) => spec(name).mode === 'data'),
-      [...WRITE_TOOLS, ...LONG_WRITE_TOOLS].sort(
+      [...MCP_WRITE_DATA_TOOLS].sort(
         (a, b) =>
           MCP_TOOL_SPECS.indexOf(spec(a)) - MCP_TOOL_SPECS.indexOf(spec(b)),
       ),

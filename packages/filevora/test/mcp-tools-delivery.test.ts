@@ -35,12 +35,17 @@ const PRINCIPAL = { id: 'mcp-courier', tenantId: TENANT };
 const FOREIGN = { id: 'other-courier', tenantId: FOREIGN_TENANT };
 const BASE = 'http://files.app.test/api';
 
-const DELIVERY_TOOLS = ['get_delivery_url', 'get_hls_url'] as const;
+const DELIVERY_TOOLS = [
+  'create_archive_url',
+  'get_delivery_url',
+  'get_hls_url',
+] as const;
 const LONG_TOOLS = ['import_from_url', 'reprocess_file'] as const;
 
 /** RO/D/I/OW of the four 04b tools. */
 const ANNOTATIONS: Record<string, [boolean, boolean, boolean, boolean]> = {
   // Mints a credential; a new link per call; usable by anyone holding it.
+  create_archive_url: [false, false, false, true],
   get_delivery_url: [false, false, false, true],
   get_hls_url: [false, false, false, true],
   // A new file per call; fetches a URL on the internet.
@@ -50,6 +55,7 @@ const ANNOTATIONS: Record<string, [boolean, boolean, boolean, boolean]> = {
 };
 
 const OPERATIONS: Record<string, string> = {
+  create_archive_url: 'archive.create',
   get_delivery_url: 'delivery.sign',
   get_hls_url: 'delivery.sign',
   import_from_url: 'file.import',

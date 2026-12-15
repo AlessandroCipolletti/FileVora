@@ -730,7 +730,7 @@ const TELEMETRY_ATTRIBUTE_LIST = [
     type: 'string',
     spans: true,
     metrics: false,
-    pattern: /^[a-z][a-z0-9._]{0,63}$/,
+    pattern: /^[a-z][a-zA-Z0-9._]{0,63}$/,
     description: 'Route-table operation name, e.g. `upload.complete`.',
   },
   {
