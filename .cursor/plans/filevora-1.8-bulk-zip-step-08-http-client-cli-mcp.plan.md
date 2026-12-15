@@ -4,22 +4,22 @@ overview: "Routes, SDK exports, downloadArchive, useBulkOperation, CLI bulk/arch
 todos:
   - id: routes
     content: "route-table + http handler for bulk/*, archive, content/archive"
-    status: pending
+    status: completed
   - id: client
     content: "client.downloadArchive — anchor navigation, no full fetch"
-    status: pending
+    status: completed
   - id: react
     content: "useBulkOperation hook polling getBulk/job"
-    status: pending
+    status: completed
   - id: cli
     content: "filevora bulk … and filevora archive … + cli-output schema"
-    status: pending
+    status: completed
   - id: mcp
     content: "bulk_update_files, create_archive_url in catalog + tools"
-    status: pending
+    status: completed
   - id: route-order
     content: "Extend route ordering test for archive path vs :fileId"
-    status: pending
+    status: completed
 isProject: true
 ---
 

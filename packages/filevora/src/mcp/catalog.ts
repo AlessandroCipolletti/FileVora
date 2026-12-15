@@ -1288,7 +1288,6 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
       properties: {
         fileIds: {
           type: 'array',
-          minItems: 1,
           maxItems: 100,
           items: FILE_ID,
         },
@@ -1343,7 +1342,6 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
       properties: {
         fileIds: {
           type: 'array',
-          minItems: 1,
           items: FILE_ID,
         },
         filename: { type: 'string', minLength: 1, maxLength: 200 },

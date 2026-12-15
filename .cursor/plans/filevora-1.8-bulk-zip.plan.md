@@ -25,7 +25,7 @@ todos:
     status: completed
   - id: step-08
     content: "HTTP routes, SDK exports, client downloadArchive, React hook, CLI, MCP"
-    status: pending
+    status: completed
   - id: step-09
     content: "bulk/archive events, telemetry, docs, skill, manifest, recipe"
     status: pending
