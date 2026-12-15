@@ -1,3 +1,4 @@
+import type { Placeholder } from '../placeholders/types.js';
 import type { HlsVersionDetails } from '../types/index.js';
 import type { ProgressDescription } from './description.js';
 
@@ -17,6 +18,8 @@ export const PROGRESS_EVENT_FIELDS = {
     'Record<version, { version, status, url?, mime?, bytes?, hls? }>? (hls: experimental package details on versions.hls)',
   description:
     '{ status: pending | done | failed, terminal: boolean, errorCode?: DESCRIPTION_FAILED }? (only when a description was requested)',
+  placeholder:
+    'Placeholder | null? (present once computed; encoder failure omits or null)',
 } as const;
 
 type _ProgressFieldsCoverEvent =
@@ -57,4 +60,6 @@ export interface ProgressEvent {
    * describing processing. A failed description never changes them.
    */
   description?: ProgressDescription;
+  /** Set once placeholder metadata is stored (mid-processing or terminal). */
+  placeholder?: Placeholder | null;
 }

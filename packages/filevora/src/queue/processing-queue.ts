@@ -3,6 +3,11 @@ import path from 'node:path';
 import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { fail, isFileSdkError } from '../errors/error.js';
+import {
+  parsePlaceholderJson,
+  serializePlaceholder,
+} from '../placeholders/store.js';
+import type { Placeholder } from '../placeholders/types.js';
 import { estimateRemainingMs } from '../progress/estimate.js';
 import { currentTelemetry, telemetryFor } from '../telemetry/index.js';
 import type { ResolvedTelemetry } from '../telemetry/types.js';
@@ -389,7 +394,11 @@ export async function recordProcessingProgress(
   fileId: string,
   ratio: number,
   startedAtMs: number,
-  extra: { received?: number | null; total?: number | null } = {},
+  extra: {
+    received?: number | null;
+    total?: number | null;
+    placeholder?: Placeholder | null;
+  } = {},
 ): Promise<void> {
   const bounded = Math.min(1, Math.max(0, ratio));
   const eta = estimateRemainingMs(startedAtMs, bounded, Date.now());
@@ -397,15 +406,33 @@ export async function recordProcessingProgress(
   if (!url) return;
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
-    await client.hset(progressKey(fileId), {
+    const fields: Record<string, string> = {
       ratio: String(bounded),
       etaMs: eta === null ? '' : String(eta),
       received: extra.received == null ? '' : String(extra.received),
       total: extra.total == null ? '' : String(extra.total),
-    });
+    };
+    if (extra.placeholder !== undefined) {
+      fields.placeholder =
+        extra.placeholder === null
+          ? ''
+          : serializePlaceholder(extra.placeholder);
+    }
+    await client.hset(progressKey(fileId), fields);
   } finally {
     await client.quit();
   }
+}
+
+/** Cache placeholder on the progress key without changing ratio (best-effort). */
+export async function recordProgressPlaceholder(
+  fileId: string,
+  placeholder: Placeholder | null,
+): Promise<void> {
+  const current = await readProcessingProgress(fileId);
+  await recordProcessingProgress(fileId, current.ratio ?? 0, Date.now(), {
+    placeholder,
+  });
 }
 
 export async function readProcessingProgress(fileId: string): Promise<{
@@ -413,6 +440,7 @@ export async function readProcessingProgress(fileId: string): Promise<{
   etaMs: number | null;
   received: number | null;
   total: number | null;
+  placeholder?: Placeholder | null;
 }> {
   const empty = { ratio: null, etaMs: null, received: null, total: null };
   const url = process.env.REDIS_URL;
@@ -420,17 +448,26 @@ export async function readProcessingProgress(fileId: string): Promise<{
   const client = new Redis(url, { maxRetriesPerRequest: null });
   try {
     const value = await client.hgetall(progressKey(fileId));
-    if (!value.ratio && !value.received) return empty;
+    if (!value.ratio && !value.received && value.placeholder === undefined) {
+      return empty;
+    }
     const ratio = value.ratio ? Number(value.ratio) : null;
     const eta = value.etaMs ? Number(value.etaMs) : null;
     const received = value.received ? Number(value.received) : null;
     const total = value.total ? Number(value.total) : null;
+    const placeholder =
+      value.placeholder === undefined
+        ? undefined
+        : value.placeholder === ''
+          ? null
+          : parsePlaceholderJson(value.placeholder);
     return {
       ratio: ratio !== null && Number.isFinite(ratio) ? ratio : null,
       etaMs: eta !== null && Number.isFinite(eta) ? eta : null,
       received:
         received !== null && Number.isFinite(received) ? received : null,
       total: total !== null && Number.isFinite(total) ? total : null,
+      ...(placeholder !== undefined ? { placeholder } : {}),
     };
   } finally {
     await client.quit();

@@ -1,5 +1,9 @@
 import type { ResolvedConfig } from '../config/load.js';
 import type { Sql } from '../metadata/sqlite.js';
+import {
+  readProcessingProgress,
+  recordProgressPlaceholder,
+} from '../queue/processing-queue.js';
 import { materialize, readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import { computePlaceholder } from './compute.js';
@@ -69,6 +73,9 @@ export async function ensureContentPlaceholder(input: {
       });
       if (placeholder) {
         await setContentPlaceholder(input.sql, contentId, placeholder);
+        void recordProgressPlaceholder(input.file.id, placeholder).catch(
+          () => undefined,
+        );
       }
       return placeholder;
     } finally {
@@ -77,6 +84,78 @@ export async function ensureContentPlaceholder(input: {
   } catch {
     return null;
   }
+}
+
+/**
+ * Optional synchronous placeholder at upload verification for small images.
+ * Never throws; failures return null and do not affect the upload.
+ */
+export async function tryInlineImagePlaceholder(input: {
+  sql: Sql;
+  storage: StorageDriver;
+  config: Pick<ResolvedConfig, 'placeholders' | 'processing'>;
+  file: PlaceholderFile;
+  bytes: number;
+}): Promise<Placeholder | null> {
+  const settings = input.config.placeholders;
+  if (!settings.enabled || settings.inlineMaxBytes === 0) return null;
+  const mime = input.file.detected_mime;
+  if (!mime?.startsWith('image/') || !input.file.original_object_key) {
+    return null;
+  }
+  if (input.bytes > settings.inlineMaxBytes) return null;
+  try {
+    if (input.file.content_id) {
+      const existing = await getContentPlaceholder(
+        input.sql,
+        input.file.content_id,
+      );
+      if (existing) return existing;
+      const stored = await ensureContentPlaceholder({
+        sql: input.sql,
+        storage: input.storage,
+        config: input.config,
+        file: input.file,
+      });
+      if (stored) return stored;
+    }
+    const owned = await materialize(
+      input.storage,
+      input.file.original_object_key,
+    );
+    try {
+      const computed = await computePlaceholder({
+        placeholders: settings,
+        maxPixels: input.config.processing.imageMaxPixels,
+        mime,
+        sourcePath: owned.path,
+      });
+      if (computed && input.file.content_id) {
+        await setContentPlaceholder(input.sql, input.file.content_id, computed);
+      }
+      return computed;
+    } finally {
+      await owned.cleanup();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Placeholder for progress snapshots: Redis cache, then content row. */
+export async function resolveSnapshotPlaceholder(
+  sql: Sql,
+  fileId: string,
+): Promise<Placeholder | null | undefined> {
+  const cached = await readProcessingProgress(fileId);
+  if (cached.placeholder !== undefined) return cached.placeholder;
+  const row = await sql.get<{ content_id: string | null }>(
+    'SELECT content_id FROM files WHERE id = ?',
+    [fileId],
+  );
+  if (!row?.content_id) return undefined;
+  const stored = await getContentPlaceholder(sql, row.content_id);
+  return stored ?? undefined;
 }
 
 async function loadPage1Png(

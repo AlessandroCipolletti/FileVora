@@ -3993,7 +3993,8 @@
       "terminal": "boolean",
       "errorCode": "string?",
       "versions": "Record<version, { version, status, url?, mime?, bytes?, hls? }>? (hls: experimental package details on versions.hls)",
-      "description": "{ status: pending | done | failed, terminal: boolean, errorCode?: DESCRIPTION_FAILED }? (only when a description was requested)"
+      "description": "{ status: pending | done | failed, terminal: boolean, errorCode?: DESCRIPTION_FAILED }? (only when a description was requested)",
+      "placeholder": "Placeholder | null? (present once computed; encoder failure omits or null)"
     },
     "telemetry": {
       "scope": "filevora",

@@ -1389,6 +1389,42 @@ export function buildCliOutputSchema(): Record<string, unknown> {
   };
 }
 
+function placeholderMetadataSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    required: ['v', 'width', 'height', 'aspectRatio', 'source'],
+    additionalProperties: true,
+    properties: {
+      v: { const: 1 },
+      thumbhash: { type: 'string', minLength: 1 },
+      blurhash: { type: 'string', minLength: 1 },
+      dominantColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+      isDark: { type: 'boolean' },
+      textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+      palette: {
+        type: 'array',
+        maxItems: 5,
+        items: {
+          type: 'object',
+          required: ['color', 'weight'],
+          additionalProperties: false,
+          properties: {
+            color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+            weight: { type: 'number', minimum: 0, maximum: 1 },
+          },
+        },
+      },
+      width: { type: 'integer', minimum: 1 },
+      height: { type: 'integer', minimum: 1 },
+      aspectRatio: { type: 'number', exclusiveMinimum: 0 },
+      source: {
+        type: 'string',
+        enum: ['original', 'poster', 'pdf-page', 'thumbnail', 'variant'],
+      },
+    },
+  };
+}
+
 function progressEventProperties(): Record<string, unknown> {
   return {
     schemaVersion: { const: 1 },
@@ -1459,6 +1495,11 @@ function progressEventProperties(): Record<string, unknown> {
         terminal: { type: 'boolean' },
         errorCode: { const: 'DESCRIPTION_FAILED' },
       },
+    },
+    placeholder: {
+      description:
+        'Present once placeholder metadata is computed (1.9). Omitted until then.',
+      oneOf: [placeholderMetadataSchema(), { type: 'null' }],
     },
   };
 }

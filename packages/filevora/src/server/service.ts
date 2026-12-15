@@ -72,6 +72,12 @@ import {
 } from '../processors/normalize.js';
 import { renderPdfFirstPage } from '../processors/pdf-preview.js';
 import { stripImageMetadata } from '../safety/exif.js';
+import {
+  resolveSnapshotPlaceholder,
+  tryInlineImagePlaceholder,
+} from '../placeholders/step.js';
+import { toRecord } from '../placeholders/store.js';
+import type { Placeholder } from '../placeholders/types.js';
 import type { ProgressEvent } from '../progress/event.js';
 import { streamsDetailedProgress } from '../progress/estimate.js';
 import {
@@ -82,6 +88,7 @@ import {
   readProcessingJob,
   readProcessingProgress,
   recordProcessingProgress,
+  recordProgressPlaceholder,
   removeProcessingJob,
   stopRunner,
 } from '../queue/processing-queue.js';
@@ -3032,6 +3039,10 @@ export class FileService {
       terminal && record.uploadState === 'verified' && !failed && opts?.baseUrl
         ? await this.progressVersions(record.id, opts.baseUrl, ctx)
         : undefined;
+    const placeholder =
+      record.uploadState === 'verified'
+        ? await resolveSnapshotPlaceholder(await this.db(), record.id)
+        : undefined;
     return {
       ...base,
       phase: 'processing',
@@ -3043,6 +3054,7 @@ export class FileService {
       terminal,
       ...(errorCode ? { errorCode } : {}),
       ...(versions ? { versions } : {}),
+      ...(placeholder !== undefined ? { placeholder } : {}),
       ...withDescription,
     };
   }
@@ -3078,7 +3090,12 @@ export class FileService {
             );
       first = false;
       const line = JSON.stringify(snapshot);
-      if ((!snapshot.quiet || snapshot.terminal) && line !== previous) {
+      const placeholderUpdate =
+        snapshot.placeholder !== undefined && snapshot.placeholder !== null;
+      if (
+        line !== previous &&
+        (!snapshot.quiet || snapshot.terminal || placeholderUpdate)
+      ) {
         previous = line;
         yield snapshot;
       }
@@ -3883,8 +3900,11 @@ export class FileService {
         ctx,
       );
       if (deduped) {
-        await this.bumpUsageCache(ctx.principal.tenantId);
-        return deduped;
+        return this.finishDedupedUpload(deduped, session.file_id, ctx, {
+          detectedMime: detected,
+          bytes: stored.bytes,
+          originalKey: session.object_key ?? '',
+        });
       }
       const queued = await this.enqueuePreset(session.file_id, detected, ctx);
       if (!queued)
@@ -3892,7 +3912,11 @@ export class FileService {
     }
     await this.finishDescribe(session.file_id);
     await this.bumpUsageCache(ctx.principal.tenantId);
-    return this.readFile(session.file_id, ctx);
+    return this.readFileAfterVerifiedUpload(session.file_id, ctx, {
+      detectedMime: detected,
+      bytes: stored.bytes,
+      originalKey: session.object_key ?? '',
+    });
   }
 
   async getUpload(id: string, ctx: RequestContext): Promise<Upload> {
@@ -4180,8 +4204,11 @@ export class FileService {
         ctx,
       );
       if (deduped) {
-        await this.bumpUsageCache(ctx.principal.tenantId);
-        return deduped;
+        return this.finishDedupedUpload(deduped, session.file_id, ctx, {
+          detectedMime: detected,
+          bytes: assembled.bytes,
+          originalKey,
+        });
       }
       const queued = await this.enqueuePreset(session.file_id, detected, ctx);
       if (!queued)
@@ -4189,7 +4216,11 @@ export class FileService {
     }
     await this.finishDescribe(session.file_id);
     await this.bumpUsageCache(ctx.principal.tenantId);
-    return this.readFile(session.file_id, ctx);
+    return this.readFileAfterVerifiedUpload(session.file_id, ctx, {
+      detectedMime: detected,
+      bytes: assembled.bytes,
+      originalKey,
+    });
   }
 
   async abortUpload(sessionId: string, ctx: RequestContext): Promise<void> {
@@ -7157,6 +7188,69 @@ export class FileService {
     await this.finishDescribe(dedup.fileId);
     const record = await this.readFile(dedup.fileId, ctx);
     return applyDisclosure(record, dedup.disclosure);
+  }
+
+  private async finishDedupedUpload(
+    deduped: FileRecord,
+    fileId: string,
+    ctx: RequestContext,
+    inline: {
+      detectedMime: string;
+      bytes: number;
+      originalKey: string;
+    },
+  ): Promise<FileRecord> {
+    await this.bumpUsageCache(ctx.principal.tenantId);
+    if (deduped.id !== fileId) return deduped;
+    return this.readFileAfterVerifiedUpload(fileId, ctx, inline);
+  }
+
+  private async readFileAfterVerifiedUpload(
+    fileId: string,
+    ctx: RequestContext,
+    inline?: {
+      detectedMime: string;
+      bytes: number;
+      originalKey: string;
+    },
+  ): Promise<FileRecord> {
+    let placeholder: Placeholder | null | undefined;
+    if (inline && this.config.placeholders.enabled) {
+      const sql = await this.db();
+      const row = await sql.get<{
+        id: string;
+        tenant_id: string;
+        detected_mime: string | null;
+        original_object_key: string | null;
+        content_id: string | null;
+      }>(
+        `SELECT id, tenant_id, detected_mime, original_object_key, content_id
+         FROM files WHERE id = ?`,
+        [fileId],
+      );
+      if (row) {
+        placeholder = await tryInlineImagePlaceholder({
+          sql,
+          storage: await this.driver(),
+          config: this.config,
+          file: {
+            id: row.id,
+            tenant_id: row.tenant_id,
+            detected_mime: inline.detectedMime,
+            original_object_key: row.original_object_key ?? inline.originalKey,
+            content_id: row.content_id,
+          },
+          bytes: inline.bytes,
+        }).catch(() => null);
+        if (placeholder && row.content_id) {
+          void recordProgressPlaceholder(fileId, placeholder).catch(
+            () => undefined,
+          );
+        }
+      }
+    }
+    const record = await this.readFile(fileId, ctx);
+    return placeholder !== undefined ? toRecord(record, placeholder) : record;
   }
 
   private async acceptOriginal(
