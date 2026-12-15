@@ -4,7 +4,7 @@ overview: "Unreleased notes for 1.7.0 content dedup. No version bump and no npm 
 todos:
   - id: changelog
     content: "CHANGELOG Unreleased Added section for content dedup, duplicate finding, backfill, and client checksum"
-    status: pending
+    status: completed
 isProject: true
 ---
 

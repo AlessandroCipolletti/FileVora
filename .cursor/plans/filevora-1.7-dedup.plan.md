@@ -28,7 +28,7 @@ todos:
     status: completed
   - id: step-09
     content: "CHANGELOG Unreleased for 1.7.0"
-    status: pending
+    status: completed
 isProject: true
 ---
 

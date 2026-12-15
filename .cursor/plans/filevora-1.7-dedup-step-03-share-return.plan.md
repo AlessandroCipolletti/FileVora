@@ -4,16 +4,16 @@ overview: "Config, policy, and onDuplicate share/return-existing on createUpload
 todos:
   - id: config
     content: "Zod, env, UploadPolicy.dedup / dedupForbid, defaults off"
-    status: pending
+    status: completed
   - id: complete-paths
     content: "After checksum verification, share or return-existing; drop temp bytes"
-    status: pending
+    status: completed
   - id: worker
     content: "When content_id is set, write new versions under the content prefix and register content versions"
-    status: pending
+    status: completed
   - id: tests
     content: "dedup-share, dedup-return-existing, identity mismatch, mode off regression"
-    status: pending
+    status: completed
 isProject: true
 ---
 

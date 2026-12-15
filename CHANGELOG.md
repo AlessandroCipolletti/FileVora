@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **Content deduplication (off by default).** `FILEVORA_DEDUP_MODE=off` keeps 1.6 behavior. `share` reuses identical bytes and matching derived versions inside a tenant; `return-existing` returns a live file the caller may read. Per-request `onDuplicate` on create paths. Design: [ADR 0039](adr/0039-content-dedup.md), [docs/dedup.md](docs/dedup.md).
+- **Owner-only instant upload** (`FILEVORA_DEDUP_INSTANT_UPLOAD`, default false) and opt-in browser `computeChecksum` on the upload client.
+- **Duplicate discovery:** `files.findDuplicates`, tenant `duplicateReport` (`dedup.report`), `GET /files/:fileId/duplicates`, `GET /files/duplicates`, and `list` with a `checksum` filter (works when dedup mode is off).
+- **CLI:** `filevora dedup scan` (read-only) and `filevora dedup backfill` (`--collapse` removes redundant objects only after a checksum check on the canonical copy).
+- **Usage:** `storage.physicalOriginalBytes` and `storage.dedupSavedBytes` on usage reports (Redis cache prefix `filevora:usage:v2:`). Quota still counts logical original bytes per file.
+- **Events and telemetry** for deduplicated uploads (`deduplicated: true` on relevant completions; metrics `filevora.dedup.hits` and `filevora.dedup.saved_bytes` without checksums in payloads).
+- **MCP read tool** `find_duplicates`.
+
+### Changed
+
+- Defaults and stable HTTP behavior remain 1.6 unless dedup is enabled.
+
 ## 1.6.0 - 2026-12-15
 
 ### Breaking (security)
