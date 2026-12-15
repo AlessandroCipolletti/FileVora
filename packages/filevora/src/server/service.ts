@@ -7303,7 +7303,12 @@ export class FileService {
   ): Promise<FileRecord> {
     await this.bumpUsageCache(ctx.principal.tenantId);
     if (deduped.id !== fileId) return deduped;
-    return this.readFileAfterVerifiedUpload(fileId, ctx, inline);
+    const record = await this.readFileAfterVerifiedUpload(fileId, ctx, inline);
+    return applyDisclosure(record, {
+      deduplicated: deduped.deduplicated,
+      dedupOutcome: deduped.dedupOutcome,
+      duplicateOf: deduped.duplicateOf,
+    });
   }
 
   private async runVerifiedUploadPlaceholder(
