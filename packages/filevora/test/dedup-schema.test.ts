@@ -64,6 +64,12 @@ test('migrate creates content tables and is a no-op the second time', async () =
     assert.ok(
       versionColumns.some((column) => column.name === 'content_version_id'),
     );
+    const contentColumns = await sql.all<{ name: string }>(
+      'PRAGMA table_info(filevora_contents)',
+    );
+    assert.ok(
+      contentColumns.some((column) => column.name === 'placeholder_json'),
+    );
     const checksumIndex = await sql.get<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`,
       ['filevora_assets_tenant_checksum'],

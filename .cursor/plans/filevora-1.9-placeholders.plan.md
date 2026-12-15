@@ -48,7 +48,7 @@ Each step: `pnpm run ci`, targeted tests, commit. Feature complete: `pnpm test:d
 
 ## Status
 
-- [ ] Step 01
+- [x] Step 01 (`3ef6bbb`)
 - [ ] Step 02
 - [ ] Step 03
 - [ ] Step 04

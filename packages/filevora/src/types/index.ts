@@ -1,4 +1,7 @@
 import type { ErrorCategory } from '../errors/catalog.js';
+import type { Placeholder } from '../placeholders/types.js';
+
+export type { Placeholder };
 
 export type {
   FileTransform,
@@ -278,6 +281,8 @@ export interface FileRecord {
   dedupOutcome?: DedupOutcome;
   /** Existing file id when `dedupOutcome` is `returned-existing` and readable. */
   duplicateOf?: string;
+  /** Low-res preview metadata from shared content (ADR 0041). */
+  placeholder?: Placeholder | null;
 }
 
 export interface UploadPartRecord {

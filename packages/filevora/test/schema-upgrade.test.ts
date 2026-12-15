@@ -448,6 +448,44 @@ async function assertContentDedupSchema(
   }
 }
 
+/** 1.9.0 nullable placeholder_json on shared content rows (ADR 0041). */
+async function assertPlaceholderContentColumn(
+  sql: Sql,
+  dialect: HostDialect,
+): Promise<void> {
+  if (dialect === 'sqlite') {
+    const columns = await sql.all<{ name: string }>(
+      'PRAGMA table_info(filevora_contents)',
+    );
+    assert.ok(
+      columns.some((column) => column.name === 'placeholder_json'),
+      'missing SQLite column filevora_contents.placeholder_json',
+    );
+    return;
+  }
+  if (dialect === 'postgres') {
+    const row = await sql.get<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name = 'filevora_contents'
+         AND column_name = 'placeholder_json'`,
+    );
+    assert.ok(
+      row,
+      'missing PostgreSQL column filevora_contents.placeholder_json',
+    );
+    return;
+  }
+  const row = await sql.get<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'filevora_contents'
+       AND column_name = 'placeholder_json'
+     LIMIT 1`,
+  );
+  assert.ok(row, 'missing MySQL column filevora_contents.placeholder_json');
+}
+
 /** 1.8.0 bulk runs and archives tables (ADR 0040). */
 async function assertBulkArchiveSchema(
   sql: Sql,
@@ -733,6 +771,7 @@ async function verifyUpgrade(options: {
     await assertJobsEventsTables(trashSql, dialect);
     await assertVersionMetadataColumn(trashSql);
     await assertContentDedupSchema(trashSql, dialect);
+    await assertPlaceholderContentColumn(trashSql, dialect);
     await assertBulkArchiveSchema(trashSql, dialect);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
@@ -811,6 +850,7 @@ async function verifyUpgrade(options: {
     const afterTrash = await assertGraceMigratedToTrash(afterSql);
     assert.deepEqual(afterTrash, trashSnapshot);
     await assertContentDedupSchema(afterSql, dialect);
+    await assertPlaceholderContentColumn(afterSql, dialect);
     await assertBulkArchiveSchema(afterSql, dialect);
   } finally {
     await afterSql.close();

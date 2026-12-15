@@ -36,6 +36,7 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
  * 1.3.0 adds filevora_jobs and filevora_events (adr/0035).
  * 1.7.0 adds filevora_contents and filevora_content_versions (adr/0039).
  * 1.8.0 adds filevora_bulk_runs and filevora_archives (adr/0040).
+ * 1.9.0 adds filevora_contents.placeholder_json (adr/0041).
  */
 export function hostStatements(dialect: HostDialect): string[] {
   const id = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
@@ -189,6 +190,7 @@ CREATE TABLE IF NOT EXISTS filevora_contents (
   storage_key ${blob},
   ref_count ${int} NOT NULL DEFAULT 0,
   purge_state ${blob} NOT NULL DEFAULT 'active',
+  placeholder_json ${blob},
   created_at ${blob} NOT NULL DEFAULT '',
   updated_at ${blob} NOT NULL DEFAULT ''
 )`.trim();

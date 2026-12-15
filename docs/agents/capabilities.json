@@ -420,6 +420,7 @@
           "NormalizeResult",
           "ObjectMetadata",
           "Page",
+          "Placeholder",
           "Principal",
           "ProbeResult",
           "ProcessRequest",

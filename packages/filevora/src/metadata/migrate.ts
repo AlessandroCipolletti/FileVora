@@ -64,6 +64,8 @@ export async function migrate(
     dialect === 'mysql'
       ? 'ALTER TABLE filevora_asset_versions ADD COLUMN content_version_id VARCHAR(64)'
       : 'ALTER TABLE filevora_asset_versions ADD COLUMN content_version_id TEXT',
+    // 1.9.0 image/video placeholders (adr/0041).
+    'ALTER TABLE filevora_contents ADD COLUMN placeholder_json TEXT',
     ...postMigrateStatements(dialect),
     GRACE_TO_TRASH,
   ]) {
