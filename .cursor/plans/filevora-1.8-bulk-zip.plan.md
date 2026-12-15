@@ -22,7 +22,7 @@ todos:
     status: completed
   - id: step-07
     content: "Archive prepare mode job + cleanup TTL"
-    status: pending
+    status: completed
   - id: step-08
     content: "HTTP routes, SDK exports, client downloadArchive, React hook, CLI, MCP"
     status: pending
