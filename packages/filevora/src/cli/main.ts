@@ -797,6 +797,33 @@ export async function runCli(
       );
       return 2;
     }
+    if (command === 'placeholders') {
+      const tenant = readOption(args, '--tenant');
+      const kind = readOption(args, '--kind');
+      const limitRaw = readOption(args, '--limit');
+      const limit =
+        limitRaw && !limitRaw.startsWith('--')
+          ? Number.parseInt(limitRaw, 10)
+          : undefined;
+      const config = resolveConfig({}, env);
+      if (sub === 'backfill') {
+        const { runPlaceholdersBackfill } =
+          await import('./placeholders-backfill.js');
+        const report = await runPlaceholdersBackfill(config, {
+          ...(tenant ? { tenantId: tenant } : {}),
+          ...(kind ? { kinds: kind } : {}),
+          dryRun: args.includes('--dry-run'),
+          ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+          onProgress: (line) => out.stdout(`${line}\n`),
+        });
+        out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+        return 0;
+      }
+      out.stderr(
+        'Unknown placeholders command. Use filevora placeholders backfill.\n',
+      );
+      return 2;
+    }
     if (command === 'doctor') {
       const deep = args.includes('--deep');
       const report = await runDoctor({}, env, { deep });

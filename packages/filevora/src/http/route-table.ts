@@ -350,7 +350,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
-      body: '{ preset?: string, onlyFailed?: boolean, describe?: boolean }?',
+      body: '{ preset?: string, onlyFailed?: boolean, describe?: boolean, placeholdersOnly?: boolean }?',
     },
     response: { status: 202, body: 'JobSummary' },
   },

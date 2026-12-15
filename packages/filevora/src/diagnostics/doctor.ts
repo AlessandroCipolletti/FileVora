@@ -361,6 +361,9 @@ export async function runDoctor(
     checks.push(...(await dedupChecks(config, runOpts.deep === true)));
   }
   if (config) {
+    checks.push(...(await placeholdersChecks(config)));
+  }
+  if (config) {
     const custom = listPresets(config.presets).filter(
       (preset) => preset.source === 'custom',
     );
@@ -475,6 +478,80 @@ async function dedupChecks(
         required: false,
         message: 'Dedup checks could not query the content tables.',
         code: 'DOCTOR_DEDUP_UNAVAILABLE',
+        explanation: detail,
+        fix: 'Run npx filevora migrate and retry the doctor.',
+      }),
+    );
+  }
+  return checks;
+}
+
+async function placeholdersChecks(
+  config: ResolvedConfig,
+): Promise<DoctorCheck[]> {
+  const checks: DoctorCheck[] = [];
+  const { collectPlaceholdersDoctorData } =
+    await import('../cli/placeholders-backfill.js');
+  try {
+    const data = await collectPlaceholdersDoctorData(config);
+    if (!data.enabled) {
+      checks.push(
+        described({
+          id: 'placeholders',
+          status: 'pass',
+          required: false,
+          message:
+            'Placeholders are disabled (FILEVORA_PLACEHOLDERS_ENABLED=false or formats empty).',
+          code: 'OK',
+          explanation:
+            'Blurred placeholders and dominant color are optional; enable placeholders.* when you want them on FileRecords.',
+          fix: 'Set FILEVORA_PLACEHOLDERS_ENABLED=true or placeholders.enabled in config.',
+        }),
+      );
+      return checks;
+    }
+    const { missing } = data;
+    if (missing.total === 0) {
+      checks.push(
+        described({
+          id: 'placeholders',
+          status: 'pass',
+          required: false,
+          message:
+            'All image, video, and PDF content rows have placeholder_json set.',
+          code: 'OK',
+          explanation:
+            'Placeholder metadata is stored on deduplicated content rows and reused across files.',
+          fix: 'No change is required.',
+        }),
+      );
+      return checks;
+    }
+    const parts: string[] = [];
+    if (missing.image > 0) parts.push(`${missing.image} image`);
+    if (missing.video > 0) parts.push(`${missing.video} video`);
+    if (missing.pdf > 0) parts.push(`${missing.pdf} pdf`);
+    checks.push(
+      described({
+        id: 'placeholders',
+        status: 'warn',
+        required: false,
+        message: `Missing placeholders on ${missing.total} content row(s) (${parts.join(', ')}).`,
+        code: 'DOCTOR_PLACEHOLDERS_MISSING',
+        explanation:
+          'Older uploads or rows created before 1.9 may lack placeholder_json. Backfill reads thumbnail WebP or poster variants when possible.',
+        fix: 'Run filevora placeholders backfill [--tenant <id>] [--dry-run] or reprocessFile({ placeholdersOnly: true }) per file.',
+      }),
+    );
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'query failed';
+    checks.push(
+      described({
+        id: 'placeholders',
+        status: 'warn',
+        required: false,
+        message: 'Placeholder checks could not query content tables.',
+        code: 'DOCTOR_PLACEHOLDERS_UNAVAILABLE',
         explanation: detail,
         fix: 'Run npx filevora migrate and retry the doctor.',
       }),

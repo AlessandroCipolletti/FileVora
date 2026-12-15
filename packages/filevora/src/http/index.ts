@@ -984,6 +984,7 @@ async function dispatch(
           ...(typeof body.preset === 'string' ? { preset: body.preset } : {}),
           ...(body.onlyFailed === false ? { onlyFailed: false } : {}),
           ...(body.describe === true ? { describe: true } : {}),
+          ...(body.placeholdersOnly === true ? { placeholdersOnly: true } : {}),
         },
         ctx,
       ),

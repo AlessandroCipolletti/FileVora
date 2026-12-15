@@ -1116,6 +1116,29 @@ async function executeJobInner(
         return { variants: ['_original'], processingState: 'ready' };
       }
       if (data.type === 'preset') {
+        if (data.payload.placeholdersOnly === true) {
+          const { backfillPlaceholderForFile } =
+            await import('../placeholders/backfill.js');
+          await backfillPlaceholderForFile({
+            sql,
+            storage,
+            config,
+            file,
+            paths,
+            timeoutMs: limits.timeoutMs,
+          }).catch(() => undefined);
+          if (await fileIsTrashed(sql, data.fileId)) {
+            return { skipped: true, reason: 'trashed' };
+          }
+          await notifyTerminal(
+            sql,
+            config,
+            data,
+            'processing.completed',
+            jobId,
+          );
+          return { variants: [], processingState: 'ready' };
+        }
         await ensureContentPlaceholder({
           sql,
           storage,

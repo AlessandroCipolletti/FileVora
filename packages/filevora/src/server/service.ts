@@ -2315,6 +2315,7 @@ export class FileService {
       preset?: string;
       onlyFailed?: boolean;
       describe?: boolean;
+      placeholdersOnly?: boolean;
     } = {},
     ctx: RequestContext,
   ): Promise<import('../types/index.js').JobSummary> {
@@ -2356,6 +2357,49 @@ export class FileService {
       ['preset', 'recipe', HLS_JOB_TYPE],
     );
     if (active) return active;
+
+    if (options.placeholdersOnly === true) {
+      if (options.preset) {
+        throw fail('INVALID_CONFIG', {
+          message: 'placeholdersOnly cannot be combined with preset.',
+        });
+      }
+      const jobId = createId('job');
+      await this.dispatchMarkedQueued({
+        id: jobId,
+        fileId,
+        tenantId: ctx.principal.tenantId,
+        type: 'preset',
+        payload: {
+          schemaVersion: 1,
+          onlyFailed: true,
+          placeholdersOnly: true,
+        },
+        maxAttempts: this.config.queue.maxAttempts,
+        requestedBy: ctx.principal.id,
+      });
+      const row = await getJobRow(sql, jobId, ctx.principal.tenantId);
+      if (row) return projectJobRow(row);
+      return {
+        id: jobId,
+        fileId,
+        tenantId: ctx.principal.tenantId,
+        type: 'preset',
+        state: this.config.processing.mode === 'sync' ? 'succeeded' : 'queued',
+        attempts: 0,
+        maxAttempts: this.config.queue.maxAttempts,
+        errorCode: null,
+        errorMessage: null,
+        retryOf: null,
+        requestedBy: ctx.principal.id,
+        queuedAt: nowIso(),
+        startedAt: null,
+        finishedAt: this.config.processing.mode === 'sync' ? nowIso() : null,
+        updatedAt: nowIso(),
+        schemaVersion: 1,
+        result: null,
+      };
+    }
 
     const onlyFailed = options.onlyFailed !== false;
     // HLS-only presets (`video-hls`, a custom lone `video.hls`, or the `hls`

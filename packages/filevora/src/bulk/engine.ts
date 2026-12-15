@@ -81,7 +81,12 @@ export type BulkSyncHost = {
   ): Promise<FileRecord>;
   reprocessFile(
     fileId: string,
-    options: { preset?: string; onlyFailed?: boolean; describe?: boolean },
+    options: {
+      preset?: string;
+      onlyFailed?: boolean;
+      describe?: boolean;
+      placeholdersOnly?: boolean;
+    },
     ctx: RequestContext,
   ): Promise<unknown>;
   get(
@@ -333,6 +338,9 @@ async function runOneItem(
               : {}),
             ...(params.onlyFailed === true ? { onlyFailed: true } : {}),
             ...(params.describe === true ? { describe: true } : {}),
+            ...(params.placeholdersOnly === true
+              ? { placeholdersOnly: true }
+              : {}),
           },
           ctx,
         );

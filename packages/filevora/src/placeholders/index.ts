@@ -6,3 +6,4 @@ export * from './palette.js';
 export * from './store.js';
 export * from './compute.js';
 export * from './step.js';
+export * from './backfill.js';

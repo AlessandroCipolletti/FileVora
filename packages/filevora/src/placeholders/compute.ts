@@ -110,6 +110,39 @@ export function placeholderFromRgba(input: {
   }
 }
 
+/** Rasterize a still image file for placeholder encoders (thumbnail / poster backfill). */
+export async function computePlaceholderFromExistingImage(input: {
+  placeholders: ResolvedConfig['placeholders'];
+  maxPixels: number;
+  sourcePath: string;
+  source: PlaceholderSource;
+  displayWidth?: number | null;
+  displayHeight?: number | null;
+}): Promise<Placeholder | null> {
+  const raster = await rasterFromSharpPath({
+    sourcePath: input.sourcePath,
+    maxPixels: input.maxPixels,
+  });
+  if (!raster) return null;
+  const displayWidth =
+    input.displayWidth && input.displayWidth > 0
+      ? input.displayWidth
+      : raster.displayWidth;
+  const displayHeight =
+    input.displayHeight && input.displayHeight > 0
+      ? input.displayHeight
+      : raster.displayHeight;
+  return placeholderFromRgba({
+    displayWidth,
+    displayHeight,
+    rgbaWidth: raster.rgbaWidth,
+    rgbaHeight: raster.rgbaHeight,
+    rgba: raster.rgba,
+    source: input.source,
+    placeholders: input.placeholders,
+  });
+}
+
 async function rasterFromSharpPath(input: {
   sourcePath: string;
   maxPixels: number;
