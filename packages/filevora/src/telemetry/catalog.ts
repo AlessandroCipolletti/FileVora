@@ -50,6 +50,8 @@ export const TELEMETRY_OPERATIONS = [
   'file.trash',
   'file.restore',
   'file.purge',
+  'file.move',
+  'file.rename',
   'file.visibility',
   'file.import',
   'delivery.sign',
@@ -79,6 +81,14 @@ export const TELEMETRY_OPERATIONS = [
   'archive.create',
   'archive.read',
   'archive.cancel',
+  'folder.create',
+  'folder.list',
+  'folder.contents',
+  'folder.rename',
+  'folder.move',
+  'folder.delete',
+  'folder.trash',
+  'folder.restore',
 ] as const;
 
 export type TelemetryOperation = (typeof TELEMETRY_OPERATIONS)[number];

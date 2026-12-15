@@ -37,6 +37,14 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `GET` | `/events` | `events.read` | `principal` | `stable` |
 | `GET` | `/events/stream` | `events.read` | `principal` | `stable` |
 | `POST` | `/files/:fileId/reprocess` | `files.reprocess` | `principal` | `stable` |
+| `POST` | `/folders` | `folder.create` | `principal` | `stable` |
+| `GET` | `/folders/contents` | `folder.contents` | `principal` | `stable` |
+| `GET` | `/folders` | `folder.list` | `principal` | `stable` |
+| `PATCH` | `/folders/:folderId/parent` | `folder.move` | `principal` | `stable` |
+| `PATCH` | `/folders/:folderId` | `folder.rename` | `principal` | `stable` |
+| `DELETE` | `/folders/:folderId` | `folder.delete` | `principal` | `stable` |
+| `POST` | `/folders/:folderId/trash` | `folder.trash` | `principal` | `stable` |
+| `POST` | `/folders/:folderId/restore` | `folder.restore` | `principal` | `stable` |
 | `GET` | `/files` | `file.list` | `principal` | `stable` |
 | `GET` | `/files/duplicates` | `dedup.report` | `principal` | `stable` |
 | `POST` | `/files/semantic-search` | `file.list` | `principal` | `experimental` |
@@ -57,6 +65,8 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `GET` | `/files/:fileId` | `file.read` | `principal` | `stable` |
 | `DELETE` | `/files/:fileId` | `file.delete` | `principal` | `stable` |
 | `POST` | `/files/:fileId/trash` | `file.trash` | `principal` | `stable` |
+| `PATCH` | `/files/:fileId/parent` | `file.move` | `principal` | `stable` |
+| `PATCH` | `/files/:fileId/name` | `file.rename` | `principal` | `stable` |
 | `POST` | `/files/:fileId/restore` | `file.restore` | `principal` | `stable` |
 | `POST` | `/files/:fileId/purge` | `file.purge` | `principal` | `stable` |
 | `GET` | `/files/:fileId/versions` | `delivery.sign` | `principal` | `stable` |

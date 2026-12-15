@@ -514,7 +514,8 @@
             "visibility": "private | public?",
             "webhook": "{ url: string, secret?: string }?",
             "describe": "boolean?",
-            "onDuplicate": "store | share | return-existing?"
+            "onDuplicate": "store | share | return-existing?",
+            "parentId": "string | null?"
           }
         },
         "response": {
@@ -528,7 +529,7 @@
         "operation": "upload.create",
         "auth": "principal",
         "request": {
-          "body": "{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing }"
+          "body": "{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing, parentId?: string | null }"
         },
         "response": {
           "status": 201,
@@ -639,7 +640,8 @@
             "visibility": "private | public?",
             "webhook": "{ url: string, secret?: string }?",
             "attrs": "Record<string, string>?",
-            "onDuplicate": "store | share | return-existing?"
+            "onDuplicate": "store | share | return-existing?",
+            "parentId": "string | null?"
           }
         },
         "response": {
@@ -653,7 +655,7 @@
         "operation": "file.import",
         "auth": "principal",
         "request": {
-          "body": "{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing }"
+          "body": "{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing, parentId?: string | null }"
         },
         "response": {
           "status": 201,
@@ -877,6 +879,135 @@
         }
       },
       {
+        "method": "POST",
+        "path": "/folders",
+        "operation": "folder.create",
+        "auth": "principal",
+        "request": {
+          "body": {
+            "name": "string",
+            "parentId": "string | null?"
+          }
+        },
+        "response": {
+          "status": 201,
+          "body": "FolderRecord"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/folders/contents",
+        "operation": "folder.contents",
+        "auth": "principal",
+        "request": {
+          "query": {
+            "parent": "root | folder id?",
+            "page": "number?",
+            "limit": "number?",
+            "trashed": "exclude|include|only?"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "FolderContents"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/folders",
+        "operation": "folder.list",
+        "auth": "principal",
+        "request": {
+          "query": {
+            "parent": "root | folder id",
+            "trashed": "exclude|include|only?",
+            "limit": "number?",
+            "cursor": "string?"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "Page<FolderRecord>"
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/folders/:folderId/parent",
+        "operation": "folder.move",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "folderId": "string"
+          },
+          "body": "{ parentId: string | null }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FolderRecord"
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/folders/:folderId",
+        "operation": "folder.rename",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "folderId": "string"
+          },
+          "body": "{ name: string }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FolderRecord"
+        }
+      },
+      {
+        "method": "DELETE",
+        "path": "/folders/:folderId",
+        "operation": "folder.delete",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "folderId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "{ id, reattachedFiles, reattachedFolders }"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/folders/:folderId/trash",
+        "operation": "folder.trash",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "folderId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "FolderRecord"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/folders/:folderId/restore",
+        "operation": "folder.restore",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "folderId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "FolderRecord"
+        }
+      },
+      {
         "method": "GET",
         "path": "/files",
         "operation": "file.list",
@@ -913,7 +1044,8 @@
             "sort": "created|updated|size|filename|trashedAt?",
             "order": "asc|desc?",
             "tag": "string?",
-            "checksum": "string? (64-char SHA-256 hex)"
+            "checksum": "string? (64-char SHA-256 hex)",
+            "parent": "root | folder id?"
           }
         },
         "response": {
@@ -1316,6 +1448,38 @@
           "params": {
             "fileId": "string"
           }
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/files/:fileId/parent",
+        "operation": "file.move",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ parentId: string | null }"
+        },
+        "response": {
+          "status": 200,
+          "body": "FileRecord"
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/files/:fileId/name",
+        "operation": "file.rename",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "fileId": "string"
+          },
+          "body": "{ name: string }"
         },
         "response": {
           "status": 200,
@@ -4390,6 +4554,60 @@
           ]
         },
         {
+          "name": "filevora.file.move",
+          "kind": "internal",
+          "description": "Operation span for `file.move` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.file.rename",
+          "kind": "internal",
+          "description": "Operation span for `file.rename` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
           "name": "filevora.file.visibility",
           "kind": "internal",
           "description": "Operation span for `file.visibility` (HTTP route or direct SDK call).",
@@ -5149,6 +5367,222 @@
           "name": "filevora.archive.cancel",
           "kind": "internal",
           "description": "Operation span for `archive.cancel` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.create",
+          "kind": "internal",
+          "description": "Operation span for `folder.create` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.list",
+          "kind": "internal",
+          "description": "Operation span for `folder.list` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.contents",
+          "kind": "internal",
+          "description": "Operation span for `folder.contents` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.rename",
+          "kind": "internal",
+          "description": "Operation span for `folder.rename` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.move",
+          "kind": "internal",
+          "description": "Operation span for `folder.move` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.delete",
+          "kind": "internal",
+          "description": "Operation span for `folder.delete` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.trash",
+          "kind": "internal",
+          "description": "Operation span for `folder.trash` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.folder.restore",
+          "kind": "internal",
+          "description": "Operation span for `folder.restore` (HTTP route or direct SDK call).",
           "attributes": [
             "filevora.operation",
             "filevora.route",

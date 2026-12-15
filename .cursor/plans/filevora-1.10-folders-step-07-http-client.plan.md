@@ -4,16 +4,16 @@ overview: "Route table, handler dispatch, upload client methods, generated OpenA
 todos:
   - id: routes
     content: "HTTP_ROUTES entries, contents before :id"
-    status: pending
+    status: completed
   - id: handler
     content: "authorizeAndDispatch calls the Files methods"
-    status: pending
+    status: completed
   - id: client
     content: "createUploadClient folder, move, and rename methods"
-    status: pending
+    status: completed
   - id: openapi
     content: "pnpm manifest regenerates OpenAPI from the route table"
-    status: pending
+    status: completed
 isProject: true
 ---
 

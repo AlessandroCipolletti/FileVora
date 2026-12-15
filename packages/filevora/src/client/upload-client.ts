@@ -8,7 +8,12 @@ import type {
   BulkJobRef,
   BulkResult,
   DedupMode,
+  DeleteFolderResult,
+  FileRecord,
+  FolderContents,
+  FolderRecord,
   GetUsageOptions,
+  Page,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,
   UsageReport,
@@ -85,6 +90,21 @@ export interface ListFilesQuery {
   order?: 'asc' | 'desc';
   /** `root` or a folder id. Omitted does not filter by folder. */
   parent?: string;
+}
+
+/** Query for `GET /folders`. `parent` is `root` or a folder id. */
+export interface ListFoldersQuery {
+  parent: string;
+  limit?: number;
+  cursor?: string;
+  trashed?: 'exclude' | 'include' | 'only';
+}
+
+/** Query for `GET /folders/contents`. Omitting `parent` lists the root. */
+export interface ListFolderContentsQuery {
+  parent?: string;
+  page?: number;
+  limit?: number;
 }
 
 export interface UploadOptions {
@@ -747,6 +767,137 @@ export function createUploadClient(options: UploadClientOptions) {
     );
   }
 
+  function queryString(
+    query: Record<string, string | number | undefined>,
+  ): string {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined) continue;
+      params.set(key, String(value));
+    }
+    const text = params.toString();
+    return text.length > 0 ? `?${text}` : '';
+  }
+
+  async function sendJson(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<Record<string, unknown>> {
+    return request(doFetch, `${endpoint}${path}`, {
+      method,
+      headers: {
+        ...(await headers(options.headers)),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+
+  async function createFolder(input: {
+    name: string;
+    parentId?: string | null;
+  }): Promise<FolderRecord> {
+    return (await sendJson('POST', '/folders', {
+      name: input.name,
+      ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+    })) as unknown as FolderRecord;
+  }
+
+  async function listFolders(
+    query: ListFoldersQuery,
+  ): Promise<Page<FolderRecord>> {
+    return (await request(
+      doFetch,
+      `${endpoint}/folders${queryString({
+        parent: query.parent,
+        limit: query.limit,
+        cursor: query.cursor,
+        trashed: query.trashed,
+      })}`,
+      { headers: await headers(options.headers) },
+    )) as unknown as Page<FolderRecord>;
+  }
+
+  async function renameFolder(
+    folderId: string,
+    input: { name: string },
+  ): Promise<FolderRecord> {
+    return (await sendJson(
+      'PATCH',
+      `/folders/${encodeURIComponent(folderId)}`,
+      { name: input.name },
+    )) as unknown as FolderRecord;
+  }
+
+  async function moveFolder(
+    folderId: string,
+    input: { parentId: string | null },
+  ): Promise<FolderRecord> {
+    return (await sendJson(
+      'PATCH',
+      `/folders/${encodeURIComponent(folderId)}/parent`,
+      { parentId: input.parentId },
+    )) as unknown as FolderRecord;
+  }
+
+  async function deleteFolder(folderId: string): Promise<DeleteFolderResult> {
+    return (await sendJson(
+      'DELETE',
+      `/folders/${encodeURIComponent(folderId)}`,
+    )) as unknown as DeleteFolderResult;
+  }
+
+  async function trashFolder(folderId: string): Promise<FolderRecord> {
+    return (await sendJson(
+      'POST',
+      `/folders/${encodeURIComponent(folderId)}/trash`,
+    )) as unknown as FolderRecord;
+  }
+
+  async function restoreFolder(folderId: string): Promise<FolderRecord> {
+    return (await sendJson(
+      'POST',
+      `/folders/${encodeURIComponent(folderId)}/restore`,
+    )) as unknown as FolderRecord;
+  }
+
+  async function listFolderContents(
+    query: ListFolderContentsQuery = {},
+  ): Promise<FolderContents> {
+    return (await request(
+      doFetch,
+      `${endpoint}/folders/contents${queryString({
+        parent: query.parent,
+        page: query.page,
+        limit: query.limit,
+      })}`,
+      { headers: await headers(options.headers) },
+    )) as unknown as FolderContents;
+  }
+
+  async function moveFile(
+    fileId: string,
+    input: { parentId: string | null },
+  ): Promise<FileRecord> {
+    return (await sendJson(
+      'PATCH',
+      `/files/${encodeURIComponent(fileId)}/parent`,
+      { parentId: input.parentId },
+    )) as unknown as FileRecord;
+  }
+
+  async function renameFile(
+    fileId: string,
+    input: { name: string },
+  ): Promise<FileRecord> {
+    return (await sendJson(
+      'PATCH',
+      `/files/${encodeURIComponent(fileId)}/name`,
+      { name: input.name },
+    )) as unknown as FileRecord;
+  }
+
   /** `GET /usage` — tenant (or owner) storage usage and quota. */
   async function getBulk(bulkId: string): Promise<BulkResult> {
     return (await request(
@@ -876,6 +1027,16 @@ export function createUploadClient(options: UploadClientOptions) {
     trash,
     restore,
     purge,
+    createFolder,
+    listFolders,
+    renameFolder,
+    moveFolder,
+    deleteFolder,
+    trashFolder,
+    restoreFolder,
+    listFolderContents,
+    moveFile,
+    renameFile,
     getBulk,
     bulk,
     createArchive,

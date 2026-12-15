@@ -527,6 +527,7 @@ async function dispatch(
             ? { describe: booleanField(body, 'describe') }
             : {}),
           ...(attrsField(body) ? { attrs: attrsField(body) } : {}),
+          ...parentInput(body),
         },
         ctx,
       ),
@@ -641,6 +642,7 @@ async function dispatch(
             ? { describe: booleanField(record, 'describe') }
             : {}),
           ...(attrsField(record) ? { attrs: attrsField(record) } : {}),
+          ...parentInput(record),
         },
         ctx,
       ),
@@ -663,6 +665,7 @@ async function dispatch(
           ...(name ? { name } : {}),
           ...(visibility ? { visibility } : {}),
           ...(attrsField(record) ? { attrs: attrsField(record) } : {}),
+          ...parentInput(record),
         },
         ctx,
       ),
@@ -711,6 +714,7 @@ async function dispatch(
         record.onDuplicate === 'return-existing'
           ? { onDuplicate: record.onDuplicate }
           : {}),
+        ...parentInput(record),
       },
       ctx,
     );
@@ -1285,6 +1289,109 @@ async function dispatch(
       requestId,
     );
   }
+  if (route.name === 'create-folder') {
+    const body = asRecord(await readJson(request));
+    return json(
+      await options.files.createFolder(
+        {
+          name: stringField(body, 'name') ?? '',
+          ...parentInput(body),
+        },
+        ctx,
+      ),
+      201,
+      requestId,
+    );
+  }
+  if (route.name === 'list-folders') {
+    return json(
+      await options.files.listFolders(
+        folderListQuery(new URL(request.url).searchParams),
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'folder-contents') {
+    return json(
+      await options.files.listFolderContents(
+        folderContentsQuery(new URL(request.url).searchParams),
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'rename-folder' && route.folderId) {
+    const body = asRecord(await readJson(request));
+    return json(
+      await options.files.renameFolder(
+        route.folderId,
+        { name: stringField(body, 'name') ?? '' },
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'move-folder' && route.folderId) {
+    const body = asRecord(await readJson(request));
+    return json(
+      await options.files.moveFolder(
+        route.folderId,
+        { parentId: moveParentBody(body) },
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'delete-folder' && route.folderId) {
+    return json(
+      await options.files.deleteFolder(route.folderId, ctx),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'trash-folder' && route.folderId) {
+    return json(
+      await options.files.trashFolder(route.folderId, ctx),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'restore-folder' && route.folderId) {
+    return json(
+      await options.files.restoreFolder(route.folderId, ctx),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'move-file' && route.fileId) {
+    const body = asRecord(await readJson(request));
+    return json(
+      await options.files.moveFile(
+        route.fileId,
+        { parentId: moveParentBody(body) },
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'rename-file' && route.fileId) {
+    const body = asRecord(await readJson(request));
+    return json(
+      await options.files.renameFile(
+        route.fileId,
+        { name: stringField(body, 'name') ?? '' },
+        ctx,
+      ),
+      200,
+      requestId,
+    );
+  }
   throw fail('NOT_FOUND', { requestId });
 }
 
@@ -1814,6 +1921,74 @@ function optionalParentId(
   const value = record.parentId;
   if (value === null || typeof value === 'string') return value;
   return '';
+}
+
+/** Spread onto a create body. `tenantId` and `ownerId` on the body are ignored. */
+function parentInput(
+  record: Record<string, unknown>,
+): { parentId: string | null } | Record<string, never> {
+  const parentId = optionalParentId(record);
+  if (parentId === undefined) return {};
+  return { parentId };
+}
+
+/**
+ * Move body. Missing, blank, or a non-string is an empty id so the service
+ * returns `FOLDER_NOT_FOUND`. Null is the root.
+ */
+function moveParentBody(record: Record<string, unknown>): string | null {
+  if (!Object.hasOwn(record, 'parentId')) return '';
+  const value = record.parentId;
+  if (value === null) return null;
+  if (typeof value === 'string') return value;
+  return '';
+}
+
+function queryInteger(
+  params: URLSearchParams,
+  name: string,
+): number | undefined {
+  const value = params.get(name);
+  if (value === null || value === '') return undefined;
+  if (!/^-?\d+$/.test(value)) return Number.NaN;
+  return Number(value);
+}
+
+/** `GET /folders`. `parseFolderList` rejects a missing parent. */
+function folderListQuery(params: URLSearchParams): {
+  parent: string;
+  limit?: number;
+  cursor?: string;
+  trashed?: string;
+} {
+  const limit = queryInteger(params, 'limit');
+  const cursor = params.get('cursor');
+  const trashed = params.get('trashed');
+  return {
+    parent: params.get('parent') ?? '',
+    ...(limit !== undefined ? { limit } : {}),
+    ...(cursor ? { cursor } : {}),
+    ...(trashed ? { trashed } : {}),
+  };
+}
+
+/** `GET /folders/contents`. Omitting `parent` is the root. */
+function folderContentsQuery(params: URLSearchParams): {
+  parent?: string;
+  page?: number;
+  limit?: number;
+  trashed?: string;
+} {
+  const parent = params.get('parent');
+  const page = queryInteger(params, 'page');
+  const limit = queryInteger(params, 'limit');
+  const trashed = params.get('trashed');
+  return {
+    ...(parent !== null ? { parent } : {}),
+    ...(page !== undefined ? { page } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+    ...(trashed ? { trashed } : {}),
+  };
 }
 
 function attrsField(

@@ -79,6 +79,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         webhook: '{ url: string, secret?: string }?',
         describe: 'boolean?',
         onDuplicate: 'store | share | return-existing?',
+        parentId: 'string | null?',
       },
     },
     response: { status: 201, body: 'Upload plus part URLs' },
@@ -90,7 +91,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     operation: 'upload.create',
     auth: 'principal',
     request: {
-      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing }',
+      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing, parentId?: string | null }',
     },
     response: {
       status: 201,
@@ -174,6 +175,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         webhook: '{ url: string, secret?: string }?',
         attrs: 'Record<string, string>?',
         onDuplicate: 'store | share | return-existing?',
+        parentId: 'string | null?',
       },
     },
     response: { status: 202, body: 'FileRecord' },
@@ -185,7 +187,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     operation: 'file.import',
     auth: 'principal',
     request: {
-      body: '{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing }',
+      body: '{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing, parentId?: string | null }',
     },
     response: { status: 201, body: 'FileRecord' },
   },
@@ -355,6 +357,103 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     response: { status: 202, body: 'JobSummary' },
   },
   {
+    method: 'POST',
+    path: '/folders',
+    name: 'create-folder',
+    operation: 'folder.create',
+    auth: 'principal',
+    request: {
+      body: { name: 'string', parentId: 'string | null?' },
+    },
+    response: { status: 201, body: 'FolderRecord' },
+  },
+  {
+    method: 'GET',
+    path: '/folders/contents',
+    name: 'folder-contents',
+    operation: 'folder.contents',
+    auth: 'principal',
+    request: {
+      query: {
+        parent: 'root | folder id?',
+        page: 'number?',
+        limit: 'number?',
+        trashed: 'exclude|include|only?',
+      },
+    },
+    response: { status: 200, body: 'FolderContents' },
+  },
+  {
+    method: 'GET',
+    path: '/folders',
+    name: 'list-folders',
+    operation: 'folder.list',
+    auth: 'principal',
+    request: {
+      query: {
+        parent: 'root | folder id',
+        trashed: 'exclude|include|only?',
+        limit: 'number?',
+        cursor: 'string?',
+      },
+    },
+    response: { status: 200, body: 'Page<FolderRecord>' },
+  },
+  {
+    method: 'PATCH',
+    path: '/folders/:folderId/parent',
+    name: 'move-folder',
+    operation: 'folder.move',
+    auth: 'principal',
+    request: {
+      params: { folderId: 'string' },
+      body: '{ parentId: string | null }',
+    },
+    response: { status: 200, body: 'FolderRecord' },
+  },
+  {
+    method: 'PATCH',
+    path: '/folders/:folderId',
+    name: 'rename-folder',
+    operation: 'folder.rename',
+    auth: 'principal',
+    request: {
+      params: { folderId: 'string' },
+      body: '{ name: string }',
+    },
+    response: { status: 200, body: 'FolderRecord' },
+  },
+  {
+    method: 'DELETE',
+    path: '/folders/:folderId',
+    name: 'delete-folder',
+    operation: 'folder.delete',
+    auth: 'principal',
+    request: { params: { folderId: 'string' } },
+    response: {
+      status: 200,
+      body: '{ id, reattachedFiles, reattachedFolders }',
+    },
+  },
+  {
+    method: 'POST',
+    path: '/folders/:folderId/trash',
+    name: 'trash-folder',
+    operation: 'folder.trash',
+    auth: 'principal',
+    request: { params: { folderId: 'string' } },
+    response: { status: 200, body: 'FolderRecord' },
+  },
+  {
+    method: 'POST',
+    path: '/folders/:folderId/restore',
+    name: 'restore-folder',
+    operation: 'folder.restore',
+    auth: 'principal',
+    request: { params: { folderId: 'string' } },
+    response: { status: 200, body: 'FolderRecord' },
+  },
+  {
     method: 'GET',
     path: '/files',
     name: 'list',
@@ -393,6 +492,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         order: 'asc|desc?',
         tag: 'string?',
         checksum: 'string? (64-char SHA-256 hex)',
+        parent: 'root | folder id?',
       },
     },
     response: { status: 200, body: 'Page<FileRecord>' },
@@ -547,6 +647,30 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     operation: 'file.trash',
     auth: 'principal',
     request: { params: { fileId: 'string' } },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'PATCH',
+    path: '/files/:fileId/parent',
+    name: 'move-file',
+    operation: 'file.move',
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ parentId: string | null }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'PATCH',
+    path: '/files/:fileId/name',
+    name: 'rename-file',
+    operation: 'file.rename',
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ name: string }',
+    },
     response: { status: 200, body: 'FileRecord' },
   },
   {
@@ -848,6 +972,7 @@ export interface MatchedRoute {
   name: string;
   uploadId?: string;
   fileId?: string;
+  folderId?: string;
   jobId?: string;
   bulkId?: string;
   archiveId?: string;
@@ -877,6 +1002,7 @@ export function matchRoute(
     };
     if (params.uploadId) route.uploadId = params.uploadId;
     if (params.fileId) route.fileId = params.fileId;
+    if (params.folderId) route.folderId = params.folderId;
     if (params.jobId) route.jobId = params.jobId;
     if (params.bulkId) route.bulkId = params.bulkId;
     if (params.archiveId) route.archiveId = params.archiveId;
