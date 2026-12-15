@@ -202,6 +202,18 @@ test('hls config defaults when unset', () => {
   });
 });
 
+test('folders config defaults to false when unset', () => {
+  const resolved = resolveConfig(
+    {
+      database: { url: 'sqlite://./folders-defaults.sqlite' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
+      storage: { s3: { bucket: 'folders-defaults', region: 'us-east-1' } },
+    },
+    {},
+  );
+  assert.equal(resolved.defaults.folders, false);
+});
+
 test('trash config defaults when unset', () => {
   const resolved = resolveConfig(
     {

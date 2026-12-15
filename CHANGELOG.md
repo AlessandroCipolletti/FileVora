@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Folders.** Optional folders, default `FILEVORA_FOLDERS=false` / `defaults.folders`. Production hosts run `filevora migrate`. The migration adds `filevora_folders`, `filevora_assets.parent_id` (null, the root), and `filevora_assets.display_name`. Existing rows get `displayName` equal to their id, not `original_name`. A file id still finds the same object. Object keys do not change.
+- **Folders.** Optional folders, default `FILEVORA_FOLDERS=false` / `defaults.folders`. Production hosts run `filevora migrate`. The migration adds `filevora_folders`, `filevora_assets.parent_id` (null, the root), and `filevora_assets.display_name`. Existing rows get `displayName` equal to their id, not `original_name`. A file id still finds the same object. Do not address files by path. Object keys do not change.
 - **Routes and client methods.** Create, list, contents, rename, move, delete, trash, and restore for folders, plus file move and file rename. Design: [ADR 0042](adr/0042-folders.md), [docs/agents/folders.md](docs/agents/folders.md).
 - **`GET /files`.** Without `parent` the list still returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` or a folder id is opt-in.
 - **Rename while off.** `PATCH /files/:id/name` works while folders are off. Sending a folder id, calling a folder route, or moving a file while the flag is off returns `FOLDERS_DISABLED` and writes nothing.

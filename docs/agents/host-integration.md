@@ -119,7 +119,7 @@ Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
 
 Leave `FILEVORA_FOLDERS` off unless the host wants a folder tree. It defaults to false. Run `filevora migrate` before turning it on. Existing files stay at the root until moved, and their `displayName` is the asset id. Omitting `parentId` on upload, direct upload, URL import, and text create stays the root. Sending a folder id, calling a folder route, or moving a file while the flag is off returns `FOLDERS_DISABLED` and writes nothing. `PATCH /files/:fileId/name` still renames.
 
-`displayName` is the public name; `originalName` stays the ingest name. `GET /files` with no `parent` returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` is the root only. The browser read is `listFolderContents` / `GET /folders/contents`.
+`displayName` is the public name; `originalName` stays the ingest name. `GET /files` with no `parent` returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` is the root only. The browser read is `listFolderContents` / `GET /folders/contents`. Address files by id. Do not address files by path.
 
 Routes: `POST /folders`, `GET /folders?parent=root|id`, `GET /folders/contents`, `PATCH /folders/:folderId`, `PATCH /folders/:folderId/parent`, `DELETE /folders/:folderId`, `POST /folders/:folderId/trash`, `POST /folders/:folderId/restore`, `PATCH /files/:fileId/parent`, `PATCH /files/:fileId/name`. Trash hides the folder and keeps every child's `parent_id`. Children are not trashed. Delete ignores `trash.enabled`, reattaches child files and folders to the deleted folder's parent, and deletes only the folder row. No cascade.
 
@@ -167,4 +167,4 @@ Details: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage
 - Do not store a signed URL and reuse it after revoke or expiry. Call `signUrl` or `history()` again.
 - Do not mark a capability `tested` in this repo unless a test asserts it.
 - Do not use trash for legal erasure; use permanent delete or purge.
-- Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree. The SDK ships no folder component; a host file manager calls `listFolderContents`.
+- Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree. The SDK ships no folder component; a host file manager calls `listFolderContents`. Do not address files by path.

@@ -2,7 +2,7 @@
 
 Optional folder tree for a file manager. Stable in 1.x. Decision record: [ADR 0042](../../adr/0042-folders.md).
 
-`FILEVORA_FOLDERS` (`defaults.folders`) defaults to **false**. Leave it off unless the host wants a folder tree. A file id still finds, downloads, trashes, restores, purges, and deletes the same object. The SDK ships no folder component and no MCP tools. A host file manager calls `listFolderContents`.
+`FILEVORA_FOLDERS` (`defaults.folders`) defaults to **false**. Leave it off unless the host wants a folder tree. A file id still finds, downloads, trashes, restores, purges, and deletes the same object. Do not address files by path. The SDK ships no folder component and no MCP tools. A host file manager calls `listFolderContents`.
 
 ## Before enabling
 
@@ -35,7 +35,7 @@ Creating, renaming, moving, trashing, or deleting a folder does not change `quot
 
 `GET /files` with no `parent` returns every file in the tenant, including files inside folders and files whose folder is trashed. Do not treat a missing `parent` as the root. `parent=root` is files at the root. A folder id is the files in that folder.
 
-`GET /folders/contents` (`listFolderContents`) is the browser read: one page of child folders, then files, for one parent (the root when `parent` is absent). `page` defaults to 1. `limit` defaults to 50 and cannot exceed 100. Contents default to live children. A trashed folder is `FOLDER_NOT_FOUND` unless `trashed=only`. The HTTP query and `files.listFolderContents` accept `trashed`. `createUploadClient().listFolderContents` takes `parent`, `page`, and `limit`. It signs ready derived version URLs in process and does not require `delivery.sign`. Listing does not update `last_accessed_at`.
+`GET /folders/contents` (`listFolderContents`) is the browser read: one page of child folders, then files, for one parent (the root when `parent` is absent). `page` defaults to 1. `limit` defaults to 50 and cannot exceed 100. Contents default to live children. A trashed folder is `FOLDER_NOT_FOUND` unless `trashed=only`. The HTTP query and `files.listFolderContents` accept `trashed`. `createUploadClient().listFolderContents` takes `parent`, `page`, and `limit`. It signs ready derived version URLs in process and does not require `delivery.sign`. Listing does not update `last_accessed_at`. `path` is a breadcrumb of `{ id, name }` from the root (empty at the root). It is not a file address.
 
 `POST /folders/:folderId/trash` hides that folder from the live tree and keeps every child's `parent_id`. Children are not trashed or deleted. Restore puts the folder back. `DELETE /folders/:folderId` is permanent. It ignores `FILEVORA_TRASH_ENABLED` / `trash.enabled`, reattaches child files and child folders to the deleted folder's parent, and deletes only the folder row. File rows, bytes, versions, and embeddings stay. There is no cascade.
 
