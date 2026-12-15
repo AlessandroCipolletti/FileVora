@@ -190,6 +190,16 @@ import {
   linkBulkRunJob,
   updateBulkRunReport,
 } from '../bulk/store.js';
+import {
+  bulkAuditDetails,
+  bulkLifecycleSummary,
+  emitBulkCompleted,
+  emitBulkStarted,
+} from '../bulk/events.js';
+import {
+  recordArchiveStreamMetrics,
+  recordBulkRunMetrics,
+} from '../telemetry/bulk-archive.js';
 import { ARCHIVE_JOB_TYPE } from '../archive/async.js';
 import { cleanupExpiredArchives } from '../archive/cleanup.js';
 import { mintArchiveGrant } from '../archive/mint.js';
@@ -4754,10 +4764,16 @@ export class FileService {
       if (updated.trashed_at && updated.url_salt !== salt) return;
       if (!updated.trashed_at) throw fail('FILE_NOT_FOUND');
       applied = true;
-      await this.audit(sql, ctx.principal, row.id, 'file.trash', {
-        trashReason: 'user',
-        purgeAfter,
-      });
+      await this.audit(
+        sql,
+        ctx.principal,
+        row.id,
+        'file.trash',
+        bulkAuditDetails(ctx, {
+          trashReason: 'user',
+          purgeAfter,
+        }),
+      );
       // Outbox: the public event commits with the trash itself.
       trashedEvent = await this.recordLifecycleEvent(
         sql,
@@ -4838,11 +4854,17 @@ export class FileService {
       // Concurrent restore already cleared trash: live no-op, skip duplicate audit.
       if (updated.url_salt !== salt) return;
       applied = true;
-      await this.audit(sql, ctx.principal, row.id, 'file.restore', {
-        ...(row.trash_reason
-          ? { trashReason: mapTrashReason(row.trash_reason) }
-          : {}),
-      });
+      await this.audit(
+        sql,
+        ctx.principal,
+        row.id,
+        'file.restore',
+        bulkAuditDetails(ctx, {
+          ...(row.trash_reason
+            ? { trashReason: mapTrashReason(row.trash_reason) }
+            : {}),
+        }),
+      );
       restoredEvent = await this.recordLifecycleEvent(
         sql,
         row.id,
@@ -4876,9 +4898,14 @@ export class FileService {
       [fileId, ctx.principal.tenantId],
     );
     if (!row) throw fail('FILE_NOT_FOUND');
-    const purged = await this.purgeFile(row, ctx.principal, 'file.purge', {
-      fromTrash: Boolean(row.trashed_at),
-    });
+    const purged = await this.purgeFile(
+      row,
+      ctx.principal,
+      'file.purge',
+      bulkAuditDetails(ctx, {
+        fromTrash: Boolean(row.trashed_at),
+      }),
+    );
     if (!purged) throw fail('FILE_NOT_FOUND');
     this.countTrash('purge', 'user', 1, row.tenant_id);
     return purged;
@@ -5369,17 +5396,39 @@ export class FileService {
   ): Promise<OpenedArchiveStream> {
     const sql = await this.db();
     const storage = await this.driver();
-    return openArchiveZipStream({
-      token,
-      signingSecrets: this.signingKeys(),
-      sql,
-      storage,
-      limiter: this.archiveLimiter(),
-      principalFromRow: (tenantId, principalId) => ({
-        principal: { id: principalId, tenantId },
-      }),
-      touchFileAccess: (fileId) => this.touchAccess(fileId),
-      signal: options.signal,
+    const tel = this.tel;
+    const startedAt = Date.now();
+    return tel.span('filevora.archive.stream', {}, async (span) => {
+      const opened = await openArchiveZipStream({
+        token,
+        signingSecrets: this.signingKeys(),
+        sql,
+        storage,
+        limiter: this.archiveLimiter(),
+        principalFromRow: (tenantId, principalId) => ({
+          principal: { id: principalId, tenantId },
+        }),
+        touchFileAccess: (fileId) => this.touchAccess(fileId),
+        signal: options.signal,
+      });
+      span.set({
+        'filevora.count': opened.fileCount,
+        'filevora.bytes': opened.contentLength,
+        'filevora.tenant.id': opened.tenantId,
+      });
+      const finish = (outcome: string) => {
+        recordArchiveStreamMetrics(tel, {
+          fileCount: opened.fileCount,
+          bytes: opened.contentLength,
+          durationSeconds: Math.max(0, Date.now() - startedAt) / 1000,
+          outcome,
+          tenantId: opened.tenantId,
+        });
+        span.set({ 'filevora.outcome': outcome });
+      };
+      opened.stream.once('close', () => finish('success'));
+      opened.stream.once('error', () => finish('error'));
+      return opened;
     });
   }
 
@@ -5482,24 +5531,68 @@ export class FileService {
       createdAt: now,
       updatedAt: now,
     });
-    const result = await runBulkSync(
-      this,
-      ctx,
+    await emitBulkStarted({
+      sql,
+      config: this.config,
+      tenantId: ctx.principal.tenantId,
+      actor: ctx.principal.id,
+      bulkId,
+      operation: input.operation,
+      mode: 'sync',
+      total: selection.fileIds.length,
+    });
+    const bulkCtx: RequestContext = { ...ctx, bulkId };
+    const runStarted = Date.now();
+    const result = await this.tel.span(
+      'filevora.bulk',
       {
-        bulkId,
-        operation: input.operation,
-        fileIds: selection.fileIds,
-        params,
-        atomic: input.atomic === true,
-        startedAt,
-        deniedFileIds,
+        'filevora.bulk.operation': input.operation,
+        'filevora.bulk.mode': 'sync',
+        'filevora.count': selection.fileIds.length,
+        'filevora.tenant.id': ctx.principal.tenantId,
       },
-      this.config,
+      async (span) => {
+        const out = await runBulkSync(
+          this,
+          bulkCtx,
+          {
+            bulkId,
+            operation: input.operation,
+            fileIds: selection.fileIds,
+            params,
+            atomic: input.atomic === true,
+            startedAt,
+            deniedFileIds,
+          },
+          this.config,
+        );
+        span.set({
+          'filevora.outcome':
+            out.failed > 0 && out.succeeded === 0 ? 'error' : 'success',
+        });
+        return out;
+      },
     );
+    recordBulkRunMetrics(this.tel, {
+      operation: input.operation,
+      mode: 'sync',
+      outcome:
+        result.failed > 0 && result.succeeded === 0 ? 'error' : 'success',
+      items: selection.fileIds.length,
+      durationSeconds: Math.max(0, Date.now() - runStarted) / 1000,
+      tenantId: ctx.principal.tenantId,
+    });
     await updateBulkRunReport(sql, bulkId, {
       state: bulkRunStateFromResult(result),
       reportJson: JSON.stringify(result),
       finishedAt: result.finishedAt ?? nowIso(),
+    });
+    await emitBulkCompleted({
+      sql,
+      config: this.config,
+      tenantId: ctx.principal.tenantId,
+      actor: ctx.principal.id,
+      summary: bulkLifecycleSummary(result),
     });
     return result;
   }

@@ -352,6 +352,45 @@ const OTHER_SPANS = [
     ],
   },
   {
+    name: 'filevora.bulk',
+    kind: 'internal',
+    description:
+      'Executes one bulk run (sync or the remaining work of an async job).',
+    attributes: [
+      'filevora.bulk.operation',
+      'filevora.bulk.mode',
+      'filevora.count',
+      'filevora.outcome',
+      'filevora.tenant.id',
+      ...ERROR_ATTRIBUTES,
+    ],
+  },
+  {
+    name: 'filevora.bulk.chunk',
+    kind: 'internal',
+    description: 'Processes one chunk of an async bulk job.',
+    attributes: [
+      'filevora.bulk.operation',
+      'filevora.count',
+      'filevora.outcome',
+      'filevora.tenant.id',
+      ...ERROR_ATTRIBUTES,
+    ],
+  },
+  {
+    name: 'filevora.archive.stream',
+    kind: 'internal',
+    description:
+      'Streams a minted ZIP archive after revalidation. Object keys are never recorded.',
+    attributes: [
+      'filevora.count',
+      'filevora.bytes',
+      'filevora.outcome',
+      'filevora.tenant.id',
+      ...ERROR_ATTRIBUTES,
+    ],
+  },
+  {
     name: 'filevora.mcp.tool',
     kind: 'internal',
     description:
@@ -569,6 +608,52 @@ const TELEMETRY_METRIC_LIST = [
     unit: '{operation}',
     description: 'Trash, restore, purge, and empty operations.',
     attributes: ['filevora.trash.operation', 'filevora.trash.reason'],
+  },
+  {
+    name: 'filevora.bulk.items',
+    instrument: 'counter',
+    unit: '{item}',
+    description:
+      'Bulk items processed in one run or chunk (success and per-item failure).',
+    attributes: [
+      'filevora.bulk.operation',
+      'filevora.bulk.mode',
+      'filevora.outcome',
+    ],
+  },
+  {
+    name: 'filevora.bulk.duration',
+    instrument: 'histogram',
+    unit: 's',
+    description: 'Wall time for one bulk run (sync) or async chunk.',
+    attributes: [
+      'filevora.bulk.operation',
+      'filevora.bulk.mode',
+      'filevora.outcome',
+    ],
+    buckets: LONG_DURATION_BUCKETS,
+  },
+  {
+    name: 'filevora.archive.count',
+    instrument: 'counter',
+    unit: '{file}',
+    description: 'Files included in a streamed ZIP after revalidation.',
+    attributes: ['filevora.outcome'],
+  },
+  {
+    name: 'filevora.archive.bytes',
+    instrument: 'counter',
+    unit: 'By',
+    description: 'Content-Length of a streamed ZIP archive.',
+    attributes: ['filevora.outcome'],
+  },
+  {
+    name: 'filevora.archive.duration',
+    instrument: 'histogram',
+    unit: 's',
+    description: 'Time from stream open until the ZIP body finishes.',
+    attributes: ['filevora.outcome'],
+    buckets: LONG_DURATION_BUCKETS,
   },
   {
     name: 'filevora.events.written',
@@ -972,6 +1057,32 @@ const TELEMETRY_ATTRIBUTE_LIST = [
     metrics: true,
     values: ['user', 'retention', 'expired'],
     description: 'Why the trash operation ran.',
+  },
+  {
+    key: 'filevora.bulk.operation',
+    type: 'string',
+    spans: true,
+    metrics: true,
+    values: [
+      'trash',
+      'restore',
+      'purge',
+      'tags',
+      'attrs',
+      'visibility',
+      'favorite',
+      'libraryHidden',
+      'reprocess',
+    ],
+    description: 'Bulk request operation (not the bulk.* authorize gate name).',
+  },
+  {
+    key: 'filevora.bulk.mode',
+    type: 'string',
+    spans: true,
+    metrics: true,
+    values: ['sync', 'async'],
+    description: 'Whether the bulk run executed inline or as a durable job.',
   },
   {
     key: 'filevora.mcp.tool',

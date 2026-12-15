@@ -39,6 +39,8 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Show storage used / plan limits | `files.getUsage` / `GET /usage` + `policy().tenantQuotaBytes` (see [docs/agents/usage.md](../../docs/agents/usage.md)) | Quota counts originals + pending (`quota.counts: 'originals'`). Per-tenant: `tenantQuotaBytes` (`null` = unlimited). Fallback: `FILEVORA_TENANT_QUOTA_BYTES`. Cache: `FILEVORA_USAGE_CACHE_TTL_SECONDS` (default 30). Authorize `usage.read` / `usage.read.owner` |
 | Processing failed / retry | `files.retryJob` / `files.reprocessFile` / `GET /jobs` (see [docs/agents/jobs.md](../../docs/agents/jobs.md)) | Durable `filevora_jobs`; never expose payloads/secrets. Bulk retry across tenants is CLI-only |
 | No public webhook URL | Event log `files.listEvents` / `watchEvents` / `GET /events` / SSE `GET /events/stream` (see [docs/agents/events.md](../../docs/agents/events.md)) | Always recorded; payloads without URLs; shared `eventId` with webhooks; settle-window cursor |
+| Tag, trash, or reprocess many files | `files.bulk` / `POST /files/bulk/*` (see [docs/agents/bulk.md](../../docs/agents/bulk.md)) | Filter selection needs `expectedCount` unless `allowAll: true`. Purge needs `confirm: 'permanently-delete'`. Not MCP except `bulk_update_files` (metadata, ids only) |
+| Download many files as one ZIP | `files.createArchive`, client `downloadArchive` (see [docs/agents/archives.md](../../docs/agents/archives.md)) | Mint server-side; `GET /content/archive/:token` before `/content/:token`. Prepared mode for very large sets |
 | Completion webhooks | Signed webhooks (`schemaVersion: 1`, `eventId`, `event`, `timestamp`; see `schemas/webhook-body.schema.json`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true`. Delivery is driven from the event outbox |
 | Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
 | EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
@@ -72,6 +74,8 @@ Stop and tell the user when the request needs any of these:
 - Exposing purge, permanent delete, empty trash, or bulk operations through MCP: they are not MCP tools in any scope; do not build wrappers
 - Enabling `dedup.scope=tenant` or `dedup.instantUpload` without the user's explicit decision
 - Running `filevora dedup backfill --collapse` without a reviewed `--dry-run` first
+- Bulk filter requests without `expectedCount` (unless the user explicitly chose `allowAll: true` for a full-library sweep)
+- Building MCP wrappers for bulk trash, purge, or filter-based bulk (not in any MCP scope)
 
 The same list with error codes is in [Stop conditions](references/stop-conditions.md).
 

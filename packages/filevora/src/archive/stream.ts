@@ -24,6 +24,8 @@ export interface OpenedArchiveStream {
   stream: Readable;
   contentLength: number;
   filename: string;
+  fileCount: number;
+  tenantId: string;
   abort: (reason?: Error) => void;
 }
 
@@ -294,6 +296,8 @@ export async function openArchiveZipStream(input: {
     stream,
     contentLength,
     filename: row.filename,
+    fileCount: revalidated.entries.length,
+    tenantId: row.tenant_id,
     abort: abortAll,
   };
 }

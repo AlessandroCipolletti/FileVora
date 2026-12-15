@@ -202,6 +202,8 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   test_helpers: ['testHelpers'],
   mcp: ['mcpServer', 'mcpDataTools'],
   observability: ['observability'],
+  bulk: ['bulkOperations'],
+  archives: ['zipArchives'],
 };
 
 /** Tested features that describe the package's own behavior, not a capability an agent chooses. Keep this short. */

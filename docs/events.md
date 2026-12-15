@@ -76,6 +76,16 @@ Authorize: `events.read` for both `GET /events` and `GET /events/stream` (typica
 
 The event log is the audit trail (ADR option a). `audit()` writes internal types such as `audit.file.trash` with `actor`. There is no separate `filevora_audit` table.
 
+## Bulk and archives (1.8.0)
+
+| Type | When |
+| --- | --- |
+| `bulk.started` | A bulk run begins (sync inline or async worker); payload has counts and `bulkId`, not file id lists |
+| `bulk.completed` | Terminal bulk summary (`succeeded`, `failed`, `skipped`, `state`) |
+| `archive.prepared` | Prepared-mode archive object is ready on storage |
+
+Per-file `file.trashed` / `audit.*` events are unchanged. When the mutation ran inside a bulk execution, `audit` payloads include `details.bulkId`. Guides: [bulk.md](bulk.md), [archives.md](archives.md).
+
 ## Sample consumer loop
 
 ```ts

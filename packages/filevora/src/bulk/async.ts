@@ -3,6 +3,8 @@ import { fail } from '../errors/error.js';
 import { createId, nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { RequestContext } from '../server/request-context.js';
+import { telemetryFor } from '../telemetry/index.js';
+import { recordBulkRunMetrics } from '../telemetry/bulk-archive.js';
 import type { BulkItemResult, BulkResult, Principal } from '../types/index.js';
 import {
   bulkAsyncChunkSize,
@@ -12,6 +14,11 @@ import {
   type BulkSyncHost,
   type BulkSyncPlan,
 } from './engine.js';
+import {
+  bulkLifecycleSummary,
+  emitBulkCompleted,
+  emitBulkStarted,
+} from './events.js';
 import {
   getBulkRunRow,
   updateBulkRunProgress,
@@ -157,7 +164,6 @@ export async function executeBulkJob(
   items = mergeItemSlots(fileIds, items);
   let cursor = bulkResumeCursor(fileIds, items);
   const chunkSize = bulkAsyncChunkSize(config);
-  const ctx: RequestContext = { principal: payload.principal };
 
   if (
     row.state === 'succeeded' ||
@@ -167,10 +173,30 @@ export async function executeBulkJob(
     return { bulkId: row.id, state: row.state, done: true };
   }
 
+  const wasPending = row.state === 'pending';
   await updateBulkRunProgress(sql, row.id, {
     state: 'running',
     ...(jobId ? { jobId } : {}),
   });
+  if (wasPending) {
+    await emitBulkStarted({
+      sql,
+      config,
+      tenantId: payload.principal.tenantId,
+      actor: payload.principal.id,
+      bulkId: row.id,
+      operation: row.operation,
+      mode: 'async',
+      total: fileIds.length,
+      ...(jobId ? { jobId } : {}),
+    });
+  }
+
+  const tel = telemetryFor(config);
+  const bulkCtx: RequestContext = {
+    principal: payload.principal,
+    bulkId: row.id,
+  };
 
   while (cursor < fileIds.length) {
     if (jobId && (await jobCancelled(sql, jobId))) {
@@ -187,6 +213,13 @@ export async function executeBulkJob(
         reportJson: JSON.stringify(cancelled),
         finishedAt: cancelled.finishedAt ?? nowIso(),
       });
+      await emitBulkCompleted({
+        sql,
+        config,
+        tenantId: payload.principal.tenantId,
+        actor: payload.principal.id,
+        summary: bulkLifecycleSummary(cancelled),
+      });
       const { touchJobRow } = await import('../jobs/store.js');
       if (jobId) await touchJobRow(sql, jobId, { state: 'cancelled' });
       return { bulkId: row.id, cancelled: true, processed: cursor };
@@ -202,7 +235,24 @@ export async function executeBulkJob(
       startedAt,
       deniedFileIds: denied,
     };
-    const chunkResult = await runBulkSync(files, ctx, plan, config);
+    const chunkStarted = Date.now();
+    const chunkResult = await tel.span(
+      'filevora.bulk.chunk',
+      {
+        'filevora.bulk.operation': row.operation,
+        'filevora.count': chunkIds.length,
+        'filevora.tenant.id': payload.principal.tenantId,
+      },
+      async () => runBulkSync(files, bulkCtx, plan, config),
+    );
+    recordBulkRunMetrics(tel, {
+      operation: row.operation,
+      mode: 'async',
+      outcome: chunkResult.failed > 0 ? 'partial' : 'success',
+      items: chunkIds.length,
+      durationSeconds: Math.max(0, Date.now() - chunkStarted) / 1000,
+      tenantId: payload.principal.tenantId,
+    });
     for (const item of chunkResult.items) {
       const index = fileIds.indexOf(item.fileId);
       if (index >= 0) items[index] = item;
@@ -238,6 +288,13 @@ export async function executeBulkJob(
     state: bulkRunStateFromResult(final),
     reportJson: JSON.stringify(final),
     finishedAt: final.finishedAt ?? nowIso(),
+  });
+  await emitBulkCompleted({
+    sql,
+    config,
+    tenantId: payload.principal.tenantId,
+    actor: payload.principal.id,
+    summary: bulkLifecycleSummary(final),
   });
   const { touchJobRow } = await import('../jobs/store.js');
   if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });

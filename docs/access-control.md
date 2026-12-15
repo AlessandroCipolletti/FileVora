@@ -105,3 +105,7 @@ Trash, restore, purge, and empty-trash use dedicated authorize operations: `file
 
 Upload dedup modes are controlled by config (`dedup.mode`), per-request `onDuplicate`, and `UploadPolicy.dedup` / `dedupForbid`. Cross-owner disclosure of `duplicateOf` requires `file.read` on the other file and `dedup.discloseToUploader=true`. Details: [docs/dedup.md](dedup.md).
 
+## Archive tokens
+
+`POST /files/archive` returns a URL under `GET /content/archive/:token`. Tokens are HMAC-signed delivery credentials (same secret list as `/content/:token`). They expire with `archive.urlTtlSeconds` (default 900). Prepared mode may also return a presigned object URL when status is `ready`; treat it like any other short-lived download link. See [archives.md](archives.md).
+

@@ -122,6 +122,7 @@ export async function executeArchivePrepareJob(input: {
     actor: row.principal_id,
     payload: {
       archiveId: row.id,
+      mode: 'prepared',
       fileCount: parseArchiveItems(row.items_json).length,
       totalBytes: row.total_bytes,
       filename: row.filename,

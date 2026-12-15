@@ -41,7 +41,9 @@
     "library_methods",
     "test_helpers",
     "mcp",
-    "observability"
+    "observability",
+    "bulk",
+    "archives"
   ],
   "experimental_capabilities": [
     "semantic_search",
@@ -105,6 +107,11 @@
     {
       "id": "mcp-stdio",
       "path": "examples/mcp-stdio",
+      "status": "supported"
+    },
+    {
+      "id": "bulk-archive-e2e",
+      "path": "docs/recipes/bulk-archive-e2e",
       "status": "supported"
     }
   ],

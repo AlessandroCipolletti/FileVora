@@ -74,6 +74,11 @@ const RECIPES: Recipe[] = [
     args: [],
     preflight: postgresReady,
   },
+  {
+    id: 'bulk-archive-e2e',
+    entry: 'docs/recipes/bulk-archive-e2e/run.ts',
+    args: [],
+  },
 ];
 
 interface SuccessLine {

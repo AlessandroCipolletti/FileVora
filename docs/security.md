@@ -38,6 +38,7 @@ The MCP server ([docs/mcp.md](mcp.md), decision record [ADR 0038](../adr/0038-mc
 | Runaway agent loops | Per-principal rate and concurrency limits (`RATE_LIMITED`), clamped page sizes, bounded waits. |
 | Local file exfiltration (`upload_local_file`) | Off by default, stdio only, an explicit root, a confinement chain with post-open checks; hidden, key, credential, hard-linked, and non-regular files refused. The symlink race is narrowed, not closed ([details](mcp.md#local-uploads-upload_local_file)). |
 | Destructive actions | Permanent delete, purge, empty trash, bulk operations, retention cleanup, events replay, webhook registration, URL revocation, and configuration changes are not MCP tools in any scope. |
+| ZIP path traversal | Archive entry names are normalized and rejected when they escape the archive root (zip-slip). Hosts still should not unpack untrusted ZIPs with naive path join. |
 | Data leaking through telemetry or logs | Spans and metrics never record arguments, results, URLs, paths, file names, request headers, or principal ids; the tenant id only under the `FILEVORA_OTEL_RECORD_TENANT` rules. stdout carries only MCP messages; stderr is scrubbed of the server's secret values. |
 | Cross-site and DNS-rebinding requests to the HTTP endpoint | `Host` allowlist, `Origin` check, `POST` only, body cap, authentication before any tool runs. |
 

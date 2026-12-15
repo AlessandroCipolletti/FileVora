@@ -28,4 +28,6 @@ export interface RequestContext {
   }) => Promise<boolean>;
   /** Optional batch per-file authorization for bulk/archive (1.8.0). */
   authorizeMany?: AuthorizeMany;
+  /** Active bulk run id; copied into per-file audit payloads (1.8.0). */
+  bulkId?: string;
 }

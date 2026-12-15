@@ -476,6 +476,8 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'transform',
     'mcpServer',
     'testHelpers',
+    'bulkOperations',
+    'zipArchives',
   ]);
   const experimentalNow = new Set([
     'aiDiagnostics',
