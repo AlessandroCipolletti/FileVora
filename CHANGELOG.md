@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.12.0 - 2026-12-16
+
 ### Added
 
 - **A request can choose trash without changing the process.** `FILEVORA_TRASH_ENABLED` is still one value for the whole process, and it still defaults to false, so `DELETE` stays permanent for a host that does not send a policy. `UploadPolicy.trashEnabled` and `trashRetentionDays` now apply to that request only. Filevora does not store a per-tenant trash column. Omit both fields and the process config is used, including the existing rule that explicit trash, restore, purge, and empty-trash stay available. Send `trashEnabled: false` and `DELETE` permanently deletes, while trash, restore, and empty-trash return `TRASH_DISABLED` and write nothing. Send `trashEnabled: true` and `DELETE` soft-trashes. `trashRetentionDays` must be an integer from 1 to 3650 or the call is `INVALID_CONFIG` and the file is unchanged. `permanent=true` and purge still delete immediately. The worker that removes expired trash does not read the flag, so a file already in trash is still purged when `purge_after` passes. Design: [ADR 0043](adr/0043-per-request-trash-policy.md), [docs/agents/trash.md](docs/agents/trash.md).
