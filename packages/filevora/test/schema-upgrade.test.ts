@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runCli } from '../dist/cli/main.js';
+import { isFileSdkError } from '../dist/errors/error.js';
 import type { HostDialect } from '../dist/metadata/host-schema.js';
 import { openMysql } from '../dist/metadata/mysql-sql.js';
 import { openPostgres } from '../dist/metadata/postgres-sql.js';
@@ -547,8 +548,9 @@ async function assertFolderSchema(
       parent_id: string | null;
       display_name: string | null;
       original_name: string;
+      original_object_key: string | null;
     }>(
-      `SELECT parent_id, display_name, original_name
+      `SELECT parent_id, display_name, original_name, original_object_key
        FROM filevora_assets WHERE id = ?`,
       [asset.id],
     );
@@ -560,6 +562,63 @@ async function assertFolderSchema(
       asset.original_name,
       `${asset.id} original_name`,
     );
+    assert.equal(
+      row.original_object_key,
+      asset.original_object_key,
+      `${asset.id} original_object_key`,
+    );
+  }
+}
+
+/**
+ * Two root folders share a null parent. Postgres treats NULLs as distinct in
+ * a UNIQUE index, so the service lock must still reject the second name.
+ */
+async function assertRootSiblingFolderName(options: {
+  dialect: HostDialect;
+  databaseUrl: string;
+  schema?: string;
+}): Promise<void> {
+  const { dialect, databaseUrl, schema } = options;
+  const dir = mkdtempSync(
+    path.join(tmpdir(), `filevora-upgrade-folders-${dialect}-`),
+  );
+  const stack = await startLocalStack(dir, {
+    defaults: { folders: true },
+    database: {
+      url: databaseUrl,
+      ...(schema ? { schema } : {}),
+      autoMigrate: false,
+    },
+  });
+  const ctx = {
+    principal: {
+      id: FIXTURE.seed.principalId,
+      tenantId: FIXTURE.seed.tenantId,
+    },
+  };
+  try {
+    const first = await stack.files.createFolder({ name: 'Docs' }, ctx);
+    assert.equal(first.parentId, null);
+    assert.equal(first.name, 'Docs');
+    await assert.rejects(
+      stack.files.createFolder({ name: 'Docs' }, ctx),
+      (error: unknown) => {
+        assert.ok(isFileSdkError(error));
+        assert.equal(error.code, 'FOLDER_NAME_TAKEN');
+        return true;
+      },
+    );
+    const roots = await stack.files.listFolders({ parent: 'root' }, ctx);
+    assert.deepEqual(
+      roots.items.map((item) => item.id),
+      [first.id],
+    );
+    assert.equal(roots.items[0]?.parentId, null);
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -802,10 +861,11 @@ async function verifyUpgrade(options: {
     // Migrated grace row is trashed (invisible by default); tombstone stays hidden.
     const allAssets = await files.list({}, { principal });
     const listedIds = allAssets.items.map((item) => item.id).sort();
-    assert.ok(listedIds.includes('file_05x_photo_01'));
-    assert.ok(listedIds.includes('file_05x_doc_02'));
-    assert.equal(listedIds.includes('file_05x_grace_03'), false);
-    assert.equal(listedIds.includes('file_05x_tombstone_04'), false);
+    assert.deepEqual(listedIds, ['file_05x_doc_02', 'file_05x_photo_01']);
+    for (const item of allAssets.items) {
+      assert.equal(item.parentId, null);
+      assert.equal(item.displayName, item.id);
+    }
     const trashOnly = await files.list({ trashed: 'only' }, { principal });
     assert.ok(trashOnly.items.some((item) => item.id === 'file_05x_grace_03'));
     assert.equal(
@@ -938,6 +998,8 @@ async function verifyUpgrade(options: {
   } finally {
     await afterSql.close();
   }
+
+  await assertRootSiblingFolderName({ dialect, databaseUrl, schema });
 }
 
 test('0.5.x schema upgrades cleanly on SQLite without data loss and migrate is idempotent', async () => {

@@ -4,13 +4,13 @@ overview: "Close gaps in the prompt's test matrix on SQLite and, where the suite
 todos:
   - id: matrix
     content: "Every test bullet in the master plan is implemented and passing"
-    status: pending
+    status: completed
   - id: dialects
     content: "Schema and folder behavior on Postgres and MySQL when the suite already uses them"
-    status: pending
+    status: completed
   - id: changelog
     content: "Unreleased 1.10.0 notes, including migrate, default off, displayName, allowlists"
-    status: pending
+    status: completed
 isProject: true
 ---
 
