@@ -137,6 +137,7 @@
     "testHelpers": "tested",
     "bulkOperations": "tested",
     "zipArchives": "tested",
+    "placeholders": "tested",
     "ocr": "unsupported"
   },
   "productionUsage": [
@@ -196,7 +197,8 @@
     "MCP server (mcpServer) is tested; its data tools (mcpDataTools) are experimental. Tested: filevora mcp over newline-delimited stdio, protocol negotiation (2026-07-28 and the legacy revisions through initialize), the diagnostic tools manifest_lookup, validate_config, doctor, validate_list_query, descriptions_status, and the identity rule: no tool accepts tenantId, ownerId as identity, or env; the tenant comes from filevora mcp --tenant (--principal, --owner) or FILEVORA_MCP_TENANT on stdio and from the host authenticate callback over HTTP; without one, data tools return MCP_IDENTITY_REQUIRED. Experimental (mcpDataTools, ADR 0030): the data tools in scopes read (list_files, get_file, semantic_search_files, get_usage, list_jobs, get_job, list_events, get_hls_info), write (create_text_file, set_tags, set_attrs, set_visibility, trash_file, restore_file, import_from_url, reprocess_file, describe_file, retry_job, upload_local_file on stdio with --upload-root only) and delivery (get_delivery_url, get_hls_url); the resources filevora://files/{fileId}, filevora://files/{fileId}/text, filevora://manifest, filevora://docs/llms.txt; the Streamable HTTP handler createFilesMcpHandler from filevora/mcp and createNextMcpHandlers; scopes (default read); --authorize modules; per-principal rate and concurrency limits (memory on stdio, shared through Redis over HTTP, RATE_LIMITED); the FILEVORA_MCP_* variables; the mcp-* doctor checks. Needs the optional peer @modelcontextprotocol/server ^2.5.0 (not installed by Filevora; without it filevora mcp exits 1 with the install hint). Never exposed in any scope: permanent delete, purge, empty trash, bulk retry, job cancel, retention cleanup, events replay, metadata import/export, webhook registration, URL revocation, configuration changes, webhook arguments. Covered by packages/filevora/test/mcp-*.test.ts. See docs/mcp.md, docs/agents/mcp.md, and adr/0038-mcp-server.md.",
     "Observability (observability) is experimental: OpenTelemetry traces and metrics through the optional peer @opentelemetry/api (^1.9.0); Filevora never registers providers, exporters, propagators, or context managers. Options telemetry.* and FILEVORA_OTEL_* / FILEVORA_TELEMETRY_SETUP; worker setup via filevora worker --telemetry-setup or the autospawned child's --import; doctor checks otel-api, otel-providers, otel-privacy, otel-worker-setup; filevora/testing captureTelemetry(); manifest catalog.telemetry. Span, metric, and attribute names may change before promotion. Experimental per ADR 0037. Grafana dashboard and Prometheus alert rules in docs/observability/ (default OTLP to Prometheus names). See docs/observability.md, docs/agents/observability.md, docs/reference/telemetry.md, docs/benchmarks/observability.md, and adr/0037-observability-opentelemetry.md.",
     "Bulk operations (bulkOperations): files.bulk / POST /files/bulk/* with fileIds or list filter (expectedCount, allowAll), sync or async (bulk jobs), idempotency, authorizeMany; GET /bulk/:bulkId; CLI bulk *; MCP bulk_update_files (write, ids only, no purge/trash/filter). Events bulk.started and bulk.completed (summary only); per-file audit carries details.bulkId. Telemetry spans filevora.bulk and filevora.bulk.chunk; metrics filevora.bulk.items and filevora.bulk.duration. Covered by packages/filevora/test/bulk-*.test.ts and bulk-events-telemetry.test.ts. See docs/bulk.md, docs/agents/bulk.md, and adr/0040-bulk-operations-and-zip-archives.md.",
-    "ZIP archives (zipArchives): files.createArchive, getArchive, cancelArchive, openArchiveStream; POST /files/archive; GET /content/archive/:token (before /content/:token); client downloadArchive; MCP create_archive_url (delivery). Stream and prepared modes, revalidation, manifest skipped entries, zip-slip-safe names. Event archive.prepared for prepared mode. Telemetry span filevora.archive.stream; metrics filevora.archive.count, filevora.archive.bytes, filevora.archive.duration. Covered by packages/filevora/test/archive-*.test.ts and bulk-events-telemetry.test.ts. See docs/archives.md, docs/agents/archives.md, and adr/0040-bulk-operations-and-zip-archives.md."
+    "ZIP archives (zipArchives): files.createArchive, getArchive, cancelArchive, openArchiveStream; POST /files/archive; GET /content/archive/:token (before /content/:token); client downloadArchive; MCP create_archive_url (delivery). Stream and prepared modes, revalidation, manifest skipped entries, zip-slip-safe names. Event archive.prepared for prepared mode. Telemetry span filevora.archive.stream; metrics filevora.archive.count, filevora.archive.bytes, filevora.archive.duration. Covered by packages/filevora/test/archive-*.test.ts and bulk-events-telemetry.test.ts. See docs/archives.md, docs/agents/archives.md, and adr/0040-bulk-operations-and-zip-archives.md.",
+    "Placeholders (placeholders): optional FileRecord.placeholder with ThumbHash (default), optional BlurHash, dominant color, and display dimensions on authorized metadata only (get, list, batch, search, progress, webhooks, events). First processing step; optional inline for small images at upload verify. CLI placeholders backfill, reprocessFile({ placeholdersOnly: true }), doctor placeholders check. Client filevora/client/placeholders and usePlaceholder in filevora/react. Telemetry span filevora.processing.placeholder; metrics filevora.processing.step.duration (step placeholder) and filevora.placeholder.duration (hash values never logged). Covered by packages/filevora/test/placeholders-*.test.ts. See docs/placeholders.md, docs/agents/placeholders.md, and adr/0041-image-video-placeholders.md."
   ],
   "catalog": {
     "schema": "filevora.manifest/2",
@@ -5266,6 +5268,19 @@
           ]
         },
         {
+          "name": "filevora.processing.placeholder",
+          "kind": "internal",
+          "description": "Runs the placeholder processing step. Arguments and output are never recorded.",
+          "attributes": [
+            "filevora.processing.step",
+            "filevora.ffmpeg.operation",
+            "filevora.preset",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
           "name": "filevora.hls.upload",
           "kind": "internal",
           "description": "Uploads HLS segments and playlists. No per-segment spans.",
@@ -5987,6 +6002,37 @@
           ]
         },
         {
+          "name": "filevora.placeholder.duration",
+          "instrument": "histogram",
+          "unit": "s",
+          "description": "Duration of placeholder computation (ThumbHash, BlurHash, dominant color). Hash strings and color hex values are never recorded on spans or metrics.",
+          "attributes": [
+            "filevora.outcome"
+          ],
+          "buckets": [
+            0.005,
+            0.01,
+            0.025,
+            0.05,
+            0.1,
+            0.25,
+            0.5,
+            1,
+            2.5,
+            5,
+            10,
+            30,
+            60,
+            120,
+            300,
+            600,
+            1800,
+            3600,
+            7200,
+            14400
+          ]
+        },
+        {
           "name": "filevora.events.written",
           "instrument": "counter",
           "unit": "{event}",
@@ -6204,6 +6250,7 @@
             "soffice",
             "gemini",
             "embedding",
+            "placeholder",
             "s3"
           ],
           "description": "Processing step."

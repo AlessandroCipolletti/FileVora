@@ -79,6 +79,11 @@ const RECIPES: Recipe[] = [
     entry: 'docs/recipes/bulk-archive-e2e/run.ts',
     args: [],
   },
+  {
+    id: 'placeholders-e2e',
+    entry: 'docs/recipes/placeholders-e2e/run.ts',
+    args: [],
+  },
 ];
 
 interface SuccessLine {

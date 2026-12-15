@@ -109,7 +109,7 @@ const response = await client.fetchSigned(record.variants.thumbnail.url);
 
 ```tsx
 import { createUploadClient } from 'filevora/client';
-import { useFileProgress, useUpload, useUsage } from 'filevora/react';
+import { useFileProgress, usePlaceholder, useUpload, useUsage } from 'filevora/react';
 
 const client = createUploadClient({ endpoint: '/api/files' });
 
@@ -129,6 +129,8 @@ export function UploadButton() {
 ```
 
 The button in that example is the app's UI, not a component shipped by Filevora. `useUsage` returns `{ usage, loading, error, refresh }` and renders nothing on its own.
+
+For image and video grids, `usePlaceholder(file.placeholder)` returns a memoized blur `src`, `backgroundColor`, `aspectRatio`, and `textColor` from list or progress metadata. Decode hashes without pulling encoders into the upload bundle via `filevora/client/placeholders`. See [placeholders.md](placeholders.md).
 
 ## List
 

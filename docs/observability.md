@@ -291,7 +291,7 @@ Every span name, its kind, and its attributes are listed in the generated [catal
 | `filevora.upload.sniff`, `.assemble`, `.scan` | internal | Upload completion steps. |
 | `filevora.upload.download` | client | URL import download; `server.address` is the host name only. |
 | `filevora.job.enqueue` / `filevora.job.process` | producer / consumer | Queue ([Trace model](#trace-model)). |
-| `filevora.processing.probe`, `.ffmpeg`, `.sharp`, `.poppler`, `.soffice` | internal | Processing steps. `filevora.ffmpeg.operation` says what an FFmpeg run produces; arguments are never recorded. |
+| `filevora.processing.probe`, `.ffmpeg`, `.sharp`, `.poppler`, `.soffice`, `.placeholder` | internal | Processing steps. `filevora.ffmpeg.operation` says what an FFmpeg run produces; arguments are never recorded. Placeholder spans never record ThumbHash, BlurHash, or color values. |
 | `filevora.hls.publish`, `filevora.hls.upload` | internal | HLS encode and upload, with segment and rendition counts. No span per segment upload. |
 | `filevora.storage.<operation>` | client | Every S3 call of the built-in driver (`put`, `get`, `get_range`, `head`, `delete`, `delete_batch`, `list`, `multipart_*`). `get` ends at the first byte; the body stream is never wrapped. Local presigning opens no span. |
 | `filevora.ai.describe`, `filevora.ai.embed` | client | Gemini calls: `gen_ai.request.model`, token counts when Gemini returns them, never content. |
@@ -320,7 +320,7 @@ All metrics use UCUM units and explicit histogram bucket advice; hosts can overr
 | `filevora.job.wait` | histogram | `s` | `filevora.job.type` | Time queued before an attempt started, retry backoff included. Queued jobs only. |
 | `filevora.job.attempts` | histogram | `{attempt}` | `filevora.job.type` | Attempts used when a job reaches a terminal outcome. |
 | `filevora.queue.depth` | observable gauge | `{job}` | `filevora.queue.state` | Jobs by state (`waiting` incl. prioritized, `active`, `delayed`, `failed`). Worker processes only, read at most every 15 s. |
-| `filevora.processing.step.duration` | histogram | `s` | `filevora.processing.step`, `filevora.outcome` | Duration of one step (`probe`, `ffmpeg`, `sharp`, `poppler`, `soffice`, `gemini`, `embedding`, `s3`). |
+| `filevora.processing.step.duration` | histogram | `s` | `filevora.processing.step`, `filevora.outcome` | Duration of one step (`probe`, `ffmpeg`, `sharp`, `poppler`, `soffice`, `placeholder`, `gemini`, `embedding`, `s3`). |
 | `filevora.delivery.count` | counter | `{request}` | `filevora.delivery.kind`, `filevora.status_class` | HTTP delivery requests by kind and status class, HLS segments and errors included. |
 | `filevora.delivery.bytes` | counter | `By` | `filevora.delivery.kind` | `Content-Length` of proxied 200/206 delivery responses. |
 | `filevora.storage.operation.duration` | histogram | `s` | `filevora.storage.operation`, `filevora.outcome` | Duration of each S3 call (`get` = time to first byte), HLS segment PUTs included. |
@@ -333,6 +333,7 @@ All metrics use UCUM units and explicit histogram bucket advice; hosts can overr
 | `filevora.archive.count` | counter | `{file}` | `filevora.outcome` | Files included in a streamed ZIP after revalidation. |
 | `filevora.archive.bytes` | counter | `By` | `filevora.outcome` | `Content-Length` of a streamed ZIP archive. |
 | `filevora.archive.duration` | histogram | `s` | `filevora.outcome` | Time from stream open until the ZIP body finishes. |
+| `filevora.placeholder.duration` | histogram | `s` | `filevora.outcome` | Wall time for one placeholder computation (ThumbHash, BlurHash, dominant color). Hash strings and hex colors are never metric attributes. |
 | `filevora.trash.operations` | counter | `{operation}` | `filevora.trash.operation`, `filevora.trash.reason` | `trash`, `restore`, `purge`, `empty` by reason (`user`, `retention`, `expired`). Repeats that change nothing are not counted; permanent `delete()` is not a trash operation. |
 | `filevora.events.written` | counter | `{event}` | `filevora.event.type` | Event-log rows written. |
 | `filevora.mcp.tool.calls` | counter | `{call}` | `filevora.mcp.tool`, `filevora.mcp.transport`, `filevora.outcome`, `filevora.error.code` | MCP tool calls and resource reads ([MCP](#mcp)). |

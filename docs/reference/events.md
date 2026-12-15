@@ -51,7 +51,7 @@ Configure per-upload (`webhook: { url, secret? }`) or globally (`FILEVORA_WEBHOO
 ### Event types
 
 - `upload.completed` — the original is stored and verified.
-- `processing.completed` — processing finished and variants are published.
+- `processing.completed` — processing finished and variants are published. Progress and webhook bodies may include `placeholder` on the file projection when configured (metadata only; not on delivery routes).
 - `processing.failed` — processing failed (includes a safe catalog `errorCode`; never raw stack traces or secrets).
 - `transform.completed` — an on-demand transform finished.
 - `description.completed` / `description.failed` — optional Gemini description finished or failed (never changes the asset's `state` or `terminal`).

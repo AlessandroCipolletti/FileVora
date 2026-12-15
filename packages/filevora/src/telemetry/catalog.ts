@@ -229,20 +229,20 @@ const OTHER_SPANS = [
       ...ERROR_ATTRIBUTES,
     ],
   },
-  ...(['probe', 'ffmpeg', 'sharp', 'poppler', 'soffice'] as const).map(
-    (step) => ({
-      name: `filevora.processing.${step}` as const,
-      kind: 'internal' as const,
-      description: `Runs the ${step} processing step. Arguments and output are never recorded.`,
-      attributes: [
-        'filevora.processing.step',
-        'filevora.ffmpeg.operation',
-        'filevora.preset',
-        'filevora.outcome',
-        ...ERROR_ATTRIBUTES,
-      ],
-    }),
-  ),
+  ...(
+    ['probe', 'ffmpeg', 'sharp', 'poppler', 'soffice', 'placeholder'] as const
+  ).map((step) => ({
+    name: `filevora.processing.${step}` as const,
+    kind: 'internal' as const,
+    description: `Runs the ${step} processing step. Arguments and output are never recorded.`,
+    attributes: [
+      'filevora.processing.step',
+      'filevora.ffmpeg.operation',
+      'filevora.preset',
+      'filevora.outcome',
+      ...ERROR_ATTRIBUTES,
+    ],
+  })),
   {
     name: 'filevora.hls.upload',
     kind: 'internal',
@@ -656,6 +656,15 @@ const TELEMETRY_METRIC_LIST = [
     buckets: LONG_DURATION_BUCKETS,
   },
   {
+    name: 'filevora.placeholder.duration',
+    instrument: 'histogram',
+    unit: 's',
+    description:
+      'Duration of placeholder computation (ThumbHash, BlurHash, dominant color). Hash strings and color hex values are never recorded on spans or metrics.',
+    attributes: ['filevora.outcome'],
+    buckets: LONG_DURATION_BUCKETS,
+  },
+  {
     name: 'filevora.events.written',
     instrument: 'counter',
     unit: '{event}',
@@ -888,6 +897,7 @@ const TELEMETRY_ATTRIBUTE_LIST = [
       'soffice',
       'gemini',
       'embedding',
+      'placeholder',
       's3',
     ],
     description: 'Processing step.',

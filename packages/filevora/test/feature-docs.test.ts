@@ -204,6 +204,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   observability: ['observability'],
   bulk: ['bulkOperations'],
   archives: ['zipArchives'],
+  placeholders: ['placeholders'],
 };
 
 /** Tested features that describe the package's own behavior, not a capability an agent chooses. Keep this short. */

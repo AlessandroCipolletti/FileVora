@@ -218,6 +218,7 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
 - **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:fileId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
 - **Host fields.** String `attrs` on create and `PATCH /files/:id/attrs`. Manual tags, per-user favorites, and hide-from-library need the notes in [docs/agents/host-integration.md](docs/agents/host-integration.md). `POST /files/text` stores text with no encode job. Preset `media-library` publishes `HD`, `STD`, and `SD`.
+- **Placeholders (1.9).** Optional ThumbHash, BlurHash, dominant color, and aspect ratio on file metadata for grids and skeletons (`FileRecord.placeholder` on list/get/progress). Decode in the browser with `filevora/client/placeholders` or `usePlaceholder` from `filevora/react`. Not on delivery routes. [docs/placeholders.md](docs/placeholders.md)
 - **Bulk operations.** `files.bulk` and `POST /files/bulk/*` run trash, metadata, or reprocess on many files (sync or async). [docs/bulk.md](docs/bulk.md)
 - **ZIP archives.** Mint a ZIP download URL; stream or prepared mode. [docs/archives.md](docs/archives.md)
 

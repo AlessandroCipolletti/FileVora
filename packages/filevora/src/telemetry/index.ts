@@ -44,6 +44,7 @@ export type ProcessingStep =
   | 'soffice'
   | 'gemini'
   | 'embedding'
+  | 'placeholder'
   | 's3';
 
 /** `filevora.delivery.kind` values (D18). */
@@ -709,6 +710,11 @@ class OtelTelemetry implements Telemetry {
       'filevora.processing.step': step,
       'filevora.outcome': outcome,
     });
+    if (step === 'placeholder') {
+      this.record('filevora.placeholder.duration', seconds, {
+        'filevora.outcome': outcome,
+      });
+    }
     if (step === 's3' && name.startsWith(STORAGE_SPAN_PREFIX)) {
       this.record('filevora.storage.operation.duration', seconds, {
         'filevora.storage.operation': name.slice(STORAGE_SPAN_PREFIX.length),

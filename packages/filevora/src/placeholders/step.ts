@@ -5,6 +5,7 @@ import {
   recordProgressPlaceholder,
 } from '../queue/processing-queue.js';
 import { materialize, readAll } from '../storage/stage.js';
+import { traceStep } from '../telemetry/index.js';
 import type { StorageDriver } from '../types/index.js';
 import { computePlaceholder } from './compute.js';
 import { getContentPlaceholder, setContentPlaceholder } from './store.js';
@@ -45,42 +46,50 @@ export async function ensureContentPlaceholder(input: {
     ) {
       return null;
     }
-    const ownedLocal = input.localPath
-      ? null
-      : await materialize(input.storage, input.file.original_object_key);
-    const sourcePath = input.localPath ?? ownedLocal!.path;
-    const timeoutMs = input.timeoutMs ?? 120_000;
-    const existingPage1Png = await loadPage1Png(
-      input.sql,
-      input.storage,
-      input.file.id,
-    );
-    try {
-      const placeholder = await computePlaceholder({
-        placeholders: input.config.placeholders,
-        maxPixels: input.config.processing.imageMaxPixels,
-        mime,
-        sourcePath,
-        existingPage1Png,
-        ...(mime.startsWith('video/')
-          ? {
-              ffmpeg: input.paths?.ffmpeg ?? input.config.processing.ffmpegPath,
-              ffprobe:
-                input.paths?.ffprobe ?? input.config.processing.ffprobePath,
-              timeoutMs,
-            }
-          : {}),
-      });
-      if (placeholder) {
-        await setContentPlaceholder(input.sql, contentId, placeholder);
-        void recordProgressPlaceholder(input.file.id, placeholder).catch(
-          () => undefined,
+    return traceStep(
+      'placeholder',
+      'filevora.processing.placeholder',
+      {},
+      async () => {
+        const ownedLocal = input.localPath
+          ? null
+          : await materialize(input.storage, input.file.original_object_key!);
+        const sourcePath = input.localPath ?? ownedLocal!.path;
+        const timeoutMs = input.timeoutMs ?? 120_000;
+        const existingPage1Png = await loadPage1Png(
+          input.sql,
+          input.storage,
+          input.file.id,
         );
-      }
-      return placeholder;
-    } finally {
-      ownedLocal?.cleanup();
-    }
+        try {
+          const placeholder = await computePlaceholder({
+            placeholders: input.config.placeholders,
+            maxPixels: input.config.processing.imageMaxPixels,
+            mime,
+            sourcePath,
+            existingPage1Png,
+            ...(mime.startsWith('video/')
+              ? {
+                  ffmpeg:
+                    input.paths?.ffmpeg ?? input.config.processing.ffmpegPath,
+                  ffprobe:
+                    input.paths?.ffprobe ?? input.config.processing.ffprobePath,
+                  timeoutMs,
+                }
+              : {}),
+          });
+          if (placeholder) {
+            await setContentPlaceholder(input.sql, contentId, placeholder);
+            void recordProgressPlaceholder(input.file.id, placeholder).catch(
+              () => undefined,
+            );
+          }
+          return placeholder;
+        } finally {
+          ownedLocal?.cleanup();
+        }
+      },
+    );
   } catch {
     return null;
   }

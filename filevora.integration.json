@@ -43,7 +43,8 @@
     "mcp",
     "observability",
     "bulk",
-    "archives"
+    "archives",
+    "placeholders"
   ],
   "experimental_capabilities": [
     "semantic_search",
@@ -112,6 +113,11 @@
     {
       "id": "bulk-archive-e2e",
       "path": "docs/recipes/bulk-archive-e2e",
+      "status": "supported"
+    },
+    {
+      "id": "placeholders-e2e",
+      "path": "docs/recipes/placeholders-e2e",
       "status": "supported"
     }
   ],

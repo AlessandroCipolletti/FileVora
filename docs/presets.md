@@ -6,6 +6,8 @@ A preset is a name for a transform. Upload, URL import, and `POST /files/:fileId
 
 `web-optimized` remains the default (`FILEVORA_DEFAULT_PRESET`). It is the existing image and video pipeline: WebP thumbnail, optimized, and HD for images, a poster plus H.264 renditions for video, and AAC for audio. The thumbnail width and the legacy video poster width are `FILEVORA_THUMBNAIL_WIDTH` or `defaults.thumbnailWidth`: `320` or `480`, default `480`. Any other value is `INVALID_CONFIG`. Optimized 1280, HD 1920, and video 720/1080 stay fixed.
 
+When `placeholders.enabled` is true (default), every preset run computes `placeholder` metadata first so list and progress responses can show a blur or dominant color before variants finish. See [placeholders.md](placeholders.md).
+
 ## Built-in presets
 
 Image versions are WebP. `contain` does not enlarge the source. `cover` crops to the exact box and may upscale. Video renditions are H.264 MP4 with AAC and may upscale to the named height. The original file stays in place when the preset runs at upload time.

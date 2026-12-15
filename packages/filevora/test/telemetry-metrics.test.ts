@@ -287,6 +287,25 @@ test(
           'count',
         ) >= 1,
       );
+      assert.ok(
+        total(
+          points,
+          'filevora.processing.step.duration',
+          {
+            'filevora.processing.step': 'placeholder',
+            'filevora.outcome': 'success',
+          },
+          'count',
+        ) >= 1,
+      );
+      assert.ok(
+        total(
+          points,
+          'filevora.placeholder.duration',
+          { 'filevora.outcome': 'success' },
+          'count',
+        ) >= 1,
+      );
       // S3 calls count as step `s3` and as storage operations.
       const puts = total(
         points,
