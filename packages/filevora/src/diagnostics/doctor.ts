@@ -65,10 +65,16 @@ const KNOWN_ENV_KEYS = new Set<string>([
   ...NON_CONFIG_ENV_KEYS,
 ]);
 
+export interface DoctorRunOptions {
+  /** When true, check every content row for refcount integrity. */
+  deep?: boolean;
+}
+
 /** Read-only-as-possible environment report. Migrations are applied because they are idempotent. */
 export async function runDoctor(
   options: FilesOptions = {},
   env: NodeJS.ProcessEnv = process.env,
+  runOpts: DoctorRunOptions = {},
 ): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const [major = 0, minor = 0] = process.versions.node
@@ -352,6 +358,9 @@ export async function runDoctor(
     checks.push(...(await jobsAndEventsChecks(config, env)));
   }
   if (config) {
+    checks.push(...(await dedupChecks(config, runOpts.deep === true)));
+  }
+  if (config) {
     const custom = listPresets(config.presets).filter(
       (preset) => preset.source === 'custom',
     );
@@ -399,6 +408,80 @@ const RENAMED_ENV_KEYS: Record<string, string> = {
   FILEVORA_UPLOAD_SESSION_TTL_SECONDS: 'FILEVORA_UPLOAD_TTL_SECONDS',
   FILEVORA_DESCRIBE_ASSETS: 'FILEVORA_DESCRIBE_FILES',
 };
+
+async function dedupChecks(
+  config: ResolvedConfig,
+  deep: boolean,
+): Promise<DoctorCheck[]> {
+  const checks: DoctorCheck[] = [];
+  const { collectDedupDoctorData } = await import('../cli/dedup-backfill.js');
+  try {
+    const data = await collectDedupDoctorData(config, deep);
+    const { settings } = data;
+    const coveragePct = Math.round(settings.contentIdCoverage * 1000) / 10;
+    checks.push(
+      described({
+        id: 'dedup',
+        status: 'pass',
+        required: false,
+        message: `dedup.mode=${settings.mode}, scope=${settings.scope}, instantUpload=${settings.instantUpload}, discloseToUploader=${settings.discloseToUploader}, reuseDescriptions=${settings.reuseDescriptions}. contentIdCoverage=${coveragePct}% (${deep ? 'deep' : 'sampled'} refcount).`,
+        code: 'OK',
+        explanation:
+          'Content deduplication defaults keep 1.6 store-only behavior until dedup.mode is share or return-existing.',
+        fix: 'See docs/dedup.md and adr/0039-content-dedup.md.',
+      }),
+    );
+    const badSet = new Set([
+      ...data.refcountMismatchIds,
+      ...data.orphanContentIds,
+      ...data.zeroRefActiveIds,
+    ]);
+    const badIds = [...badSet];
+    if (badIds.length === 0) {
+      checks.push(
+        described({
+          id: 'dedup-refcount',
+          status: 'pass',
+          required: false,
+          message: deep
+            ? 'Every content ref_count matches non-tombstone files.'
+            : 'Sampled up to 20 content rows; ref_count matches the file table.',
+          code: 'OK',
+          explanation:
+            'ref_count counts live and trashed files (deleted_at IS NULL) pointing at each content row.',
+          fix: 'No change is required.',
+        }),
+      );
+    } else {
+      checks.push(
+        described({
+          id: 'dedup-refcount',
+          status: 'fail',
+          required: true,
+          message: `Content reference integrity failed for: ${badIds.slice(0, 10).join(', ')}${badIds.length > 10 ? ` (+${badIds.length - 10} more)` : ''}.`,
+          code: 'DOCTOR_DEDUP_REFCOUNT',
+          explanation:
+            'ref_count must equal the number of non-tombstone files with that content_id. A content row with ref_count 0 and purge_state active is orphaned.',
+          fix: 'Run filevora dedup backfill, inspect the listed content ids, or repair ref_count to match the file table.',
+        }),
+      );
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'query failed';
+    checks.push(
+      described({
+        id: 'dedup',
+        status: 'warn',
+        required: false,
+        message: 'Dedup checks could not query the content tables.',
+        code: 'DOCTOR_DEDUP_UNAVAILABLE',
+        explanation: detail,
+        fix: 'Run npx filevora migrate and retry the doctor.',
+      }),
+    );
+  }
+  return checks;
+}
 
 function envVarsCheck(env: NodeJS.ProcessEnv): DoctorCheck {
   const warnings: string[] = [];

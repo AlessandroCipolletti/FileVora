@@ -240,6 +240,120 @@
       }
     },
     {
+      "title": "Dedup scan report",
+      "type": "object",
+      "required": [
+        "ok",
+        "groups",
+        "files",
+        "logicalBytes",
+        "potentialSavingsBytes"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "groups": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "logicalBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "potentialSavingsBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tenantId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    {
+      "title": "Dedup backfill report",
+      "type": "object",
+      "required": [
+        "ok",
+        "dryRun",
+        "collapse",
+        "contentsRegistered",
+        "filesLinked",
+        "groupsCollapsed",
+        "filesRepointed",
+        "objectsDeleted",
+        "bytesDeleted",
+        "errors"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "collapse": {
+          "type": "boolean"
+        },
+        "contentsRegistered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filesLinked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "groupsCollapsed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filesRepointed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "objectsDeleted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytesDeleted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "message"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "fileIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "tenantId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    {
       "title": "HLS package info (experimental)",
       "type": "object",
       "required": [

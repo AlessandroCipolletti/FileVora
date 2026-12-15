@@ -19,7 +19,7 @@ todos:
     status: completed
   - id: step-06
     content: "dedup scan, backfill, doctor integrity"
-    status: pending
+    status: completed
   - id: step-07
     content: "Usage physical bytes, events, telemetry, MCP find_duplicates"
     status: pending

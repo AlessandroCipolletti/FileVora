@@ -650,8 +650,36 @@ export async function runCli(
       );
       return 0;
     }
+    if (command === 'dedup') {
+      const tenant = readOption(args, '--tenant');
+      const config = resolveConfig({}, env);
+      if (sub === 'scan') {
+        const { runDedupScan } = await import('./dedup-backfill.js');
+        const report = await runDedupScan(config, {
+          ...(tenant ? { tenantId: tenant } : {}),
+        });
+        out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+        return 0;
+      }
+      if (sub === 'backfill') {
+        const { runDedupBackfill } = await import('./dedup-backfill.js');
+        const report = await runDedupBackfill(config, {
+          ...(tenant ? { tenantId: tenant } : {}),
+          dryRun: args.includes('--dry-run'),
+          collapse: args.includes('--collapse'),
+          onSummary: (line) => out.stdout(`${line}\n`),
+        });
+        out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+        return 0;
+      }
+      out.stderr(
+        'Unknown dedup command. Use filevora dedup scan or backfill.\n',
+      );
+      return 2;
+    }
     if (command === 'doctor') {
-      const report = await runDoctor({}, env);
+      const deep = args.includes('--deep');
+      const report = await runDoctor({}, env, { deep });
       out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
       return report.ok ? 0 : 1;
     }

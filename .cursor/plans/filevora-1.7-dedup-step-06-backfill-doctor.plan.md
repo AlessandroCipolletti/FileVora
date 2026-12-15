@@ -4,16 +4,16 @@ overview: "CLI dedup scan (read-only) and backfill (register existing keys, coll
 todos:
   - id: scan
     content: "filevora dedup scan reports groups and savings and writes nothing"
-    status: pending
+    status: completed
   - id: backfill
     content: "backfill registers contents on existing keys; --collapse verifies, repoints, deletes redundant objects"
-    status: pending
+    status: completed
   - id: doctor
     content: "doctor prints mode, scope, flags, content_id coverage, and refcount/orphan checks"
-    status: pending
+    status: completed
   - id: cli-schema
     content: "schemas/cli-output.schema.json and a CLI test"
-    status: pending
+    status: completed
 isProject: true
 ---
 
