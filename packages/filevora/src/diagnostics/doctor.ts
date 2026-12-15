@@ -1036,8 +1036,8 @@ async function trashChecks(config: ResolvedConfig): Promise<DoctorCheck[]> {
         : `Trash APIs are available. FILEVORA_TRASH_ENABLED is false (DELETE stays permanent). Retention days: ${config.trash.retentionDays}.`,
       code: 'OK',
       explanation:
-        'trash.enabled only changes whether DELETE soft-trashes. Explicit trash, restore, purge, and empty-trash always work.',
-      fix: 'Set FILEVORA_TRASH_ENABLED=true to soft-trash on DELETE. Set FILEVORA_TRASH_RETENTION_DAYS for the purge window.',
+        'trash.enabled only changes whether DELETE soft-trashes when the request omits policy.trashEnabled. Explicit trash, restore, purge, and empty-trash work in that case. policy.trashEnabled false refuses those explicit calls for that request.',
+      fix: 'Set FILEVORA_TRASH_ENABLED=true to soft-trash on DELETE, or return trashEnabled from policy() per tenant. Set FILEVORA_TRASH_RETENTION_DAYS for the purge window.',
     }),
   );
 

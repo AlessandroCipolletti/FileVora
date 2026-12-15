@@ -16,6 +16,12 @@ import {
   TRASHED_FILE_PREDICATE,
 } from './live-file.js';
 import {
+  assertExplicitTrashAllowed,
+  assertTrashRetentionDays,
+  trashEnabledFor,
+  trashRetentionDaysFor,
+} from './trash-policy.js';
+import {
   assertQuotaLimits,
   quotaJobFields,
   quotaRejectionSource,
@@ -4914,7 +4920,10 @@ export class FileService {
     ctx: RequestContext,
     opts?: DeleteFileOptions,
   ): Promise<PurgeFileResult> {
-    const permanent = opts?.permanent === true || !this.config.trash.enabled;
+    assertTrashRetentionDays(ctx.policy);
+    const permanent =
+      opts?.permanent === true ||
+      !trashEnabledFor(ctx.policy, this.config.trash.enabled);
     if (!permanent) {
       await this.trashFile(fileId, ctx);
       return {};
@@ -4940,6 +4949,8 @@ export class FileService {
     fileId: string,
     ctx: RequestContext,
   ): Promise<FileRecord> {
+    assertTrashRetentionDays(ctx.policy);
+    assertExplicitTrashAllowed(ctx.policy);
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
@@ -4957,7 +4968,8 @@ export class FileService {
     const now = nowIso();
     const purgeAfter = addSeconds(
       now,
-      this.config.trash.retentionDays * 86_400,
+      trashRetentionDaysFor(ctx.policy, this.config.trash.retentionDays) *
+        86_400,
     );
     const salt = this.freshSalt();
     let applied = false;
@@ -5033,6 +5045,8 @@ export class FileService {
     fileId: string,
     ctx: RequestContext,
   ): Promise<FileRecord> {
+    assertExplicitTrashAllowed(ctx.policy);
+    assertTrashRetentionDays(ctx.policy);
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
@@ -5149,6 +5163,8 @@ export class FileService {
     ctx: RequestContext,
     options: EmptyTrashOptions,
   ): Promise<EmptyTrashReport> {
+    assertExplicitTrashAllowed(ctx.policy);
+    assertTrashRetentionDays(ctx.policy);
     const sql = await this.db();
     const params: unknown[] = [ctx.principal.tenantId];
     let query = `SELECT * FROM files WHERE tenant_id = ? AND ${TRASHED_FILE_PREDICATE}`;
@@ -5416,8 +5432,13 @@ export class FileService {
       ctx,
       'file.trash',
       { 'filevora.count': Array.isArray(fileIds) ? fileIds.length : 0 },
-      () =>
-        this.runBatchFileOp(fileIds, (fileId) => this.trashFile(fileId, ctx)),
+      () => {
+        assertTrashRetentionDays(ctx.policy);
+        assertExplicitTrashAllowed(ctx.policy);
+        return this.runBatchFileOp(fileIds, (fileId) =>
+          this.trashFile(fileId, ctx),
+        );
+      },
     );
   }
 
@@ -5429,8 +5450,13 @@ export class FileService {
       ctx,
       'file.restore',
       { 'filevora.count': Array.isArray(fileIds) ? fileIds.length : 0 },
-      () =>
-        this.runBatchFileOp(fileIds, (fileId) => this.restoreFile(fileId, ctx)),
+      () => {
+        assertExplicitTrashAllowed(ctx.policy);
+        assertTrashRetentionDays(ctx.policy);
+        return this.runBatchFileOp(fileIds, (fileId) =>
+          this.restoreFile(fileId, ctx),
+        );
+      },
     );
   }
 

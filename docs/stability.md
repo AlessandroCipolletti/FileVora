@@ -72,7 +72,7 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `retention.enabled` | `FILEVORA_RETENTION_ENABLED` | `false` | Automatic deletion is off until explicitly configured with a max age or inactivity TTL. |
 | `retention.gracePeriodDays` | `FILEVORA_RETENTION_GRACE_DAYS` | `7` | Retention candidates move to restorable trash for 7 days before auto-purge (`trashReason=retention`); `0` still purges immediately ([ADR 0033](../adr/0033-trash-and-restore.md)). |
 | `retention.keepOriginal` | — | `true` | Retention keeps `_original` unless opted out. |
-| `trash.enabled` | `FILEVORA_TRASH_ENABLED` | `false` | `DELETE` stays permanent until the host opts into soft-trash; explicit trash APIs still work ([ADR 0033](../adr/0033-trash-and-restore.md)). |
+| `trash.enabled` | `FILEVORA_TRASH_ENABLED` | `false` | `DELETE` stays permanent until the host opts into soft-trash; explicit trash APIs still work when the request omits `policy.trashEnabled` ([ADR 0033](../adr/0033-trash-and-restore.md), [ADR 0043](../adr/0043-per-request-trash-policy.md)). |
 | `trash.retentionDays` | `FILEVORA_TRASH_RETENTION_DAYS` | `30` | User-trashed files are auto-purged after 30 days (range 1–3650) ([ADR 0033](../adr/0033-trash-and-restore.md)). |
 | `dedup.mode` | `FILEVORA_DEDUP_MODE` | `off` | No content sharing until the host sets `share` or `return-existing`; `off` resolves uploads to `store` ([ADR 0039](../adr/0039-content-dedup.md)). |
 | `dedup.scope` | `FILEVORA_DEDUP_SCOPE` | `owner` | Dedup lookup stays within the uploader's files unless the host opts into `tenant`. |

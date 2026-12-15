@@ -4183,6 +4183,14 @@
         "fix": "Make the endpoint answer 2xx, then retry the webhook job with retryJob, or replay the logged events with filevora events replay."
       },
       {
+        "code": "TRASH_DISABLED",
+        "httpStatus": 409,
+        "category": "config",
+        "retryable": false,
+        "cause": "The request policy set trashEnabled to false. DELETE without permanent=true still purges. Explicit trash, restore, and empty-trash write nothing. Omitting trashEnabled keeps the explicit routes available.",
+        "fix": "Omit policy.trashEnabled to keep explicit trash, or set it to true when this tenant should soft-delete."
+      },
+      {
         "code": "FOLDERS_DISABLED",
         "httpStatus": 409,
         "category": "config",

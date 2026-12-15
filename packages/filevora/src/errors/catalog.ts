@@ -1127,6 +1127,22 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  TRASH_DISABLED: {
+    httpStatus: 409,
+    category: 'config',
+    retryable: false,
+    message: 'Trash is disabled for this request. Nothing was saved.',
+    resolution: resolution(
+      'docs/errors/TRASH_DISABLED.md',
+      'The request policy set trashEnabled to false. DELETE without permanent=true still purges. Explicit trash, restore, and empty-trash write nothing. Omitting trashEnabled keeps the explicit routes available.',
+      [
+        action(
+          'omit_or_enable',
+          'Omit policy.trashEnabled to keep explicit trash, or set it to true when this tenant should soft-delete.',
+        ),
+      ],
+    ),
+  },
   FOLDERS_DISABLED: {
     httpStatus: 409,
     category: 'config',

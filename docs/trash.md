@@ -30,7 +30,9 @@ live ──trash──► trashed ──restore──► live
 | `false` (default) | Permanent purge, same as Filevora 1.0 |
 | `true` | Soft-trash (same as `files.trash`) |
 
-Explicit trash APIs always work regardless of the flag: trash, restore, list trash, purge, and empty trash. Hosts can adopt the new routes without flipping DELETE.
+Explicit trash APIs work when the request omits `policy.trashEnabled`, regardless of the process flag: trash, restore, list trash, purge, and empty trash. Hosts can adopt the new routes without flipping DELETE.
+
+A host that serves many tenants from one process can override that flag per request. `policy()` returns optional `trashEnabled` and `trashRetentionDays` (integer 1–3650). Absent fields use the process config. `trashEnabled: false` makes this request's `DELETE` permanent and returns `TRASH_DISABLED` for explicit trash, restore, and empty-trash, writing nothing. `trashEnabled: true` makes `DELETE` soft-trash and, when `trashRetentionDays` is sent, sets `purge_after` from that value. Filevora does not store a per-tenant column. See [ADR 0043](../adr/0043-per-request-trash-policy.md).
 
 Permanent deletion stays available in every configuration:
 

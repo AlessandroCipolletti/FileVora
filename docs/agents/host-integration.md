@@ -106,8 +106,8 @@ A Gemini description deletes only tags it wrote (`origin` gemini) and leaves man
 
 Use trash for accidental-delete recovery. Do not invent a second soft-delete table.
 
-- Explicit APIs always work: `files.trash` / `POST /files/:fileId/trash`, `restore`, `purge`, `trashMany` / `restoreMany`, `emptyTrash` / `POST /trash/empty`, and `GET /files?trashed=only`.
-- `FILEVORA_TRASH_ENABLED` defaults to `false`, so `DELETE` / `files.delete()` stay permanent until you opt in. Pass `{ permanent: true }` or call `purge` for legal erasure.
+- Explicit APIs work when the request omits `policy.trashEnabled`: `files.trash` / `POST /files/:fileId/trash`, `restore`, `purge`, `trashMany` / `restoreMany`, `emptyTrash` / `POST /trash/empty`, and `GET /files?trashed=only`. `policy.trashEnabled: false` returns `TRASH_DISABLED` for trash, restore, and empty-trash and writes nothing.
+- `FILEVORA_TRASH_ENABLED` defaults to `false`, so `DELETE` / `files.delete()` stay permanent until you opt in, or return `trashEnabled: true` from `policy()` for one tenant. Pass `{ permanent: true }` or call `purge` for legal erasure. `policy.trashRetentionDays` (1–3650) sets `purge_after` for that request.
 - `FILEVORA_TRASH_RETENTION_DAYS` is the user-trash window; `FILEVORA_RETENTION_GRACE_DAYS` is only for retention→trash grace — do not mix them.
 - Authorize with `file.trash`, `file.restore`, `file.purge`, and `trash.empty`. Restrict empty trash (and usually purge) to admins.
 - Client helpers: `createUploadClient().trash` / `restore` / `purge` and `list({ trashed: 'only' })`. Batch/empty are SDK/HTTP only. React has no trash hooks; call the client from the host UI.

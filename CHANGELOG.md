@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Per-request trash policy.** Optional `UploadPolicy.trashEnabled` and `trashRetentionDays` on the request. Hosts that omit them are unchanged: `DELETE` still follows `FILEVORA_TRASH_ENABLED` (default false, so `DELETE` stays permanent) and explicit trash, restore, purge, and empty-trash still work. `trashEnabled: false` makes `DELETE` permanent and returns `TRASH_DISABLED` for explicit trash, restore, and empty-trash. `trashRetentionDays` (1–3650) sets `purge_after` for a trash created by that request. `permanent=true` and `purge` stay immediate. Design: [ADR 0043](adr/0043-per-request-trash-policy.md), [docs/agents/trash.md](docs/agents/trash.md).
+
 ## 1.10.0 - 2026-12-15
 
 ### Added

@@ -6,8 +6,8 @@ Reversible deletion for accidental deletes. Full guide: [docs/trash.md](../trash
 
 | Host need | What to call |
 | --- | --- |
-| Recycle bin / undo delete | Explicit trash APIs (`POST …/trash`, `restore`, `GET /files?trashed=only`). Always available. |
-| Make `DELETE` soft-trash | Set `FILEVORA_TRASH_ENABLED=true` (default `false` keeps 1.0 permanent DELETE). |
+| Recycle bin / undo delete | Explicit trash APIs (`POST …/trash`, `restore`, `GET /files?trashed=only`). Available when the request omits `policy.trashEnabled`. |
+| Make `DELETE` soft-trash | Set `FILEVORA_TRASH_ENABLED=true` (default `false` keeps 1.0 permanent DELETE), or return `trashEnabled: true` from `policy()` for that tenant. |
 | Legal erasure (GDPR) | `DELETE …?permanent=true`, `files.delete(id, ctx, { permanent: true })`, or `purge`. **Never trash alone.** |
 | Incomplete upload | `POST /uploads/:uploadId/abort` — trash returns `TRASH_INCOMPLETE_UPLOAD`. |
 
@@ -22,8 +22,9 @@ Expired trash auto-purges even when `retention.enabled=false`. Keep a worker (or
 
 ## Defaults
 
-- `FILEVORA_TRASH_ENABLED` / `trash.enabled` = `false` → `DELETE` / `files.delete()` stay permanent.
-- Explicit trash APIs always work regardless of the flag.
+- `FILEVORA_TRASH_ENABLED` / `trash.enabled` = `false` → `DELETE` / `files.delete()` stay permanent when the request omits `policy.trashEnabled`.
+- Explicit trash APIs stay available when `trashEnabled` is omitted, even if the process flag is false.
+- `policy.trashEnabled: true` makes `DELETE` soft-trash for that request. `policy.trashEnabled: false` makes `DELETE` permanent and returns `TRASH_DISABLED` (409) for trash, batch trash, restore, and empty-trash, with no write. `policy.trashRetentionDays` (integer 1–3650) sets `purge_after`; omit it to use `FILEVORA_TRASH_RETENTION_DAYS`. The host sends these on `policy()`. Filevora does not store them. `permanent=true` and `purge` still erase immediately. Expired rows still purge after `purge_after` when a tenant later turns the flag off.
 - Run `filevora migrate` before relying on trash columns (`trashed_at`, `purge_after`, …).
 
 ## Routes and SDK

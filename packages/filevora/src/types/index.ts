@@ -551,6 +551,17 @@ export interface UploadPolicy {
    * tenant quota. `null` = unlimited for that owner; `undefined` = no owner cap.
    */
   ownerQuotaBytes?: number | null;
+  /**
+   * Per-request trash switch. Absent uses `FILEVORA_TRASH_ENABLED`.
+   * `true` makes `DELETE` soft-trash. `false` makes `DELETE` permanent and
+   * refuses explicit trash, restore, and empty-trash for this request.
+   */
+  trashEnabled?: boolean;
+  /**
+   * Per-request user-trash window in days. Absent uses
+   * `FILEVORA_TRASH_RETENTION_DAYS`. An integer from 1 to 3650.
+   */
+  trashRetentionDays?: number;
 }
 
 export interface Page<T> {
