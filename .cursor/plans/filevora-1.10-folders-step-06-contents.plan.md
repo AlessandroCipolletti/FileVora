@@ -4,16 +4,16 @@ overview: "Paged mixed folder and file read. Path chain. Derived URLs signed in 
 todos:
   - id: query
     content: "UNION page ordered folders then files, counted with the parent index"
-    status: pending
+    status: completed
   - id: path
     content: "Ancestor path, max 32, names are stored labels"
-    status: pending
+    status: completed
   - id: sign
     content: "Ready derived versions only, HMAC, no mintDeliveryUrls"
-    status: pending
+    status: completed
   - id: tests
     content: "Paging, validation, access timestamp, ancestor rename"
-    status: pending
+    status: completed
 isProject: true
 ---
 

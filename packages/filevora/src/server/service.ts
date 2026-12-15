@@ -180,6 +180,10 @@ import {
 } from './dedup-find.js';
 import type { RequestContext } from './request-context.js';
 import {
+  listFolderContents as listFolderContentsOp,
+  type ListFolderContentsInput,
+} from './folder-contents.js';
+import {
   assertFileDisplayName,
   displayNameForInsert,
   storedDisplayName,
@@ -274,6 +278,7 @@ import type {
   EmptyTrashReport,
   FileRecord,
   FileVariant,
+  FolderContents,
   FolderRecord,
   GetFileOptions,
   GetUsageOptions,
@@ -8045,6 +8050,23 @@ export class FileService {
     ctx: RequestContext,
   ): Promise<Page<FolderRecord>> {
     return listFoldersOp(this.config, () => this.db(), input, ctx);
+  }
+
+  /**
+   * One page of child folders, then files. Ready derived version URLs are
+   * signed in process. Does not write `last_accessed_at` or `updated_at`.
+   */
+  async listFolderContents(
+    input: ListFolderContentsInput,
+    ctx: RequestContext,
+  ): Promise<FolderContents> {
+    return listFolderContentsOp(
+      this.config,
+      () => this.db(),
+      () => this.signingKeys()[0] ?? '',
+      input,
+      ctx,
+    );
   }
 
   async renameFolder(

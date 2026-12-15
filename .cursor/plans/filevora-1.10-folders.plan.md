@@ -222,7 +222,7 @@ Do not weaken existing tests. Run new tests on SQLite and, where the suite alrea
 - [x] Step 03
 - [x] Step 04
 - [x] Step 05
-- [ ] Step 06
+- [x] Step 06
 - [ ] Step 07
 - [ ] Step 08
 - [ ] Step 09
