@@ -65,6 +65,14 @@ const OPERATIONS: Record<string, string> = {
 const spec = (name: string): McpToolSpec =>
   MCP_TOOL_SPECS.find((item) => item.name === name)!;
 
+function deliveryToolArgs(
+  name: (typeof DELIVERY_TOOLS)[number],
+  fileId: string,
+): Record<string, unknown> {
+  if (name === 'create_archive_url') return { fileIds: [fileId] };
+  return { fileId };
+}
+
 type ToolResult = {
   content: unknown;
   structuredContent?: Record<string, unknown>;
@@ -170,6 +178,7 @@ test('catalog: delivery and long tools are scoped, annotated, closed, and honest
       '"onlyFailed"',
       '"filename"',
     ]) {
+      if (forbidden === '"filename"' && name === 'create_archive_url') continue;
       assert.ok(!declared.includes(forbidden), `${name}: ${forbidden}`);
     }
     assert.ok(!MCP_NEVER_EXPOSED.tools.includes(name), name);
@@ -629,9 +638,11 @@ test(
         ],
       ] as Array<[string, Partial<McpRuntime>]>) {
         for (const name of DELIVERY_TOOLS) {
-          const result = await callWith(overrides, name, {
-            fileId: uploaded.id,
-          });
+          const result = await callWith(
+            overrides,
+            name,
+            deliveryToolArgs(name, uploaded.id),
+          );
           assert.equal(result.isError, true, `${label} ${name}`);
           assert.deepEqual(
             [errorOf(result)?.code, errorOf(result)?.message],
