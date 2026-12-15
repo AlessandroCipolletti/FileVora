@@ -156,6 +156,14 @@ export interface ResolvedConfig {
     urlTtlSeconds: number;
     preparedTtlHours: number;
   };
+  placeholders: {
+    enabled: boolean;
+    formats: Array<'thumbhash' | 'blurhash'>;
+    dominantColor: boolean;
+    palette: boolean;
+    pdf: 'off' | 'existing' | 'render';
+    inlineMaxBytes: number;
+  };
   usage: {
     /** Redis TTL for usage reports. `0` disables. Enforcement never reads this cache. */
     cacheTtlSeconds: number;
@@ -268,6 +276,28 @@ function splitList(value: string): string[] {
     .split(',')
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
+}
+
+const PLACEHOLDER_FORMATS_MESSAGE =
+  'FILEVORA_PLACEHOLDER_FORMATS accepts thumbhash and blurhash.';
+
+/** Parse comma-separated placeholder hash formats from env or config. */
+export function normalizePlaceholderFormats(
+  items: readonly string[],
+): Array<'thumbhash' | 'blurhash'> {
+  const known = new Set(['thumbhash', 'blurhash']);
+  if (items.some((item) => !known.has(item))) {
+    throw fail('INVALID_CONFIG', { message: PLACEHOLDER_FORMATS_MESSAGE });
+  }
+  const order: Array<'thumbhash' | 'blurhash'> = ['thumbhash', 'blurhash'];
+  return order.filter((format) => items.includes(format));
+}
+
+function parsePlaceholderFormatsFromEnv(
+  value: string,
+): Array<'thumbhash' | 'blurhash'> {
+  if (value.trim() === '') return [];
+  return normalizePlaceholderFormats(splitList(value));
 }
 
 /** Map `FILEVORA_*` and `REDIS_URL` environment variables into the typed options object. */
@@ -491,6 +521,39 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
               : {}),
             ...(e.FILEVORA_ARCHIVE_PREPARED_TTL_HOURS !== undefined
               ? { preparedTtlHours: e.FILEVORA_ARCHIVE_PREPARED_TTL_HOURS }
+              : {}),
+          },
+        }
+      : {}),
+    ...(e.FILEVORA_PLACEHOLDERS_ENABLED !== undefined ||
+    e.FILEVORA_PLACEHOLDER_FORMATS !== undefined ||
+    e.FILEVORA_PLACEHOLDER_DOMINANT_COLOR !== undefined ||
+    e.FILEVORA_PLACEHOLDER_PALETTE !== undefined ||
+    e.FILEVORA_PLACEHOLDER_PDF !== undefined ||
+    e.FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES !== undefined
+      ? {
+          placeholders: {
+            ...(e.FILEVORA_PLACEHOLDERS_ENABLED !== undefined
+              ? { enabled: e.FILEVORA_PLACEHOLDERS_ENABLED }
+              : {}),
+            ...(e.FILEVORA_PLACEHOLDER_FORMATS !== undefined
+              ? {
+                  formats: parsePlaceholderFormatsFromEnv(
+                    e.FILEVORA_PLACEHOLDER_FORMATS,
+                  ),
+                }
+              : {}),
+            ...(e.FILEVORA_PLACEHOLDER_DOMINANT_COLOR !== undefined
+              ? { dominantColor: e.FILEVORA_PLACEHOLDER_DOMINANT_COLOR }
+              : {}),
+            ...(e.FILEVORA_PLACEHOLDER_PALETTE !== undefined
+              ? { palette: e.FILEVORA_PLACEHOLDER_PALETTE }
+              : {}),
+            ...(e.FILEVORA_PLACEHOLDER_PDF !== undefined
+              ? { pdf: e.FILEVORA_PLACEHOLDER_PDF }
+              : {}),
+            ...(e.FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES !== undefined
+              ? { inlineMaxBytes: e.FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES }
               : {}),
           },
         }
@@ -1194,6 +1257,17 @@ export function resolveConfig(
       maxConcurrentPerTenant: input.archive?.maxConcurrentPerTenant ?? 2,
       urlTtlSeconds: input.archive?.urlTtlSeconds ?? 900,
       preparedTtlHours: input.archive?.preparedTtlHours ?? 24,
+    },
+    placeholders: {
+      enabled: input.placeholders?.enabled ?? true,
+      formats:
+        input.placeholders?.formats !== undefined
+          ? normalizePlaceholderFormats(input.placeholders.formats)
+          : ['thumbhash'],
+      dominantColor: input.placeholders?.dominantColor ?? true,
+      palette: input.placeholders?.palette ?? false,
+      pdf: input.placeholders?.pdf ?? 'existing',
+      inlineMaxBytes: input.placeholders?.inlineMaxBytes ?? 5_242_880,
     },
     usage: {
       cacheTtlSeconds: input.usage?.cacheTtlSeconds ?? 30,

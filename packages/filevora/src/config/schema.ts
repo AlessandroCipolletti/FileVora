@@ -216,6 +216,20 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    placeholders: z
+      .object({
+        enabled: z.boolean().optional(),
+        formats: z
+          .array(z.enum(['thumbhash', 'blurhash']))
+          .max(2)
+          .optional(),
+        dominantColor: z.boolean().optional(),
+        palette: z.boolean().optional(),
+        pdf: z.enum(['off', 'existing', 'render']).optional(),
+        inlineMaxBytes: z.number().int().min(0).optional(),
+      })
+      .strict()
+      .optional(),
     usage: z
       .object({
         /** Redis TTL for GET /usage. Default 30. `0` disables the cache. */
@@ -499,6 +513,12 @@ const envShape = {
   FILEVORA_ARCHIVE_MAX_CONCURRENT: byteString.optional(),
   FILEVORA_ARCHIVE_URL_TTL_SECONDS: byteString.optional(),
   FILEVORA_ARCHIVE_PREPARED_TTL_HOURS: byteString.optional(),
+  FILEVORA_PLACEHOLDERS_ENABLED: boolString.optional(),
+  FILEVORA_PLACEHOLDER_FORMATS: z.string().optional(),
+  FILEVORA_PLACEHOLDER_DOMINANT_COLOR: boolString.optional(),
+  FILEVORA_PLACEHOLDER_PALETTE: boolString.optional(),
+  FILEVORA_PLACEHOLDER_PDF: z.enum(['off', 'existing', 'render']).optional(),
+  FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES: byteString.optional(),
   FILEVORA_USAGE_CACHE_TTL_SECONDS: byteString.optional(),
   FILEVORA_JOB_HISTORY_DAYS: byteString.optional(),
   FILEVORA_JOB_FAILED_RETENTION_DAYS: byteString.optional(),
@@ -768,6 +788,30 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_ARCHIVE_PREPARED_TTL_HOURS: {
     option: 'archive.preparedTtlHours',
     default: 24,
+  },
+  FILEVORA_PLACEHOLDERS_ENABLED: {
+    option: 'placeholders.enabled',
+    default: true,
+  },
+  FILEVORA_PLACEHOLDER_FORMATS: {
+    option: 'placeholders.formats',
+    default: 'thumbhash',
+  },
+  FILEVORA_PLACEHOLDER_DOMINANT_COLOR: {
+    option: 'placeholders.dominantColor',
+    default: true,
+  },
+  FILEVORA_PLACEHOLDER_PALETTE: {
+    option: 'placeholders.palette',
+    default: false,
+  },
+  FILEVORA_PLACEHOLDER_PDF: {
+    option: 'placeholders.pdf',
+    default: 'existing',
+  },
+  FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES: {
+    option: 'placeholders.inlineMaxBytes',
+    default: 5_242_880,
   },
   FILEVORA_USAGE_CACHE_TTL_SECONDS: {
     option: 'usage.cacheTtlSeconds',

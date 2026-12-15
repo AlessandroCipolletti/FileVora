@@ -2009,6 +2009,35 @@
         "type": "number"
       },
       {
+        "key": "placeholders.enabled",
+        "type": "boolean"
+      },
+      {
+        "key": "placeholders.formats",
+        "type": "string[]"
+      },
+      {
+        "key": "placeholders.dominantColor",
+        "type": "boolean"
+      },
+      {
+        "key": "placeholders.palette",
+        "type": "boolean"
+      },
+      {
+        "key": "placeholders.pdf",
+        "type": "string",
+        "enum": [
+          "off",
+          "existing",
+          "render"
+        ]
+      },
+      {
+        "key": "placeholders.inlineMaxBytes",
+        "type": "number"
+      },
+      {
         "key": "usage.cacheTtlSeconds",
         "type": "number"
       },
@@ -3011,6 +3040,65 @@
         ],
         "default": false,
         "experimental": true
+      },
+      {
+        "key": "FILEVORA_PLACEHOLDERS_ENABLED",
+        "option": "placeholders.enabled",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": true
+      },
+      {
+        "key": "FILEVORA_PLACEHOLDER_DOMINANT_COLOR",
+        "option": "placeholders.dominantColor",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": true
+      },
+      {
+        "key": "FILEVORA_PLACEHOLDER_FORMATS",
+        "option": "placeholders.formats",
+        "type": "string",
+        "default": "thumbhash"
+      },
+      {
+        "key": "FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES",
+        "option": "placeholders.inlineMaxBytes",
+        "type": "string",
+        "default": 5242880
+      },
+      {
+        "key": "FILEVORA_PLACEHOLDER_PALETTE",
+        "option": "placeholders.palette",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false
+      },
+      {
+        "key": "FILEVORA_PLACEHOLDER_PDF",
+        "option": "placeholders.pdf",
+        "type": "string",
+        "enum": [
+          "off",
+          "existing",
+          "render"
+        ],
+        "default": "existing"
       },
       {
         "key": "FILEVORA_PRESETS",

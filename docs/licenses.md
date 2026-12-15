@@ -13,3 +13,11 @@ Programs this package does not ship:
 - PDF page images use Poppler's `pdftoppm` from the host (`pdf.pages`, `pdf-pages`, `pdf-cover`, and the normalize preview). Text extraction does not require it.
 
 No SBOM file is generated in this repository. `npm pack --dry-run` is the release contents check, and the resulting tarball is deleted.
+
+## Placeholder encoders (in-repo ports)
+
+ThumbHash encoding in `packages/filevora/src/placeholders/thumbhash.ts` is ported from [Evan Wallace ThumbHash](https://github.com/evanw/thumbhash) (MIT).
+
+BlurHash encoding in `packages/filevora/src/placeholders/blurhash.ts` is ported from [Wolt BlurHash TypeScript](https://github.com/woltapp/blurhash/tree/master/TypeScript) (MIT).
+
+The `thumbhash` and `blurhash` npm packages are devDependencies only; tests decode with them to verify the ports. They are not required at runtime.

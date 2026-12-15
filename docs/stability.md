@@ -86,6 +86,12 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `archive.maxConcurrentPerTenant` | `FILEVORA_ARCHIVE_MAX_CONCURRENT` | `2` | Limits simultaneous archive streams per tenant (Redis counter). |
 | `archive.urlTtlSeconds` | `FILEVORA_ARCHIVE_URL_TTL_SECONDS` | `900` | Short-lived signed archive URLs (max 86400). |
 | `archive.preparedTtlHours` | `FILEVORA_ARCHIVE_PREPARED_TTL_HOURS` | `24` | Prepared-mode object lifetime before cleanup. |
+| `placeholders.enabled` | `FILEVORA_PLACEHOLDERS_ENABLED` | `true` | Cheap derived previews on authorized metadata only; disable with `false` or keep colors with `formats: []` ([ADR 0041](../adr/0041-image-video-placeholders.md)). |
+| `placeholders.formats` | `FILEVORA_PLACEHOLDER_FORMATS` | `thumbhash` | ThumbHash by default; BlurHash is opt-in. Empty list skips hashes but keeps dominant color when enabled. |
+| `placeholders.dominantColor` | `FILEVORA_PLACEHOLDER_DOMINANT_COLOR` | `true` | Dominant `#rrggbb`, `isDark`, and `textColor` from the oriented downscale. |
+| `placeholders.palette` | `FILEVORA_PLACEHOLDER_PALETTE` | `false` | Optional median-cut palette (up to five colors). |
+| `placeholders.pdf` | `FILEVORA_PLACEHOLDER_PDF` | `existing` | PDF placeholders only when page 1 is already rendered unless the host opts into `render`. |
+| `placeholders.inlineMaxBytes` | `FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES` | `5242880` | Inline placeholder at upload verification under this size; `0` always uses the worker. |
 | `usage.cacheTtlSeconds` | `FILEVORA_USAGE_CACHE_TTL_SECONDS` | `30` | Short Redis cache for `GET /usage` under `filevora:usage:`; `0` disables. Quota enforcement never reads this cache ([ADR 0034](../adr/0034-tenant-usage-and-quotas.md)). |
 | `jobs.historyDays` | `FILEVORA_JOB_HISTORY_DAYS` | `30` | Prunes finished `filevora_jobs` rows after this many days ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
 | `jobs.failedRetentionDays` | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `7` | Removes failed jobs from BullMQ after this many days; the DB keeps history ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |

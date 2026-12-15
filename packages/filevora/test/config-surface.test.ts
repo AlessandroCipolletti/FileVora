@@ -130,6 +130,12 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_ARCHIVE_MAX_CONCURRENT: '2',
   FILEVORA_ARCHIVE_URL_TTL_SECONDS: '900',
   FILEVORA_ARCHIVE_PREPARED_TTL_HOURS: '24',
+  FILEVORA_PLACEHOLDERS_ENABLED: 'true',
+  FILEVORA_PLACEHOLDER_FORMATS: 'thumbhash,blurhash',
+  FILEVORA_PLACEHOLDER_DOMINANT_COLOR: 'true',
+  FILEVORA_PLACEHOLDER_PALETTE: 'false',
+  FILEVORA_PLACEHOLDER_PDF: 'existing',
+  FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES: '5242880',
   FILEVORA_THUMBNAIL_WIDTH: '320',
   FILEVORA_PRESETS:
     '{"square-100":{"family":"image","operations":[{"op":"image.resize","width":100,"height":100}]}}',
@@ -206,6 +212,25 @@ test('trash config defaults when unset', () => {
   );
   assert.equal(resolved.trash.enabled, false);
   assert.equal(resolved.trash.retentionDays, 30);
+});
+
+test('placeholders config defaults when unset', () => {
+  const resolved = resolveConfig(
+    {
+      database: { url: 'sqlite://./placeholders-defaults.sqlite' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
+      storage: { s3: { bucket: 'placeholders-defaults', region: 'us-east-1' } },
+    },
+    {},
+  );
+  assert.deepEqual(resolved.placeholders, {
+    enabled: true,
+    formats: ['thumbhash'],
+    dominantColor: true,
+    palette: false,
+    pdf: 'existing',
+    inlineMaxBytes: 5_242_880,
+  });
 });
 
 test('bulk and archive config defaults when unset', () => {

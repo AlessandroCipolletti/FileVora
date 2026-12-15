@@ -853,6 +853,23 @@ export function buildConfigSchema(): Record<string, unknown> {
           preparedTtlHours: { type: 'integer', minimum: 1, maximum: 168 },
         },
       },
+      placeholders: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          enabled: { type: 'boolean' },
+          formats: {
+            type: 'array',
+            items: { type: 'string', enum: ['thumbhash', 'blurhash'] },
+            maxItems: 2,
+            uniqueItems: true,
+          },
+          dominantColor: { type: 'boolean' },
+          palette: { type: 'boolean' },
+          pdf: { type: 'string', enum: ['off', 'existing', 'render'] },
+          inlineMaxBytes: { type: 'integer', minimum: 0 },
+        },
+      },
       usage: {
         type: 'object',
         additionalProperties: false,
