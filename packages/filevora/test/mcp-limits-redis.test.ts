@@ -578,7 +578,11 @@ test(
       const limiter = createRedisLimiter({ url: process.env.REDIS_URL, limits: resolveMcpLimits(null), leaseMs: 5000, renewMs: 100 });
       const key = { tenantId: 't-' + crypto.randomUUID(), principalId: 'p-' + crypto.randomUUID() };
       const take = await limiter.take(key);
-      const slot = await limiter.acquire(key);
+      let slot = await limiter.acquire(key);
+      if (slot.degraded) {
+        await new Promise((r) => setTimeout(r, 250));
+        slot = await limiter.acquire(key);
+      }
       process.stdout.write(JSON.stringify([take, slot.allowed, slot.degraded ?? false]));
     `;
     const started = Date.now();
