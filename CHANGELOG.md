@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.10.0 - 2026-12-15
+
 ### Added
 
 - **Folders.** Optional folders, default `FILEVORA_FOLDERS=false` / `defaults.folders`. Production hosts run `filevora migrate`. The migration adds `filevora_folders`, `filevora_assets.parent_id` (null, the root), and `filevora_assets.display_name`. Existing rows get `displayName` equal to their id, not `original_name`. A file id still finds the same object. Do not address files by path. Object keys do not change.
