@@ -164,9 +164,25 @@ import {
 } from './dedup-find.js';
 import type { RequestContext } from './request-context.js';
 import { concatStored, readAll } from '../storage/stage.js';
+import {
+  assertBulkAtomicAllowed,
+  assertPurgeConfirm,
+  parseBulkParams,
+  runBulkSync,
+  selectionMeta,
+} from '../bulk/engine.js';
+import { resolveBulkSelection } from '../bulk/selection.js';
+import {
+  bulkRunStateFromResult,
+  insertBulkRun,
+  updateBulkRunReport,
+} from '../bulk/store.js';
 import type {
   BatchFileOpResult,
+  BulkInput,
+  BulkResult,
   DeleteFileOptions,
+  FileOperation,
   DeliveryResult,
   DuplicateReportGroup,
   DuplicateReportOptions,
@@ -5111,6 +5127,83 @@ export class FileService {
       () =>
         this.runBatchFileOp(fileIds, (fileId) => this.restoreFile(fileId, ctx)),
     );
+  }
+
+  async bulk(input: BulkInput, ctx: RequestContext): Promise<BulkResult> {
+    const bulkOp = `bulk.${input.operation}` as FileOperation;
+    return this.traced(
+      ctx,
+      bulkOp,
+      () => ({}),
+      () => this.bulkSyncPage(input, ctx),
+    );
+  }
+
+  private async bulkSyncPage(
+    input: BulkInput,
+    ctx: RequestContext,
+  ): Promise<BulkResult> {
+    assertPurgeConfirm(input);
+    assertBulkAtomicAllowed(input.operation, input.atomic === true);
+    const selection = await resolveBulkSelection(input, {
+      config: this.config,
+      listIds: (query) => this.listFileIds(query, ctx),
+    });
+    const mode = input.mode ?? 'auto';
+    if (mode === 'async') {
+      throw fail('INVALID_CONFIG', {
+        message: 'Async bulk mode is not available yet.',
+      });
+    }
+    if (selection.fileIds.length > this.config.bulk.maxSyncItems) {
+      throw fail('INVALID_CONFIG', {
+        message: `Selection exceeds bulk.maxSyncItems (${this.config.bulk.maxSyncItems}).`,
+        context: {
+          maxSyncItems: this.config.bulk.maxSyncItems,
+          received: selection.fileIds.length,
+        },
+      });
+    }
+    const bulkId = createId('blk');
+    const startedAt = selection.snapshotAt;
+    const params = parseBulkParams(input);
+    const sql = await this.db();
+    const now = nowIso();
+    await insertBulkRun(sql, {
+      id: bulkId,
+      tenantId: ctx.principal.tenantId,
+      principalId: ctx.principal.id,
+      operation: input.operation,
+      mode: 'sync',
+      state: 'running',
+      selectionJson: selectionMeta(selection),
+      paramsJson: JSON.stringify({
+        ...params,
+        ...(input.atomic === true ? { atomic: true } : {}),
+      }),
+      idempotencyKey: input.idempotencyKey ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const result = await runBulkSync(
+      this,
+      ctx,
+      {
+        bulkId,
+        operation: input.operation,
+        fileIds: selection.fileIds,
+        params,
+        atomic: input.atomic === true,
+        startedAt,
+      },
+      this.config,
+    );
+    await updateBulkRunReport(sql, bulkId, {
+      state: bulkRunStateFromResult(result),
+      reportJson: JSON.stringify(result),
+      finishedAt: result.finishedAt ?? nowIso(),
+    });
+    return result;
   }
 
   private async runBatchFileOp(

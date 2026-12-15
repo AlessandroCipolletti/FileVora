@@ -66,6 +66,15 @@ export const TELEMETRY_OPERATIONS = [
   'retention.run',
   'trash.empty',
   'usage.read',
+  'bulk.trash',
+  'bulk.restore',
+  'bulk.purge',
+  'bulk.tags',
+  'bulk.attrs',
+  'bulk.visibility',
+  'bulk.favorite',
+  'bulk.libraryHidden',
+  'bulk.reprocess',
 ] as const;
 
 export type TelemetryOperation = (typeof TELEMETRY_OPERATIONS)[number];

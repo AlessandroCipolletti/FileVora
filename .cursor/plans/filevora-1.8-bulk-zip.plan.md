@@ -7,7 +7,7 @@ todos:
     status: completed
   - id: step-02
     content: "Bulk engine: selection, snapshot, sync per-item execution, results"
-    status: pending
+    status: completed
   - id: step-03
     content: "bulk.* authorize + authorizeMany on handler"
     status: pending
