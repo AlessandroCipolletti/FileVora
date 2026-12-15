@@ -17,6 +17,7 @@ import {
   recordAssetEvent,
   type RecordedEvent,
 } from '../webhooks/notify.js';
+import { descriptionAdmit } from './admit.js';
 import { embedAsset } from './embed-asset.js';
 import { askGemini } from './gemini.js';
 
@@ -136,6 +137,7 @@ async function describeAsset(
     return { outcome: 'skipped' };
   }
   const mime = row.detected_mime || row.declared_mime;
+  let release: (() => void | Promise<void>) | undefined;
   try {
     const source = await sourceBytes(
       sql,
@@ -146,6 +148,36 @@ async function describeAsset(
       options.allowOriginal === true,
     );
     if (!source) return { outcome: 'skipped' };
+    const decision = await descriptionAdmit()?.({
+      tenantId: row.tenant_id,
+      fileId,
+    });
+    if (decision && decision.accept === false) {
+      const text = ERROR_CATALOG.DESCRIPTION_FAILED.message;
+      await commitDescription(
+        sql,
+        config,
+        { fileId, tenantId: row.tenant_id },
+        'description.failed',
+        async () => {
+          await sql.run(
+            `UPDATE files SET description_status = 'failed', description_error = ?, updated_at = ? WHERE id = ?`,
+            [text, nowIso(), fileId],
+          );
+        },
+        {
+          ...(options.jobId ? { jobId: options.jobId } : {}),
+          errorCode: 'DESCRIPTION_FAILED',
+          errorMessage: text,
+        },
+      );
+      return {
+        outcome: 'failed',
+        errorCode: 'DESCRIPTION_FAILED',
+        errorMessage: text,
+      };
+    }
+    release = decision?.release;
     const { short, long, tags } = await describeBytes({
       apiKey: config.descriptions.apiKey,
       model: config.descriptions.model,
@@ -198,6 +230,7 @@ async function describeAsset(
     );
     return { outcome: 'done' };
   } catch (error) {
+    await Promise.resolve(release?.()).catch(() => undefined);
     const text = descriptionFailureText(error);
     const code =
       isFileSdkError(error) && error.code in ERROR_CATALOG

@@ -535,7 +535,17 @@ export interface UploadPolicy {
   ownerId?: string;
   maxFileBytes?: number;
   allowedMimeTypes?: string[];
+  /**
+   * Plan preset for this request. When set, it replaces the preset in the body.
+   * A host uses this so a client cannot ask for a preset the plan does not allow.
+   */
   preset?: string;
+  /**
+   * When true, this request asks for a description even if the body says false.
+   * When false, this request does not ask for one. Omit it to keep the body and
+   * `FILEVORA_DESCRIBE_FILES`.
+   */
+  describe?: boolean;
   /** Forces dedup behavior for this upload. `off` means store. */
   dedup?: 'off' | DedupMode;
   /** Rejects the resolved dedup mode when listed. */

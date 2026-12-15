@@ -102,6 +102,12 @@ export type {
   TelemetryMeterProvider,
   TelemetryTracerProvider,
 } from '../telemetry/types.js';
+export {
+  setDescriptionAdmit,
+  type AdmitDescription,
+  type DescriptionAdmission,
+  type DescriptionDecision,
+} from '../descriptions/admit.js';
 export { redactConfig } from '../config/load.js';
 export { FileSdkError, isFileSdkError } from '../errors/error.js';
 export { listPresets, type PresetSummary } from '../presets/catalog.js';

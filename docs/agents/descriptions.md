@@ -3,6 +3,7 @@
 Human guide: [docs/descriptions.md](../descriptions.md).
 
 - Descriptions run only when `FILEVORA_GEMINI_API_KEY` is set. Without it, `describe: true` returns `DESCRIPTION_NOT_CONFIGURED`. The database is already required.
+- `setDescriptionAdmit` from `filevora/server` runs in the worker immediately before Gemini, after a source copy exists and before the request is sent. Return `{ accept: false }` to skip Gemini. Return `{ accept: true, release }` after reserving a slot; `release` runs only when that description does not finish. The function is not an environment variable. Call it in the worker process before `startWorker`. A webhook after the description ran is not this gate.
 - `describe: true` without `FILEVORA_GEMINI_API_KEY` returns `DESCRIPTION_NOT_CONFIGURED`. The message names that variable.
 - Omit `describe` to use `FILEVORA_DESCRIBE_FILES` (default false). `describe: false` wins over a true default.
 - Pass `describe` on `POST /uploads`, `POST /files/from-url`, `POST /uploads/direct`, `POST /uploads/direct/:uploadId/complete`, `POST /files/merge-pdf`, and `POST /files/:id/split`.

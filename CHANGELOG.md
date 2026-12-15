@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.11.0 - 2026-12-15
+
 ### Fixed
 
 - **Direct upload and URL import honor `policy.maxFileBytes`.** The process `defaults.maxFileBytes` stays the ceiling. A request that sets `maxFileBytes` lower is `FILE_TOO_LARGE` before a direct grant is signed, and a downloaded URL larger than that limit is not kept. Chunked upload already used the same cap.
@@ -9,6 +11,7 @@
 
 ### Added
 
+- **Host control of preset, description, and the Gemini call.** `policy.preset` replaces the preset on that request, including one sent by the client. `policy.describe: true` asks for a description; `policy.describe: false` does not. `setDescriptionAdmit` from `filevora/server` runs in the worker after a source copy exists and before Gemini. `{ accept: false }` skips the call. `{ accept: true, release }` returns the slot only when the description does not finish. Hosts that omit `policy.preset`, `policy.describe`, and the admit hook keep the previous preset choice and do not gain a gate. Completing a direct upload without `describe`, while descriptions are enabled, follows `FILEVORA_DESCRIBE_FILES`.
 - **Per-request trash policy.** Optional `UploadPolicy.trashEnabled` and `trashRetentionDays` on the request. Hosts that omit them are unchanged: `DELETE` still follows `FILEVORA_TRASH_ENABLED` (default false, so `DELETE` stays permanent) and explicit trash, restore, purge, and empty-trash still work. `trashEnabled: false` makes `DELETE` permanent and returns `TRASH_DISABLED` for explicit trash, restore, and empty-trash. `trashRetentionDays` (1–3650) sets `purge_after` for a trash created by that request. `permanent=true` and `purge` stay immediate. Design: [ADR 0043](adr/0043-per-request-trash-policy.md), [docs/agents/trash.md](docs/agents/trash.md).
 
 ## 1.10.0 - 2026-12-15

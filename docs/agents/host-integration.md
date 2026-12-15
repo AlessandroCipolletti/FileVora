@@ -63,7 +63,7 @@ Every call needs the host database, Redis, and S3. Tags, favorites, descriptions
 
 `FILEVORA_DEFAULT_PRESET` defaults to `web-optimized`. Versions are `thumbnail`, `optimized`, and `hd`.
 
-Set `defaults.preset` or `FILEVORA_DEFAULT_PRESET` to `media-library` when the product needs the standard media ladder. Pass `preset: 'media-library'` on one upload when only that file should use it.
+Set `defaults.preset` or `FILEVORA_DEFAULT_PRESET` to `media-library` when the product needs the standard media ladder. Pass `preset: 'media-library'` on one upload when only that file should use it. `policy.preset`, when set, replaces the preset on that request, including a preset sent by the client. `policy.describe: true` asks for a description for that request. `policy.describe: false` does not.
 
 `media-library` version names:
 

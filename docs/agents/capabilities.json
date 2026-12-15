@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "name": "filevora",
   "package": "filevora",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "needsAccount": false,
   "managedProvider": "unsupported",
   "billing": "unsupported",
@@ -279,12 +279,15 @@
       {
         "module": "filevora/server",
         "symbols": [
+          "AdmitDescription",
           "BatchFileOpResult",
           "CleanupReport",
           "CreateUploadInput",
           "DeleteFileOptions",
           "DeleteFolderResult",
           "DeliveryClaims",
+          "DescriptionAdmission",
+          "DescriptionDecision",
           "DirectUploadGrant",
           "DoctorReport",
           "EmptyTrashOptions",
@@ -347,6 +350,7 @@
           "isFileSdkError",
           "listPresets",
           "redactConfig",
+          "setDescriptionAdmit",
           "signDeliveryToken",
           "verifyDeliveryToken",
           "verifyWebhookSignature"

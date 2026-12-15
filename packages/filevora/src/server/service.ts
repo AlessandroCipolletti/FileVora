@@ -1028,6 +1028,30 @@ export class FileService {
     );
   }
 
+  /** Policy preset wins so the plan, not the client body, chooses the encode. */
+  private presetName(
+    ctx: RequestContext,
+    requested: string | undefined,
+  ): string {
+    const preset =
+      ctx.policy?.preset ?? requested ?? this.config.defaults.preset;
+    assertKnownPreset(preset, this.config.presets);
+    return preset;
+  }
+
+  /**
+   * `policy.describe` is the host decision. True forces a description.
+   * False refuses one. Absent keeps the body and the process default.
+   */
+  private wantsDescribe(
+    ctx: RequestContext,
+    requested: boolean | undefined,
+  ): boolean {
+    if (ctx.policy?.describe === false) return false;
+    if (ctx.policy?.describe === true) return describeIntent(true, this.config);
+    return describeIntent(requested, this.config);
+  }
+
   private async grantDirectUpload(
     input: Parameters<FileService['createDirectUpload']>[0],
     ctx: RequestContext,
@@ -1049,7 +1073,7 @@ export class FileService {
     if (!mimeAllowed(mimeType, this.config.defaults.allowedMimeTypes)) {
       throw fail('UNSUPPORTED_MIME', { context: { detectedType: mimeType } });
     }
-    const wanted = describeIntent(input.describe, this.config);
+    const wanted = this.wantsDescribe(ctx, input.describe);
     const mode =
       input.mode ??
       (input.bytes >= this.config.storage.s3.multipartThresholdBytes
@@ -1070,8 +1094,7 @@ export class FileService {
       'original',
       extensionForMime(mimeType),
     );
-    const preset = input.preset ?? this.config.defaults.preset;
-    if (input.preset) assertKnownPreset(input.preset, this.config.presets);
+    const preset = this.presetName(ctx, input.preset);
     const hostMeta = hostMetadataJson({
       ...(input.attrs ?? input.metadata ?? {}),
       ...(input.onDuplicate ? { filevoraOnDuplicate: input.onDuplicate } : {}),
@@ -1277,16 +1300,15 @@ export class FileService {
       // first one was already counted (same rule as `assembleUpload`).
       probe.skip = session.status === 'verified';
     }
-    if (input.describe === false) {
+    if (this.wantsDescribe(ctx, input.describe)) {
+      await this.markDescribe(session.file_id);
+    } else if (input.describe === false || ctx.policy?.describe === false) {
       await (
         await this.db()
       ).run(
         `UPDATE files SET describe_requested = 0, description_status = NULL, updated_at = ? WHERE id = ?`,
         [nowIso(), session.file_id],
       );
-    } else if (input.describe === true) {
-      describeIntent(true, this.config);
-      await this.markDescribe(session.file_id);
     }
     await this.assertSessionOpen(session);
     if (session.transport === 's3-multipart') {
@@ -1483,7 +1505,7 @@ export class FileService {
       parentId,
     });
     await this.bumpUsageCache(ctx.principal.tenantId);
-    if (describeIntent(describe, this.config)) await this.markDescribe(assetId);
+    if (this.wantsDescribe(ctx, describe)) await this.markDescribe(assetId);
     await this.dispatchJob({
       id: jobId,
       fileId: assetId,
@@ -1562,7 +1584,7 @@ export class FileService {
       });
     }
     const assetIds = ranges.map(() => createId('file'));
-    const wanted = describeIntent(describe, this.config);
+    const wanted = this.wantsDescribe(ctx, describe);
     const quota = quotaJobFields(this.resolvedQuota(ctx));
     const perPiece =
       ranges.length > 0
@@ -3421,9 +3443,8 @@ export class FileService {
         message: error instanceof Error ? error.message : 'Invalid metadata.',
       });
     }
-    const preset = input.preset ?? this.config.defaults.preset;
-    assertKnownPreset(preset, this.config.presets);
-    const wanted = describeIntent(input.describe, this.config);
+    const preset = this.presetName(ctx, input.preset);
+    const wanted = this.wantsDescribe(ctx, input.describe);
     const visibility = this.resolveVisibility(input.visibility);
     const reservedOwner = ownerId || ctx.principal.id;
     if (input.checksum) {
@@ -3576,9 +3597,8 @@ export class FileService {
     if (typeof input.url !== 'string' || !input.url) {
       throw fail('INVALID_CONFIG', { message: 'url is required.' });
     }
-    const preset = input.preset ?? this.config.defaults.preset;
-    assertKnownPreset(preset, this.config.presets);
-    const wanted = describeIntent(input.describe, this.config);
+    const preset = this.presetName(ctx, input.preset);
+    const wanted = this.wantsDescribe(ctx, input.describe);
     const visibility = this.resolveVisibility(input.visibility);
     const fileId = createId('file');
     this.tel.setAttributes({ 'filevora.file.id': fileId });
@@ -7609,6 +7629,7 @@ export class FileService {
       () => ({ 'filevora.file.id': fileId }),
       async () => {
         await this.readFile(fileId, ctx);
+        if (ctx.policy?.describe === false) return this.readFile(fileId, ctx);
         describeIntent(true, this.config);
         await this.markDescribe(fileId);
         await this.finishDescribe(fileId, {

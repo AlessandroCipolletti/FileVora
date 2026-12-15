@@ -12,6 +12,8 @@ Filevora can describe an image, video, audio file, or PDF with Google Gemini and
 
 The work is a BullMQ job. Creating the asset does not wait for Gemini and a failed description does not fail the asset. `description_status` is `pending`, `done`, or `failed`. `description_error` explains a failure. `described_at` and `description_model` record the success.
 
+`setDescriptionAdmit` from `filevora/server` is the host gate. The worker calls it after a source copy exists and before Gemini. `{ accept: false }` skips the request. `{ accept: true, release }` means the host accepted it; `release` runs only when the description does not finish. Install it in the worker process. It is not read from the environment, and a webhook after the run is not a substitute.
+
 Every processing path starts the description when it finishes: the default and custom presets (with or without an `optimized` version), documents that need no processing, URL import, PDF merge and split, a transform that replaces the original, and a recipe. Starting it is idempotent. It does nothing when the description is already `done` or `failed`, and it does not queue a second job while one is queued or running. A description that fails never changes the processing state of the asset. An asset the safety scan rejects is never sent to Gemini.
 
 ## Progress and webhooks
