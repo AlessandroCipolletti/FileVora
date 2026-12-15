@@ -6,9 +6,9 @@
 
 - **Folders.** Optional folders, default `FILEVORA_FOLDERS=false` / `defaults.folders`. Production hosts run `filevora migrate`. The migration adds `filevora_folders`, `filevora_assets.parent_id` (null, the root), and `filevora_assets.display_name`. Existing rows get `displayName` equal to their id, not `original_name`. A file id still finds the same object. Object keys do not change.
 - **Routes and client methods.** Create, list, contents, rename, move, delete, trash, and restore for folders, plus file move and file rename. Design: [ADR 0042](adr/0042-folders.md), [docs/agents/folders.md](docs/agents/folders.md).
-- **`GET /files`.** Without `parent` the list is unchanged. `parent=root` or a folder id is opt-in.
-- **Rename while off.** `PATCH /files/:id/name` works while folders are off.
-- **Delete and trash.** Delete reattaches children and does not delete bytes. Trash does not reattach and does not trash children.
+- **`GET /files`.** Without `parent` the list still returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` or a folder id is opt-in.
+- **Rename while off.** `PATCH /files/:id/name` works while folders are off. Sending a folder id, calling a folder route, or moving a file while the flag is off returns `FOLDERS_DISABLED` and writes nothing.
+- **Delete and trash.** `DELETE /folders/:id` ignores `FILEVORA_TRASH_ENABLED`, reattaches children to the deleted folder's parent, and deletes only the folder row. Trash hides the folder and keeps every child's `parent_id`. Children are not trashed. No cascade.
 - **Events.** New event-log names, ids only. These names are not webhook events. Authorize allowlists must include `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`, or those calls are forbidden. Hosts that return `true` are unchanged.
 - **Contents.** One page lists folders then files. Ready derived version URLs are signed in process. Listing does not update `last_accessed_at`.
 

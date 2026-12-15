@@ -12,7 +12,7 @@ Tags are matched case-insensitively on `filevora_asset_tags`. `tags` is any-of. 
 
 Other filters: `mime` (exact, or a prefix ending in `/`), `filename`, `sizeMin`, `sizeMax`, `durationMin`, `durationMax` (milliseconds), `widthMin`, `heightMin`, `status`, `visibility` (`public` or `private`), `preset`, `updatedFrom`, `updatedTo`, `trashed` (`exclude` default, `include`, or `only`), `checksum` (exact 64-char SHA-256 hex; see [dedup.md](dedup.md)). `sort` is `created`, `updated`, `size`, `filename`, or `trashedAt`. `order` is `asc` or `desc`. Trash view: `trashed=only&sort=trashedAt` (see [trash.md](trash.md)).
 
-An absent `parent` is the full tenant list, including files inside folders. `parent=root` is files at the root. A folder id is the files in that folder. The browser read is `GET /folders/contents` ([folders.md](folders.md)).
+An absent `parent` returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` is files at the root. A folder id is the files in that folder. The browser read is `GET /folders/contents` ([folders.md](folders.md)).
 
 `tag`, `tags`, `tagsAll`, and `tagCategory` do not require `FILEVORA_GEMINI_API_KEY`. `q`, `descriptionStatus`, and `hasDescription` require the Gemini key, or the response is `DESCRIPTION_NOT_CONFIGURED`. Do not retry the same query unchanged. Hidden assets stay out of the list unless `includeHidden=true`. Trashed assets stay out unless `trashed=include` or `trashed=only`.
 

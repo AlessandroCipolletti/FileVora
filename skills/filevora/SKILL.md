@@ -35,7 +35,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILEVORA_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
 | Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets from retention (not from explicit user trash). Grace > 0 moves candidates to trash |
 | Undo deletes / recycle bin | Trash and restore (`POST /files/:fileId/trash`, `restore`, `purge`, `GET /files?trashed=only`; see [docs/agents/trash.md](../../docs/agents/trash.md)) | Explicit trash APIs always work. `FILEVORA_TRASH_ENABLED=true` makes `DELETE` soft-trash (default `false` keeps 1.0 permanent DELETE). Do not confuse `FILEVORA_TRASH_RETENTION_DAYS` (user trash, default 30) with `FILEVORA_RETENTION_GRACE_DAYS` (retention→trash grace). Legal erasure uses `permanent=true` / `purge`, never trash alone |
-| Folder tree | `listFolderContents` / `GET /folders/contents` (see [docs/agents/folders.md](../../docs/agents/folders.md)) | Default off. Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree. A file id still works. Do not build a UI component in the host from this SDK; call `listFolderContents` |
+| Folder tree | `listFolderContents` / `GET /folders/contents` (see [Folders](#folders) and [docs/agents/folders.md](../../docs/agents/folders.md)) | Default off (`FILEVORA_FOLDERS`). Run `filevora migrate` first. `displayName` is the public name; `originalName` is the ingest name. `GET /files` with no `parent` returns every file, including files in folders and files whose folder is trashed. Trash hides the folder only; delete reattaches children and ignores `trash.enabled`. Allowlist the ten operations below. The SDK ships no folder component |
 | Avoid duplicate uploads / reuse identical files / save object storage | `dedup.mode` + per-upload `onDuplicate` (`share` \| `return-existing`); optional owner-only `dedup.instantUpload` (see [docs/agents/dedup.md](../../docs/agents/dedup.md)) | **Default `off`** (`FILEVORA_DEDUP_MODE`). Do **not** set `dedup.scope=tenant` or `dedup.instantUpload=true` without the user's explicit decision. `findDuplicates` / `GET /files/duplicates` work with dedup off |
 | Show storage used / plan limits | `files.getUsage` / `GET /usage` + `policy().tenantQuotaBytes` (see [docs/agents/usage.md](../../docs/agents/usage.md)) | Quota counts originals + pending (`quota.counts: 'originals'`). Per-tenant: `tenantQuotaBytes` (`null` = unlimited). Fallback: `FILEVORA_TENANT_QUOTA_BYTES`. Cache: `FILEVORA_USAGE_CACHE_TTL_SECONDS` (default 30). Authorize `usage.read` / `usage.read.owner` |
 | Processing failed / retry | `files.retryJob` / `files.reprocessFile` / `GET /jobs` (see [docs/agents/jobs.md](../../docs/agents/jobs.md)) | Durable `filevora_jobs`; never expose payloads/secrets. Bulk retry across tenants is CLI-only |
@@ -74,13 +74,26 @@ Stop and tell the user when the request needs any of these:
 - Configuring the MCP server so the model can choose the tenant or the configuration: tools have no `tenantId` or `env` arguments since 1.6.0; always set `--tenant` / `FILEVORA_MCP_TENANT` (stdio) or `authenticate` (HTTP). On `MCP_IDENTITY_REQUIRED`, stop and ask the user which tenant to configure
 - Enabling the MCP `write` or `delivery` scopes without the user's explicit consent
 - Exposing purge, permanent delete, empty trash, or bulk operations through MCP: they are not MCP tools in any scope; do not build wrappers
-- Enabling `FILEVORA_FOLDERS` unless the host wants a folder tree, or building a folder UI from this SDK (call `listFolderContents`; a file id still works)
+- Enabling `FILEVORA_FOLDERS` unless the host wants a folder tree. The SDK ships no folder component; a host file manager calls `listFolderContents`. A file id still works
 - Enabling `dedup.scope=tenant` or `dedup.instantUpload` without the user's explicit decision
 - Running `filevora dedup backfill --collapse` without a reviewed `--dry-run` first
 - Bulk filter requests without `expectedCount` (unless the user explicitly chose `allowAll: true` for a full-library sweep)
 - Building MCP wrappers for bulk trash, purge, or filter-based bulk (not in any MCP scope)
 
 The same list with error codes is in [Stop conditions](references/stop-conditions.md).
+
+## Folders
+
+Stable in 1.x and off by default. Full page: [docs/agents/folders.md](../../docs/agents/folders.md).
+
+1. Leave `FILEVORA_FOLDERS` / `defaults.folders` false unless the host wants a folder tree. Run `npx filevora migrate` before turning it on. Existing files stay at the root. `display_name` on those rows is the asset id, not `original_name`.
+2. Omitting `parentId` on upload, direct upload, URL import, and text create stays valid (the root). Sending a folder id, calling a folder route, or `PATCH /files/:fileId/parent` while the flag is off returns `FOLDERS_DISABLED` and writes nothing. `PATCH /files/:fileId/name` still renames.
+3. The browser read is `listFolderContents` / `GET /folders/contents` (child folders, then files). `GET /files` with no `parent` is not that view: it returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` is the root only.
+4. `displayName` is the public name. `originalName` is the ingest name. Rename updates `display_name` only. `GET /files?filename=` and sort `filename` still use `originalName`.
+5. Trash (`POST /folders/:folderId/trash`) hides that folder and keeps every child's `parent_id`. Children are not trashed. Delete (`DELETE /folders/:folderId`) ignores `FILEVORA_TRASH_ENABLED`, reattaches children to the deleted folder's parent, and deletes only the folder row. No cascade.
+6. An `authorize` callback that returns `true` is unchanged. An allowlist must add `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`.
+
+Routes, with the same names on `createFiles` and `createUploadClient`: `POST /folders`, `GET /folders?parent=root|id`, `GET /folders/contents`, `PATCH /folders/:folderId`, `PATCH /folders/:folderId/parent`, `DELETE /folders/:folderId`, `POST /folders/:folderId/trash`, `POST /folders/:folderId/restore`, `PATCH /files/:fileId/parent`, `PATCH /files/:fileId/name`. `GET /files/:id` on a `fld_` id is `FILE_NOT_FOUND`. No MCP tools and no UI component.
 
 ## HLS output (experimental): never
 
@@ -137,6 +150,7 @@ Never:
 - [Framework wiring](references/frameworks.md)
 - [Stop conditions](references/stop-conditions.md)
 - [Trash and restore (agent)](../../docs/agents/trash.md) · [full guide](../../docs/trash.md)
+- [Folders (agent)](../../docs/agents/folders.md) · [ADR 0042](../../adr/0042-folders.md)
 - [Content dedup (agent)](../../docs/agents/dedup.md) · [full guide](../../docs/dedup.md)
 - [Usage and quotas (agent)](../../docs/agents/usage.md) · [full guide](../../docs/usage-and-quotas.md)
 - [Jobs (agent)](../../docs/agents/jobs.md) · [full guide](../../docs/jobs.md)

@@ -2,19 +2,21 @@
 
 Optional folder tree for a file manager. Stable in 1.x. Decision record: [ADR 0042](../../adr/0042-folders.md).
 
-`FILEVORA_FOLDERS` (`defaults.folders`) defaults to **false**. Leave it off unless the host wants a folder tree. A file id still finds, downloads, trashes, restores, purges, and deletes the same object. There are no MCP tools and no UI component. The browser read is `listFolderContents`.
+`FILEVORA_FOLDERS` (`defaults.folders`) defaults to **false**. Leave it off unless the host wants a folder tree. A file id still finds, downloads, trashes, restores, purges, and deletes the same object. The SDK ships no folder component and no MCP tools. A host file manager calls `listFolderContents`.
 
 ## Before enabling
 
 Run `filevora migrate`. It creates `filevora_folders` and adds `parent_id` and `display_name` on `filevora_assets`. Existing files stay at the root (`parent_id` null) until something moves them. `display_name` on those rows is the asset id. `original_name` stays the ingest name.
 
-While the flag is false, a parent on create and every folder route return `FOLDERS_DISABLED` and write nothing. `PATCH /files/:fileId/name` still renames. `GET /files` and `GET /files/:fileId` still succeed. `GET /files/:id` on a `fld_` id is `FILE_NOT_FOUND`.
+Omitting `parentId` on upload, direct upload, URL import, and text create stays valid and creates the file at the root, including while the flag is false. Sending a folder id, calling a folder route, or `PATCH /files/:fileId/parent` while the flag is false returns `FOLDERS_DISABLED` and writes nothing. `PATCH /files/:fileId/name` still renames. `GET /files` and `GET /files/:fileId` still succeed, and those responses include `parentId: null` and `displayName` (the asset id until rename). `GET /files/:id` on a `fld_` id is `FILE_NOT_FOUND`. A folder id is never required on get, delete, trash, restore, purge, delivery, transform, semantic search, or webhooks.
 
 `filevora doctor` check `folders` passes in both states. It does not open the database.
 
 ## Names
 
-`displayName` is the public name (`FileRecord.displayName`, contents `name`). `originalName` is the name stored at ingest. Rename updates `display_name` only. The object key and `original_name` stay. Upload `filename` becomes `display_name` when it is usable; otherwise the asset id is stored.
+`displayName` is the public name (`FileRecord.displayName`, contents `name`). `originalName` is the name stored at ingest. Rename updates `display_name` only. The object key stays `{tenantHash}/{fileId}_{version}.{ext}`, and `original_name` stays. Rename and move do not copy bytes. `GET /files?filename=` and sort `filename` still match `originalName`, not `displayName`. Upload `filename` becomes `display_name` when it is usable; otherwise the asset id is stored. Two files in one folder may share a `displayName`. Sibling folder names are unique under the same parent, including the root.
+
+Creating, renaming, moving, trashing, or deleting a folder does not change `quota.usedBytes`. The 32nd nested folder is allowed. The 33rd is `FOLDER_TOO_DEEP`.
 
 ## Routes
 
@@ -31,11 +33,11 @@ While the flag is false, a parent on create and every folder route return `FOLDE
 | Move file | `PATCH /files/:fileId/parent` | `files.moveFile` | `moveFile` |
 | Rename file | `PATCH /files/:fileId/name` | `files.renameFile` | `renameFile` |
 
-`GET /files` with no `parent` is the full tenant list. `parent=root` is files at the root. A folder id is the files in that folder.
+`GET /files` with no `parent` returns every file in the tenant, including files inside folders and files whose folder is trashed. Do not treat a missing `parent` as the root. `parent=root` is files at the root. A folder id is the files in that folder.
 
-`GET /folders/contents` is the browser read: one page of child folders, then files, for one parent (the root when `parent` is absent). It signs ready derived version URLs in process and does not require `delivery.sign`.
+`GET /folders/contents` (`listFolderContents`) is the browser read: one page of child folders, then files, for one parent (the root when `parent` is absent). `page` defaults to 1. `limit` defaults to 50 and cannot exceed 100. Contents default to live children. A trashed folder is `FOLDER_NOT_FOUND` unless `trashed=only`. The HTTP query and `files.listFolderContents` accept `trashed`. `createUploadClient().listFolderContents` takes `parent`, `page`, and `limit`. It signs ready derived version URLs in process and does not require `delivery.sign`. Listing does not update `last_accessed_at`.
 
-`DELETE /folders/:folderId` reattaches child files and folders to the deleted folder's parent. File rows, bytes, versions, and embeddings stay. Delete ignores `trash.enabled`.
+`POST /folders/:folderId/trash` hides that folder from the live tree and keeps every child's `parent_id`. Children are not trashed or deleted. Restore puts the folder back. `DELETE /folders/:folderId` is permanent. It ignores `FILEVORA_TRASH_ENABLED` / `trash.enabled`, reattaches child files and child folders to the deleted folder's parent, and deletes only the folder row. File rows, bytes, versions, and embeddings stay. There is no cascade.
 
 ## Authorize
 

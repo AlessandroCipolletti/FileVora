@@ -117,9 +117,13 @@ Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
 
 ## Folders
 
-Leave `FILEVORA_FOLDERS` off unless the host wants a folder tree. It defaults to false. Run `filevora migrate` before turning it on. Existing files stay at the root until moved. A file id still finds the same object. `GET /files` with no `parent` is the full tenant list. The browser read is `listFolderContents` / `GET /folders/contents`. `displayName` is the public name; `originalName` stays the ingest name. `DELETE /folders/:folderId` reattaches child files and folders to the deleted folder's parent and ignores `trash.enabled`.
+Leave `FILEVORA_FOLDERS` off unless the host wants a folder tree. It defaults to false. Run `filevora migrate` before turning it on. Existing files stay at the root until moved, and their `displayName` is the asset id. Omitting `parentId` on upload, direct upload, URL import, and text create stays the root. Sending a folder id, calling a folder route, or moving a file while the flag is off returns `FOLDERS_DISABLED` and writes nothing. `PATCH /files/:fileId/name` still renames.
 
-An `authorize` callback that returns `true` is unchanged. An allowlist adds `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`. There are no MCP tools and no UI component.
+`displayName` is the public name; `originalName` stays the ingest name. `GET /files` with no `parent` returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` is the root only. The browser read is `listFolderContents` / `GET /folders/contents`.
+
+Routes: `POST /folders`, `GET /folders?parent=root|id`, `GET /folders/contents`, `PATCH /folders/:folderId`, `PATCH /folders/:folderId/parent`, `DELETE /folders/:folderId`, `POST /folders/:folderId/trash`, `POST /folders/:folderId/restore`, `PATCH /files/:fileId/parent`, `PATCH /files/:fileId/name`. Trash hides the folder and keeps every child's `parent_id`. Children are not trashed. Delete ignores `trash.enabled`, reattaches child files and folders to the deleted folder's parent, and deletes only the folder row. No cascade.
+
+An `authorize` callback that returns `true` is unchanged. An allowlist adds `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`. There are no MCP tools and no UI component. The SDK ships no folder component; the host file manager calls `listFolderContents`.
 
 Details: [docs/agents/folders.md](folders.md) · [ADR 0042](../../adr/0042-folders.md).
 
@@ -163,4 +167,4 @@ Details: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage
 - Do not store a signed URL and reuse it after revoke or expiry. Call `signUrl` or `history()` again.
 - Do not mark a capability `tested` in this repo unless a test asserts it.
 - Do not use trash for legal erasure; use permanent delete or purge.
-- Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree, and do not build a folder UI from this SDK. Call `listFolderContents`.
+- Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree. The SDK ships no folder component; a host file manager calls `listFolderContents`.
