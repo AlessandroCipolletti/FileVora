@@ -248,22 +248,26 @@ test(
       const audioJob = await files.process(sound.id, {}, { principal });
       assert.equal(audioJob.fileId, sound.id);
       assert.equal(audioJob.type, 'preset');
+      // The preset marks the file ready before the worker commits the job
+      // row, so wait on this job rather than the file.
       const audioWait = Date.now();
-      let audioReady = await files.get(sound.id, { principal });
+      let audioJobState = await files.getJob(audioJob.id, { principal });
       while (
-        audioReady.processingState !== 'ready' &&
-        audioReady.processingState !== 'failed' &&
+        audioJobState.state !== 'succeeded' &&
+        audioJobState.state !== 'failed' &&
         Date.now() - audioWait < 30_000
       ) {
         await new Promise((resolve) => setTimeout(resolve, 100));
-        audioReady = await files.get(sound.id, { principal });
+        audioJobState = await files.getJob(audioJob.id, { principal });
       }
+      assert.equal(
+        audioJobState.state,
+        'succeeded',
+        JSON.stringify(audioJobState),
+      );
+      const audioReady = await files.get(sound.id, { principal });
       assert.equal(audioReady.processingState, 'ready');
       assert.equal(audioReady.variants[0]?.mimeType, 'audio/mp4');
-      assert.equal(
-        (await files.getJob(audioJob.id, { principal })).state,
-        'succeeded',
-      );
 
       const trimmed = await files.process(
         record.id,

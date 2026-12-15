@@ -31,6 +31,12 @@ function firstText(result: { content: unknown }): string {
   return (result.content as Array<{ text?: string }>)[0]?.text ?? '';
 }
 
+/** Drop SGR color sequences so marker checks do not depend on FORCE_COLOR. */
+function visible(text: string): string {
+  const csi = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, 'g');
+  return text.replace(csi, '');
+}
+
 function manifestSection(section: string): unknown {
   return section
     .split('.')
@@ -492,7 +498,8 @@ test(
       raw.send(INITIALIZE);
       raw.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
       const deadline = Date.now() + 10_000;
-      while (!raw.stderr().includes('noise: count') && Date.now() < deadline) {
+      const stderr = () => visible(raw.stderr());
+      while (!stderr().includes('noise: count') && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       raw.send({ jsonrpc: '2.0', id: 2, method: 'ping' });
@@ -506,7 +513,7 @@ test(
         "'table'",
         'noise: count',
       ])
-        assert.ok(raw.stderr().includes(marker), marker);
+        assert.ok(stderr().includes(marker), `${marker}\n${raw.stderr()}`);
       for (const line of raw.lines) {
         assert.equal((JSON.parse(line) as { jsonrpc?: string }).jsonrpc, '2.0');
       }
