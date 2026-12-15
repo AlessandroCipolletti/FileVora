@@ -6,6 +6,7 @@ Public entry points exported by `filevora`:
 | --- | --- | --- |
 | `filevora/server` | Node `>=22.13` | `createFiles(options, env?)`, server-side asset, upload, delivery, and processing APIs |
 | `filevora/client` | Browser / ESM | `createUploadClient(options)` resumable uploader plus `trash` / `restore` / `purge` / `getUsage`, bulk/archive helpers (`bulk`, `getBulk`, `createArchive`, `downloadArchive`), and list `trashed` (zero Node built-ins) |
+| `filevora/client/placeholders` | Browser / ESM | `placeholderToDataURL`, `placeholderStyle` decode ThumbHash/BlurHash without pulling encoders into the upload bundle |
 | `filevora/http` | Node / Fetch | `createFilesHandler(options)`, `handleNodeRequest(handler, req, res)` |
 | `filevora/mcp` | Node / Fetch | *Experimental.* `createFilesMcpHandler(options)`, `MCP_TOOL_NAMES` (Streamable HTTP MCP endpoint; needs the optional peer `@modelcontextprotocol/server` `^2.5.0`) |
 | `filevora/next` | Next.js App Router | `createNextHandlers(options)`, `uploadFormFile(files, form, ctx)`, `createNextMcpHandlers(options)` *(experimental)* |

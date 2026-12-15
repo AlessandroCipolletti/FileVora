@@ -128,24 +128,35 @@ export async function tryInlineImagePlaceholder(input: {
       });
       if (stored) return stored;
     }
-    const owned = await materialize(
-      input.storage,
-      input.file.original_object_key,
+    return traceStep(
+      'placeholder',
+      'filevora.processing.placeholder',
+      {},
+      async () => {
+        const owned = await materialize(
+          input.storage,
+          input.file.original_object_key!,
+        );
+        try {
+          const computed = await computePlaceholder({
+            placeholders: settings,
+            maxPixels: input.config.processing.imageMaxPixels,
+            mime,
+            sourcePath: owned.path,
+          });
+          if (computed && input.file.content_id) {
+            await setContentPlaceholder(
+              input.sql,
+              input.file.content_id,
+              computed,
+            );
+          }
+          return computed;
+        } finally {
+          await owned.cleanup();
+        }
+      },
     );
-    try {
-      const computed = await computePlaceholder({
-        placeholders: settings,
-        maxPixels: input.config.processing.imageMaxPixels,
-        mime,
-        sourcePath: owned.path,
-      });
-      if (computed && input.file.content_id) {
-        await setContentPlaceholder(input.sql, input.file.content_id, computed);
-      }
-      return computed;
-    } finally {
-      await owned.cleanup();
-    }
   } catch {
     return null;
   }

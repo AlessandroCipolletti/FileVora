@@ -134,9 +134,10 @@ test('loadPlaceholdersByContentIds batches placeholder_json in one query', async
   await withSqlite(async (sql) => {
     await migrate(sql);
     await sql.run(
-      `INSERT INTO filevora_contents (id, tenant_id, original_object_key, placeholder_json, created_at, updated_at)
-       VALUES (?, 'tenant-a', 'k', ?, ?, ?)`,
-      [CONTENT_ID, serializePlaceholder(SAMPLE), NOW, NOW],
+      `INSERT INTO filevora_contents
+        (id, tenant_id, checksum, bytes, detected_mime, placeholder_json, created_at, updated_at)
+       VALUES (?, 'tenant-a', ?, 100, 'image/jpeg', ?, ?, ?)`,
+      [CONTENT_ID, 'a'.repeat(64), serializePlaceholder(SAMPLE), NOW, NOW],
     );
     const map = await loadPlaceholdersByContentIds(sql, [
       CONTENT_ID,

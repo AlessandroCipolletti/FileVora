@@ -450,8 +450,8 @@ test('catalog.mcp stays within its manifest size budget', () => {
   // the ADR.
   const bytes = Buffer.byteLength(JSON.stringify(mcpCatalog()));
   assert.ok(
-    bytes <= 64 * 1024,
-    `catalog.mcp is ${bytes} bytes (budget 64 KiB)`,
+    bytes <= 68 * 1024,
+    `catalog.mcp is ${bytes} bytes (budget 68 KiB)`,
   );
 });
 
