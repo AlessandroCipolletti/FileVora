@@ -8,7 +8,7 @@ import { createS3Storage } from '../dist/storage/s3.js';
 import type { StorageDriver } from '../dist/types/index.js';
 import { tenantPath } from '../dist/ids.js';
 import type { Files } from '../dist/server/index.js';
-import { PNG, uploadPng } from './trash-helpers.ts';
+import { expectRejectsCode, PNG, uploadPng } from './trash-helpers.ts';
 import { startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
@@ -178,6 +178,34 @@ test('different bytes create separate content rows in share mode', async () => {
       .get() as { n: number };
     db.close();
     assert.equal(contents.n, 2);
+  } finally {
+    await closeService(opened);
+  }
+});
+
+test('upload policy dedupForbid rejects share', async () => {
+  const opened = await openService({ mode: 'share' });
+  try {
+    await uploadPng(opened.files, principal);
+    const ctx = {
+      principal,
+      policy: { dedupForbid: ['share' as const] },
+    };
+    await expectRejectsCode(
+      (async () => {
+        const created = await opened.files.createUpload(
+          {
+            filename: 'dup.png',
+            mimeType: 'image/png',
+            bytes: PNG.byteLength,
+          },
+          ctx,
+        );
+        await opened.files.writePart(created.id, 1, PNG, ctx);
+        return opened.files.completeUpload(created.id, {}, ctx);
+      })(),
+      'DEDUP_NOT_ALLOWED',
+    );
   } finally {
     await closeService(opened);
   }

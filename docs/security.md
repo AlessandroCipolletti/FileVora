@@ -22,7 +22,7 @@ Tested in this repository:
 
 ## Content dedup and existence oracles
 
-With `dedup.discloseToUploader=false` (default), cross-owner dedup hits do not return another file's id. `findDuplicates` and `GET /files/:fileId/duplicates` still reveal that **readable** sibling files exist for principals who already have `file.read` on those rows. `GET /files/duplicates` (`dedup.report`) is gated by `dedup.report` in `authorize` — treat it as an admin or operator surface. Listing with `?checksum=` returns only files the caller can list under normal list rules. Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product decision ([docs/agents/dedup.md](agents/dedup.md)).
+With `dedup.discloseToUploader=false` (default), cross-owner dedup hits do not return another file's id. `findDuplicates` and `GET /files/:fileId/duplicates` still reveal that **readable** sibling files exist for principals who already have `file.read` on those rows. `GET /files/duplicates` (`dedup.report`) is gated by `dedup.report` in `authorize` — treat it as an admin or operator surface. Listing with `?checksum=` returns only files the caller can list under normal list rules. With **instant upload** and a client-supplied checksum, a declared size that does not match the tenant's stored bytes for that digest returns `CHECKSUM_MISMATCH` — a tenant-scoped signal that matching bytes may already exist. Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product decision ([docs/agents/dedup.md](agents/dedup.md)).
 
 ## MCP server (experimental data tools)
 
