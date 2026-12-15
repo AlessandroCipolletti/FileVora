@@ -60,6 +60,7 @@ export {
 export type {
   BatchFileOpResult,
   DeleteFileOptions,
+  DeleteFolderResult,
   EmptyTrashOptions,
   EmptyTrashReport,
   EventPage,

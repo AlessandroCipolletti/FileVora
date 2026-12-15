@@ -186,11 +186,14 @@ import {
 } from './folder-name.js';
 import {
   createFolder as createFolderOp,
+  deleteFolder as deleteFolderOp,
   listFolders as listFoldersOp,
   moveFolder as moveFolderOp,
   renameFolder as renameFolderOp,
   requireFolderInTenant,
   resolveFileParent,
+  restoreFolder as restoreFolderOp,
+  trashFolder as trashFolderOp,
   type ListFoldersInput,
 } from './folders.js';
 import { concatStored, readAll } from '../storage/stage.js';
@@ -262,6 +265,7 @@ import type {
   BulkJobRef,
   BulkResult,
   DeleteFileOptions,
+  DeleteFolderResult,
   FileOperation,
   DeliveryResult,
   DuplicateReportGroup,
@@ -4421,7 +4425,7 @@ export class FileService {
       [fileId, ctx.principal.tenantId],
     );
     if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
-    const record = mapFile(row);
+    const record = await mapFile(await this.db(), row);
     record.variants = await loadVariants(await this.db(), row.id);
     await attachTags(await this.db(), record);
     const favorite = await (
@@ -4486,7 +4490,7 @@ export class FileService {
           [id, ctx.principal.tenantId],
         );
         if (!row || row.upload_state === 'aborted') continue;
-        const record = mapFile(row);
+        const record = await mapFile(sql, row);
         record.variants = await loadVariants(sql, row.id);
         await attachTags(sql, record);
         const favorite = await sql
@@ -4620,7 +4624,7 @@ export class FileService {
     const slice = rows.slice(0, parsed.limit);
     const contentIds: Array<string | null | undefined> = [];
     for (const row of slice) {
-      const record = mapFile(row);
+      const record = await mapFile(sql, row);
       record.variants = await loadVariants(sql, row.id);
       await attachTags(sql, record);
       record.info = toAssetInfo(record, { detailed: true });
@@ -4734,7 +4738,7 @@ export class FileService {
     for (const hit of ranked.hits) {
       const row = byId.get(hit.assetId);
       if (!row) continue;
-      const file = mapFile(row);
+      const file = await mapFile(sql, row);
       file.variants = await loadVariants(sql, row.id);
       await attachTags(sql, file);
       file.info = toAssetInfo(file, { detailed: true });
@@ -7057,7 +7061,7 @@ export class FileService {
     if ((row.url_salt ?? '') !== claims.salt) throw fail('DELIVERY_REVOKED');
     const body = new TextEncoder().encode(row.text_content);
     return {
-      record: mapFile(row),
+      record: await mapFile(await this.db(), row),
       body,
       start: 0,
       end: Math.max(0, body.byteLength - 1),
@@ -7127,7 +7131,7 @@ export class FileService {
     }
     await this.touchAccess(assetId);
     return {
-      record: mapFile(row),
+      record: await mapFile(sql, row),
       objectKey,
       total,
       contentType,
@@ -8060,6 +8064,27 @@ export class FileService {
   }
 
   /**
+   * Permanently delete a folder and reattach its children to its parent.
+   * Ignores trash. Does not delete file rows or object bytes.
+   */
+  async deleteFolder(
+    id: string,
+    ctx: RequestContext,
+  ): Promise<DeleteFolderResult> {
+    return deleteFolderOp(this.config, () => this.db(), id, ctx);
+  }
+
+  /** Set `trashed_at` on this folder only. Children stay where they are. */
+  async trashFolder(id: string, ctx: RequestContext): Promise<FolderRecord> {
+    return trashFolderOp(this.config, () => this.db(), id, ctx);
+  }
+
+  /** Clear `trashed_at` on this folder only. Children stay where they are. */
+  async restoreFolder(id: string, ctx: RequestContext): Promise<FolderRecord> {
+    return restoreFolderOp(this.config, () => this.db(), id, ctx);
+  }
+
+  /**
    * Move one file. Updates `parent_id` and `updated_at` only.
    * Feature off throws `FOLDERS_DISABLED` and writes nothing.
    */
@@ -8281,13 +8306,26 @@ function mapTrashReason(value: string | null | undefined): TrashReason | null {
   return null;
 }
 
-function mapFile(row: FileRow): FileRecord {
+/**
+ * A missing folder row reads as `parentId: null` and is not rewritten.
+ * A trashed folder row still exists, so that id is kept.
+ */
+async function mapFile(sql: Sql, row: FileRow): Promise<FileRecord> {
+  const storedParent = row.parent_id ?? null;
+  let parentId = storedParent;
+  if (storedParent) {
+    const folder = await sql.get<{ id: string }>(
+      `SELECT id FROM filevora_folders WHERE id = ? AND tenant_id = ?`,
+      [storedParent, row.tenant_id],
+    );
+    if (!folder) parentId = null;
+  }
   return {
     id: row.id,
     tenantId: row.tenant_id,
     ownerId: row.owner_id,
     originalName: row.original_name,
-    parentId: row.parent_id ?? null,
+    parentId,
     displayName: row.display_name ? row.display_name : row.id,
     declaredMime: row.declared_mime,
     detectedMime: row.detected_mime,

@@ -302,6 +302,16 @@ export interface FileRecord {
   placeholder?: Placeholder | null;
 }
 
+/**
+ * Permanent folder delete. Children are reattached to the deleted folder's
+ * parent. File rows, bytes, versions, and embeddings stay.
+ */
+export interface DeleteFolderResult {
+  id: string;
+  reattachedFiles: number;
+  reattachedFolders: number;
+}
+
 /** One folder row (ADR 0042). `parentId` null is the root. */
 export interface FolderRecord {
   id: string;

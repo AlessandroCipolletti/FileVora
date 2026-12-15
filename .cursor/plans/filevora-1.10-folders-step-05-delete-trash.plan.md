@@ -4,16 +4,16 @@ overview: "Permanent folder delete reattaches children. Trash and restore hide a
 todos:
   - id: delete
     content: "DELETE folder reattaches files and subfolders in one transaction"
-    status: pending
+    status: completed
   - id: trash
     content: "Trash and restore a folder without cascading"
-    status: pending
+    status: completed
   - id: file-trash
     content: "File trash and restore leave parent_id unchanged"
-    status: pending
+    status: completed
   - id: orphan
     content: "A missing parent reads as parentId null on GET"
-    status: pending
+    status: completed
 isProject: true
 ---
 

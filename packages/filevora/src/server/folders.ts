@@ -5,6 +5,7 @@ import { createId, nowIso } from '../ids.js';
 import { trackMysqlQuotaLock } from '../metadata/quota-lock.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type {
+  DeleteFolderResult,
   FileOperation,
   FolderRecord,
   Page,
@@ -30,7 +31,13 @@ const TRASHED_FILTERS = ['exclude', 'include', 'only'] as const;
 
 type FolderMutation = Extract<
   FileOperation,
-  'folder.create' | 'folder.list' | 'folder.rename' | 'folder.move'
+  | 'folder.create'
+  | 'folder.list'
+  | 'folder.rename'
+  | 'folder.move'
+  | 'folder.delete'
+  | 'folder.trash'
+  | 'folder.restore'
 >;
 
 interface FolderRow {
@@ -296,7 +303,13 @@ async function recordFolderEvent(
   sql: Sql,
   config: ResolvedConfig,
   ctx: RequestContext,
-  type: 'folder.created' | 'folder.renamed' | 'folder.moved',
+  type:
+    | 'folder.created'
+    | 'folder.renamed'
+    | 'folder.moved'
+    | 'folder.deleted'
+    | 'folder.trashed'
+    | 'folder.restored',
   payload: { folderId: string; parentId?: string | null },
 ): Promise<void> {
   await recordSystemEventRow(sql, config, {
@@ -489,6 +502,151 @@ export async function moveFolder(
   });
   await wakeFolderEvent(config, ctx);
   return record;
+}
+
+async function matchingCount(
+  sql: Sql,
+  statement: string,
+  params: unknown[],
+): Promise<number> {
+  const row = await sql.get<{ n: number | string | null }>(statement, params);
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Permanently delete one folder. Child files and child folders take its
+ * parent (null at the root). Trashed children move too; `trashed_at` stays.
+ * Ignores `FILEVORA_TRASH_ENABLED`. Does not delete bytes, versions,
+ * embeddings, or file rows.
+ */
+export async function deleteFolder(
+  config: ResolvedConfig,
+  open: OpenSql,
+  id: string,
+  ctx: RequestContext,
+): Promise<DeleteFolderResult> {
+  requireFolders(config);
+  await authorizeFolder(ctx, 'folder.delete');
+  const tenantId = tenantIdOf(ctx);
+  const sql = await open();
+  const result = await sql.transaction(async () => {
+    const folder = await loadFolder(sql, tenantId, id);
+    if (!folder) throw fail('FOLDER_NOT_FOUND');
+    const now = nowIso();
+    const parentId = folder.parent_id;
+    const reattachedFiles = await matchingCount(
+      sql,
+      `SELECT COUNT(*) AS n FROM files WHERE tenant_id = ? AND parent_id = ?`,
+      [tenantId, folder.id],
+    );
+    await sql.run(
+      `UPDATE files SET parent_id = ?, updated_at = ?
+       WHERE tenant_id = ? AND parent_id = ?`,
+      [parentId, now, tenantId, folder.id],
+    );
+    const reattachedFolders = await matchingCount(
+      sql,
+      `SELECT COUNT(*) AS n FROM filevora_folders WHERE tenant_id = ? AND parent_id = ?`,
+      [tenantId, folder.id],
+    );
+    await sql.run(
+      `UPDATE filevora_folders SET parent_id = ?, updated_at = ?
+       WHERE tenant_id = ? AND parent_id = ?`,
+      [parentId, now, tenantId, folder.id],
+    );
+    await sql.run(
+      `DELETE FROM filevora_folders WHERE id = ? AND tenant_id = ?`,
+      [folder.id, tenantId],
+    );
+    const still = await loadFolder(sql, tenantId, folder.id);
+    if (still) throw fail('FOLDER_NOT_FOUND');
+    await recordFolderEvent(sql, config, ctx, 'folder.deleted', {
+      folderId: folder.id,
+    });
+    return { id: folder.id, reattachedFiles, reattachedFolders };
+  });
+  await wakeFolderEvent(config, ctx);
+  return result;
+}
+
+/**
+ * Hide one folder. Children keep `parent_id` and are not trashed.
+ * Already trashed is a no-op and does not write another event.
+ */
+export async function trashFolder(
+  config: ResolvedConfig,
+  open: OpenSql,
+  id: string,
+  ctx: RequestContext,
+): Promise<FolderRecord> {
+  requireFolders(config);
+  await authorizeFolder(ctx, 'folder.trash');
+  const tenantId = tenantIdOf(ctx);
+  const sql = await open();
+  const outcome = await sql.transaction(async () => {
+    const current = await loadFolder(sql, tenantId, id);
+    if (!current) throw fail('FOLDER_NOT_FOUND');
+    if (current.trashed_at) {
+      return { record: toFolderRecord(current), wrote: false };
+    }
+    const now = nowIso();
+    await sql.run(
+      `UPDATE filevora_folders SET trashed_at = ?, updated_at = ?
+       WHERE id = ? AND tenant_id = ? AND trashed_at IS NULL`,
+      [now, now, current.id, tenantId],
+    );
+    const row = await loadFolder(sql, tenantId, current.id);
+    if (!row?.trashed_at) throw fail('FOLDER_NOT_FOUND');
+    const wrote = row.trashed_at === now;
+    if (wrote) {
+      await recordFolderEvent(sql, config, ctx, 'folder.trashed', {
+        folderId: row.id,
+      });
+    }
+    return { record: toFolderRecord(row), wrote };
+  });
+  if (outcome.wrote) await wakeFolderEvent(config, ctx);
+  return outcome.record;
+}
+
+/**
+ * Show one folder again. Children are unchanged.
+ * A live folder is a no-op and does not write another event.
+ */
+export async function restoreFolder(
+  config: ResolvedConfig,
+  open: OpenSql,
+  id: string,
+  ctx: RequestContext,
+): Promise<FolderRecord> {
+  requireFolders(config);
+  await authorizeFolder(ctx, 'folder.restore');
+  const tenantId = tenantIdOf(ctx);
+  const sql = await open();
+  const outcome = await sql.transaction(async () => {
+    const current = await loadFolder(sql, tenantId, id);
+    if (!current) throw fail('FOLDER_NOT_FOUND');
+    if (!current.trashed_at) {
+      return { record: toFolderRecord(current), wrote: false };
+    }
+    const now = nowIso();
+    await sql.run(
+      `UPDATE filevora_folders SET trashed_at = NULL, updated_at = ?
+       WHERE id = ? AND tenant_id = ? AND trashed_at IS NOT NULL`,
+      [now, current.id, tenantId],
+    );
+    const row = await loadFolder(sql, tenantId, current.id);
+    if (!row || row.trashed_at) throw fail('FOLDER_NOT_FOUND');
+    const wrote = row.updated_at === now;
+    if (wrote) {
+      await recordFolderEvent(sql, config, ctx, 'folder.restored', {
+        folderId: row.id,
+      });
+    }
+    return { record: toFolderRecord(row), wrote };
+  });
+  if (outcome.wrote) await wakeFolderEvent(config, ctx);
+  return outcome.record;
 }
 
 function parseFolderList(input: ListFoldersInput): ParsedFolderList {
