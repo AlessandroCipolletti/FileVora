@@ -160,6 +160,7 @@ test('the MCP server lists its tools', async () => {
     'descriptions_status',
     'list_files',
     'get_file',
+    'find_duplicates',
     'semantic_search_files',
     'describe_file',
     'get_usage',

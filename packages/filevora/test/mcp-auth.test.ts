@@ -49,6 +49,7 @@ const fixture = (name: string): string =>
 const DATA_CALLS: Record<string, Record<string, unknown>> = {
   list_files: {},
   get_file: { fileId: 'file_missing' },
+  find_duplicates: { fileId: 'file_missing' },
   semantic_search_files: { query: 'dogs' },
   describe_file: { fileId: 'file_missing' },
   get_usage: {},
@@ -82,6 +83,7 @@ const FORMER_TENANT_TOOLS = [
 const DATA_OPERATIONS: Record<string, string> = {
   list_files: 'file.list',
   get_file: 'file.read',
+  find_duplicates: 'file.read',
   semantic_search_files: 'file.list',
   describe_file: 'process.request',
   get_usage: 'usage.read',
