@@ -4,22 +4,22 @@ overview: "bulk.started/completed, archive events, OTel spans/metrics, full docs
 todos:
   - id: events
     content: "bulk.started/completed, archive.prepared; bulkId on per-file audit payload"
-    status: pending
+    status: completed
   - id: telemetry
     content: "Spans and metrics per prompt; no ids on metrics"
-    status: pending
+    status: completed
   - id: docs
     content: "docs/bulk.md, docs/archives.md, agents/*.md, cross-links"
-    status: pending
+    status: completed
   - id: manifest
     content: "capabilities.hand.json bulkOperations + zipArchives; pnpm manifest"
-    status: pending
+    status: completed
   - id: recipe
     content: "Recipe bulk tag + ZIP E2E"
-    status: pending
+    status: completed
   - id: tests
     content: "feature-docs, foundations allowlist, telemetry tests"
-    status: pending
+    status: completed
 isProject: true
 ---
 

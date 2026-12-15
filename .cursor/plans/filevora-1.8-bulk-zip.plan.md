@@ -28,7 +28,7 @@ todos:
     status: completed
   - id: step-09
     content: "bulk/archive events, telemetry, docs, skill, manifest, recipe"
-    status: pending
+    status: completed
   - id: step-10
     content: "CHANGELOG Unreleased → 1.8.0 section"
     status: pending
