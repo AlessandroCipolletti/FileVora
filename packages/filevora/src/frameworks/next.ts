@@ -1,6 +1,7 @@
 import { createFilesHandler, type FilesHandlerOptions } from '../http/index.js';
 import { createFilesMcpHandler, type McpHandlerOptions } from '../mcp/http.js';
 import type { Files, RequestContext } from '../server/index.js';
+import { isDeduplicatedCreateUpload } from '../types/index.js';
 
 type NextHandler = (request: Request) => Promise<Response> | Response;
 
@@ -56,7 +57,7 @@ export async function uploadFormFile(
   }
   const filename = entry instanceof File ? entry.name : 'upload.bin';
   const bytes = new Uint8Array(await entry.arrayBuffer());
-  const session = await files.createUpload(
+  const created = await files.createUpload(
     {
       filename,
       mimeType: entry.type || 'application/octet-stream',
@@ -70,6 +71,8 @@ export async function uploadFormFile(
     },
     ctx,
   );
+  if (isDeduplicatedCreateUpload(created)) return created.file;
+  const session = created;
   for (let part = 1; part <= session.partCount; part += 1) {
     const start = (part - 1) * session.partSize;
     const end = Math.min(start + session.partSize, bytes.byteLength);

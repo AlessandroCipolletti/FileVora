@@ -13,7 +13,7 @@ todos:
     status: completed
   - id: step-04
     content: "Owner-only instant upload and browser computeChecksum"
-    status: pending
+    status: completed
   - id: step-05
     content: "findDuplicates, duplicate report, list checksum filter, HTTP routes"
     status: pending

@@ -147,7 +147,11 @@ import {
   finalizeContentRelease,
   putReplacingSharedKey,
 } from './content-ref.js';
-import { applyDedupAfterVerify, applyDisclosure } from './dedup.js';
+import {
+  applyDedupAfterVerify,
+  applyDisclosure,
+  applyInstantDedupOnCreate,
+} from './dedup.js';
 import type { RequestContext } from './request-context.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import type {
@@ -3169,6 +3173,22 @@ export class FileService {
     assertKnownPreset(preset, this.config.presets);
     const wanted = describeIntent(input.describe, this.config);
     const visibility = this.resolveVisibility(input.visibility);
+    const reservedOwner = ownerId || ctx.principal.id;
+    if (input.checksum) {
+      const instant = await this.tryInstantDedupOnCreate({
+        input,
+        ctx,
+        sql,
+        filename,
+        mimeType,
+        preset,
+        visibility,
+        metadata,
+        reservedOwner,
+        wanted,
+      });
+      if (instant) return instant;
+    }
     if (input.idempotencyKey) {
       const existing = await sql.get<SessionRow>(
         'SELECT * FROM upload_sessions WHERE tenant_id = ? AND idempotency_key = ?',
@@ -3195,7 +3215,6 @@ export class FileService {
     const partCount = Math.ceil(input.bytes / partSize);
     if (partCount > 10_000) throw fail('FILE_TOO_LARGE');
     const expiresAt = addSeconds(now, this.config.upload.ttlSeconds);
-    const reservedOwner = ownerId || ctx.principal.id;
     await sql.transaction(async () => {
       await this.assertQuota(ctx, input.bytes, {
         sql,
@@ -6242,6 +6261,78 @@ export class FileService {
       return 'public';
     }
     return 'private';
+  }
+
+  private async tryInstantDedupOnCreate(args: {
+    input: CreateUploadInput;
+    ctx: RequestContext;
+    sql: Awaited<ReturnType<FileService['db']>>;
+    filename: string;
+    mimeType: string;
+    preset: string;
+    visibility: Visibility;
+    metadata: Record<string, string>;
+    reservedOwner: string;
+    wanted: boolean;
+  }): Promise<Upload | null> {
+    const checksum = args.input.checksum;
+    if (!checksum) return null;
+    const dedup = await applyInstantDedupOnCreate({
+      sql: args.sql,
+      config: this.config,
+      ctx: args.ctx,
+      ownerId: args.reservedOwner,
+      checksum,
+      bytes: args.input.bytes,
+      declaredMime: args.mimeType,
+      filename: args.filename,
+      preset: args.preset,
+      visibility: args.visibility,
+      metadata: args.metadata,
+      onDuplicate: args.input.onDuplicate,
+      wantedDescribe: args.wanted,
+      freshSalt: () => this.freshSalt(),
+      assertQuota: () =>
+        this.assertQuota(args.ctx, args.input.bytes, {
+          sql: args.sql,
+          ownerId: args.reservedOwner,
+          mode: 'chunked',
+        }),
+    });
+    if (!dedup?.handled || !dedup.fileId) return null;
+    if (dedup.enqueueProcessing) {
+      const queued = await this.enqueuePreset(
+        dedup.fileId,
+        args.mimeType,
+        args.ctx,
+      );
+      if (!queued) {
+        await this.queueWebhook(dedup.fileId, args.ctx, 'upload.completed');
+      }
+    } else if (dedup.processingComplete) {
+      await this.queueWebhook(dedup.fileId, args.ctx, 'upload.completed');
+      await this.queueWebhook(dedup.fileId, args.ctx, 'processing.completed');
+    }
+    if (args.wanted) await this.markDescribe(dedup.fileId);
+    const record = await this.readFile(dedup.fileId, args.ctx);
+    await this.bumpUsageCache(args.ctx.principal.tenantId);
+    const file = applyDisclosure(record, dedup.disclosure);
+    const now = nowIso();
+    return {
+      id: `instant_${dedup.fileId}`,
+      fileId: dedup.fileId,
+      tenantId: args.ctx.principal.tenantId,
+      ownerId: args.reservedOwner,
+      status: 'verified',
+      transport: 'chunked-http',
+      partSize: 0,
+      declaredBytes: args.input.bytes,
+      partCount: 0,
+      expiresAt: now,
+      receivedParts: [],
+      deduplicated: true,
+      file,
+    };
   }
 
   private dedupOnDuplicateFromMeta(raw: string): DedupMode | undefined {

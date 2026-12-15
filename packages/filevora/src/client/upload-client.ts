@@ -1,11 +1,13 @@
 import { ERROR_CODES, type ErrorCode } from '../errors/catalog.js';
 import { FileSdkError, fail } from '../errors/error.js';
 import type {
+  DedupMode,
   GetUsageOptions,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,
   UsageReport,
 } from '../types/index.js';
+import { sha256HexFromBlob } from './sha256.js';
 import { type ProcessingUpdate, readEventStream } from './progress-stream.js';
 import {
   createIndexedDbResumeStore,
@@ -34,6 +36,8 @@ export interface UploadClientOptions {
   retry?: { maxAttempts?: number; baseDelayMs?: number };
   resumeStore?: ResumeStore;
   progress?: { channel?: 'sse' | 'poll'; pollMs?: number };
+  /** When true, hash each file before `createUpload` (main-thread CPU on large files). */
+  computeChecksum?: boolean;
 }
 
 /** Query for `GET /files`. Arrays are repeated parameters. `document` means PDF, text, CSV, and Office files. */
@@ -85,6 +89,7 @@ export interface UploadOptions {
     maxPersistedBytes?: number;
   };
   checksum?: string;
+  onDuplicate?: DedupMode;
   describe?: boolean;
   webhook?: { url: string; secret?: string };
   signal?: AbortSignal;
@@ -170,6 +175,7 @@ export function createUploadClient(options: UploadClientOptions) {
   const gate = createGate(fileConcurrency);
   const progressChannel = options.progress?.channel ?? 'sse';
   const progressPollMs = options.progress?.pollMs ?? 1000;
+  const computeChecksum = options.computeChecksum === true;
   let store = options.resumeStore;
   const sinceLoad: UploadHistoryItem[] = [];
   const rememberVersions = (fileId: string, update: ProcessingUpdate) => {
@@ -286,6 +292,7 @@ export function createUploadClient(options: UploadClientOptions) {
                 partConcurrency,
                 maxAttempts,
                 baseDelayMs,
+                computeChecksum,
                 control,
                 setAbort: (controller) => {
                   currentAbort = controller;
@@ -787,6 +794,7 @@ interface RunContext {
   partConcurrency: number;
   maxAttempts: number;
   baseDelayMs: number;
+  computeChecksum: boolean;
   control: { paused: boolean; cancelled: boolean };
   setAbort: (controller: AbortController | undefined) => void;
   onProgress: (progress: UploadProgress) => void;
@@ -799,18 +807,24 @@ async function runUpload(
   uploadOptions: UploadOptions,
   ctx: RunContext,
 ): Promise<UploadedFile> {
+  const prepared = await withOptionalChecksum(file, uploadOptions, ctx);
   const key = resumeKey(ctx.endpoint, fingerprint(file));
   const existing = ctx.store ? await ctx.store.get(key) : undefined;
   let session = existing
-    ? await reloadSession(existing, file, uploadOptions, ctx)
+    ? await reloadSession(existing, file, prepared, ctx)
     : undefined;
-  if (!session)
-    session = await createSession(
+  if (!session) {
+    const created = await createSession(
       file,
-      uploadOptions,
+      prepared,
       ctx,
       existing?.idempotencyKey,
     );
+    if (created.deduplicated) {
+      return created.file;
+    }
+    session = created.session;
+  }
   ctx.onSession(session);
   if (session.status === 'verified') return readFile(ctx, session.fileId);
   const pending = missingParts(session);
@@ -909,12 +923,30 @@ async function reloadSession(
   return session;
 }
 
+type CreateSessionResult =
+  | { deduplicated: true; file: UploadedFile }
+  | { deduplicated: false; session: SessionResponse };
+
+async function withOptionalChecksum(
+  file: File,
+  uploadOptions: UploadOptions,
+  ctx: RunContext,
+): Promise<UploadOptions> {
+  if (!ctx.computeChecksum || uploadOptions.checksum) return uploadOptions;
+  const checksum = await sha256HexFromBlob(file, {
+    onProgress: (hashed, total) => {
+      ctx.onProgress(progress(hashed, total));
+    },
+  });
+  return { ...uploadOptions, checksum };
+}
+
 async function createSession(
   file: File,
   uploadOptions: UploadOptions,
   ctx: RunContext,
   previousKey: string | undefined,
-): Promise<SessionResponse> {
+): Promise<CreateSessionResult> {
   const idempotencyKey = previousKey ?? `idem_${fingerprint(file)}`;
   const created = (await request(ctx.doFetch, `${ctx.endpoint}/uploads`, {
     method: 'POST',
@@ -930,21 +962,31 @@ async function createSession(
       ...(uploadOptions.preset ? { preset: uploadOptions.preset } : {}),
       ...(uploadOptions.metadata ? { metadata: uploadOptions.metadata } : {}),
       ...(uploadOptions.checksum ? { checksum: uploadOptions.checksum } : {}),
+      ...(uploadOptions.onDuplicate
+        ? { onDuplicate: uploadOptions.onDuplicate }
+        : {}),
       ...(uploadOptions.describe !== undefined
         ? { describe: uploadOptions.describe }
         : {}),
       ...(uploadOptions.webhook ? { webhook: uploadOptions.webhook } : {}),
     }),
-  })) as unknown as SessionResponse;
-  created.idempotencyKey = idempotencyKey;
-  created.uploadedParts =
-    created.receivedParts?.map((part) => part.partNumber) ?? [];
+  })) as unknown as SessionResponse & {
+    deduplicated?: boolean;
+    file?: UploadedFile;
+  };
+  if (created.deduplicated === true && created.file) {
+    return { deduplicated: true, file: created.file };
+  }
+  const session = created as SessionResponse;
+  session.idempotencyKey = idempotencyKey;
+  session.uploadedParts =
+    session.receivedParts?.map((part) => part.partNumber) ?? [];
   if (ctx.store)
     await ctx.store.set(
       resumeKey(ctx.endpoint, fingerprint(file)),
-      persistable(created, file, uploadOptions, ctx.endpoint),
+      persistable(session, file, uploadOptions, ctx.endpoint),
     );
-  return created;
+  return { deduplicated: false, session };
 }
 
 async function sendPart(

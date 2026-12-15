@@ -10,7 +10,10 @@ import {
 import path from 'node:path';
 import { fail } from '../../errors/error.js';
 import { sniffMime } from '../../mime.js';
-import type { Visibility } from '../../types/index.js';
+import {
+  isDeduplicatedCreateUpload,
+  type Visibility,
+} from '../../types/index.js';
 import { projectFileSummary, writeSummaryText } from '../project.js';
 import type {
   McpDataContext,
@@ -420,7 +423,7 @@ async function uploadLocalFile(
     throwIfCancelled(ctx.signal);
     // The service enforces maxFileBytes, the policy, the allowed types, the
     // quota, and visibility rules, exactly as for POST /uploads.
-    const session = await ctx.files.createUpload(
+    const created = await ctx.files.createUpload(
       {
         filename: name,
         mimeType: declaredMime(head, name),
@@ -433,6 +436,18 @@ async function uploadLocalFile(
       },
       ctx.request,
     );
+    if (isDeduplicatedCreateUpload(created)) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: writeSummaryText('upload_local_file'),
+          },
+        ],
+        structuredContent: { file: projectFileSummary(created.file), bytes },
+      };
+    }
+    const session = created;
     try {
       let written = 0;
       for (let part = 1; part <= session.partCount; part += 1) {

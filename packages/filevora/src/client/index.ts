@@ -19,6 +19,7 @@ export type {
   UploadTask,
 } from './upload-client.js';
 export { createUploadClient } from './upload-client.js';
+export { Sha256, sha256HexFromBlob } from './sha256.js';
 export type {
   GetUsageOptions,
   SemanticSearchFilesInput,

@@ -4,13 +4,13 @@ overview: "Owner-only instant upload when checksum and size are known before byt
 todos:
   - id: instant
     content: "createUpload returns deduplicated without a session when instant upload is allowed"
-    status: pending
+    status: completed
   - id: client
     content: "createUploadClient computeChecksum via chunked hashing, Web Crypto checked on small files"
-    status: pending
+    status: completed
   - id: tests
     content: "Same owner succeeds; other owner, trash-only, disabled, and wrong size do not"
-    status: pending
+    status: completed
 isProject: true
 ---
 

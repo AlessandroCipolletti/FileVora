@@ -200,6 +200,7 @@
           "SemanticSearchFileHit",
           "SemanticSearchFilesInput",
           "SemanticSearchFilesPage",
+          "Sha256",
           "UploadClient",
           "UploadClientOptions",
           "UploadHistory",
@@ -216,6 +217,7 @@
           "createIndexedDbResumeStore",
           "createMemoryResumeStore",
           "createUploadClient",
+          "sha256HexFromBlob",
           "uploadClientOptionsFromEnv"
         ]
       },
@@ -421,7 +423,8 @@
           "UsageTypeBucket",
           "ValidationResult",
           "Visibility",
-          "WebhookRegistration"
+          "WebhookRegistration",
+          "isDeduplicatedCreateUpload"
         ]
       },
       {

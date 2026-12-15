@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { FileSdkError } from '../dist/errors/error.js';
 import type { Files } from '../dist/server/index.js';
+import { isDeduplicatedCreateUpload } from '../dist/types/index.js';
 import { samplePng } from '../dist/testing/index.js';
 
 export const PNG = samplePng();
@@ -20,7 +21,7 @@ export async function uploadPng(
   } = {},
 ) {
   const body = PNG;
-  const session = await files.createUpload(
+  const created = await files.createUpload(
     {
       filename: opts.filename ?? 'dot.png',
       mimeType: 'image/png',
@@ -30,8 +31,9 @@ export async function uploadPng(
     },
     { principal },
   );
-  await files.writePart(session.id, 1, body, { principal });
-  return files.completeUpload(session.id, {}, { principal });
+  if (isDeduplicatedCreateUpload(created)) return created.file;
+  await files.writePart(created.id, 1, body, { principal });
+  return files.completeUpload(created.id, {}, { principal });
 }
 
 export async function expectRejectsCode(

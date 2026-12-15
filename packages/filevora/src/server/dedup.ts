@@ -910,3 +910,283 @@ export function applyDisclosure(
     ...(disclosure.duplicateOf ? { duplicateOf: disclosure.duplicateOf } : {}),
   };
 }
+
+export interface InstantDedupCreateInput {
+  sql: Sql;
+  config: ResolvedConfig;
+  ctx: RequestContext;
+  ownerId: string;
+  checksum: string;
+  bytes: number;
+  declaredMime: string;
+  filename: string;
+  preset: string;
+  visibility: string;
+  metadata: Record<string, string>;
+  onDuplicate?: DedupMode;
+  wantedDescribe: boolean;
+  freshSalt: () => string;
+  assertQuota: () => Promise<void>;
+}
+
+async function checksumBytesConflict(
+  sql: Sql,
+  tenantId: string,
+  checksum: string,
+  bytes: number,
+): Promise<boolean> {
+  const content = await sql.get<{ bytes: number }>(
+    `SELECT bytes FROM filevora_contents WHERE tenant_id = ? AND checksum = ? LIMIT 1`,
+    [tenantId, checksum],
+  );
+  if (content && content.bytes !== bytes) return true;
+  const file = await sql.get<{ bytes: number }>(
+    `SELECT bytes FROM files
+     WHERE tenant_id = ? AND checksum = ? AND bytes <> ? AND upload_state = 'verified'
+     LIMIT 1`,
+    [tenantId, checksum, bytes],
+  );
+  return Boolean(file);
+}
+
+async function findOwnerInstantMatch(
+  sql: Sql,
+  input: {
+    tenantId: string;
+    ownerId: string;
+    checksum: string;
+    bytes: number;
+    detectedMime: string;
+  },
+): Promise<
+  { id: string; owner_id: string; content_id: string | null } | undefined
+> {
+  return sql.get<{ id: string; owner_id: string; content_id: string | null }>(
+    `SELECT id, owner_id, content_id FROM files
+     WHERE tenant_id = ? AND owner_id = ? AND ${LIVE_FILE_PREDICATE}
+       AND upload_state = 'verified' AND checksum = ? AND bytes = ? AND detected_mime = ?
+     ORDER BY created_at ASC LIMIT 1`,
+    [
+      input.tenantId,
+      input.ownerId,
+      input.checksum,
+      input.bytes,
+      input.detectedMime,
+    ],
+  );
+}
+
+async function instantShareNewFile(
+  input: InstantDedupCreateInput,
+  match: { id: string; owner_id: string },
+): Promise<DedupApplyResult> {
+  const tenantId = input.ctx.principal.tenantId;
+  const checksum = input.checksum.toLowerCase();
+  const existing = await lookupContent(
+    input.sql,
+    tenantId,
+    checksum,
+    input.bytes,
+    input.declaredMime,
+  );
+  if (!existing) return { handled: false };
+  const reusable = await contentReusableForScope(
+    input.sql,
+    existing.id,
+    input.ownerId,
+    input.config.dedup.scope,
+  );
+  if (!reusable) return { handled: false };
+
+  const fileId = createId('file');
+  const now = nowIso();
+  const originalKey =
+    existing.storage_key ??
+    contentObjectKey(
+      tenantId,
+      existing.id,
+      'original',
+      extensionForMime(input.declaredMime),
+    );
+
+  await input.sql.transaction(async () => {
+    await input.assertQuota();
+    await input.sql.run(
+      `INSERT INTO files (
+        id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+        original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
+        content_id, pinned, created_at, updated_at, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', 'none', ?, ?, ?, 0, ?, ?, NULL)`,
+      [
+        fileId,
+        tenantId,
+        input.ownerId,
+        input.filename,
+        input.declaredMime,
+        input.declaredMime,
+        input.bytes,
+        checksum,
+        originalKey,
+        input.visibility,
+        input.preset,
+        JSON.stringify(input.metadata),
+        existing.id,
+        now,
+        now,
+      ],
+    );
+    await input.sql.run('UPDATE files SET url_salt = ? WHERE id = ?', [
+      input.freshSalt(),
+      fileId,
+    ]);
+    await attachContent(input.sql, existing.id);
+  });
+
+  const sibling = await input.sql.get<{ id: string; owner_id: string }>(
+    `SELECT id, owner_id FROM files
+     WHERE content_id = ? AND id <> ? AND deleted_at IS NULL
+     ORDER BY created_at ASC LIMIT 1`,
+    [existing.id, fileId],
+  );
+  const disclosurePeer = sibling ?? match;
+  const canReadPeer = await canReadFile(
+    input.ctx,
+    disclosurePeer.id,
+    disclosurePeer.owner_id,
+    input.ctx.authorize as AuthorizeFn | undefined,
+  );
+
+  const copied: string[] = [];
+  copied.push(
+    ...(await copyContentVersionsToFile(
+      input.sql,
+      existing.id,
+      fileId,
+      input.preset,
+    )),
+  );
+  if (sibling && copied.length === 0) {
+    copied.push(
+      ...(await copyVariantsFromSibling(input.sql, sibling.id, fileId)),
+    );
+  }
+  const copiedSet = new Set(copied);
+
+  const descSource = await findDescriptionSource(
+    input.sql,
+    existing.id,
+    input.ownerId,
+    input.config.dedup.scope,
+  );
+  if (descSource) {
+    await reuseDescription(input.sql, input.config, descSource, fileId);
+  }
+
+  const queueAction = presetQueueAction(
+    input.preset,
+    input.declaredMime,
+    input.config.presets,
+  );
+  const missing =
+    queueAction === 'skip'
+      ? []
+      : missingVersionNames(
+          input.preset,
+          input.declaredMime,
+          input.config.presets,
+          copiedSet,
+        );
+  if (missing.length === 0 && queueAction !== 'skip') {
+    await input.sql.run(
+      `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
+      [nowIso(), fileId],
+    );
+    await insertSucceededDedupJob(input.sql, {
+      fileId,
+      tenantId,
+      requestedBy: input.ctx.principal.id,
+    });
+    return {
+      handled: true,
+      fileId,
+      disclosure: buildDedupDisclosure({
+        config: input.config,
+        ctx: input.ctx,
+        outcome: 'shared',
+        existingOwnerId: disclosurePeer.owner_id,
+        existingFileId: disclosurePeer.id,
+        canReadExisting: canReadPeer,
+      }),
+      processingComplete: true,
+    };
+  }
+
+  if (queueAction === 'skip') {
+    await input.sql.run(
+      `UPDATE files SET processing_state = 'none', updated_at = ? WHERE id = ?`,
+      [nowIso(), fileId],
+    );
+  }
+
+  return {
+    handled: true,
+    fileId,
+    disclosure: buildDedupDisclosure({
+      config: input.config,
+      ctx: input.ctx,
+      outcome: 'shared',
+      existingOwnerId: disclosurePeer.owner_id,
+      existingFileId: disclosurePeer.id,
+      canReadExisting: canReadPeer,
+    }),
+    enqueueProcessing: queueAction !== 'skip' && missing.length > 0,
+  };
+}
+
+/**
+ * Owner-only instant dedup at `createUpload` when checksum and size are known upfront.
+ */
+export async function applyInstantDedupOnCreate(
+  input: InstantDedupCreateInput,
+): Promise<DedupApplyResult | null> {
+  const mode = resolveDedupMode(
+    input.config,
+    input.ctx.policy,
+    input.onDuplicate,
+  );
+  assertDedupAllowed(mode, input.ctx.policy);
+  if (mode === 'store' || !input.config.dedup.instantUpload) return null;
+
+  const checksum = input.checksum.toLowerCase();
+  const tenantId = input.ctx.principal.tenantId;
+  if (await checksumBytesConflict(input.sql, tenantId, checksum, input.bytes)) {
+    throw fail('CHECKSUM_MISMATCH');
+  }
+
+  const match = await findOwnerInstantMatch(input.sql, {
+    tenantId,
+    ownerId: input.ownerId,
+    checksum,
+    bytes: input.bytes,
+    detectedMime: input.declaredMime,
+  });
+  if (!match) return null;
+
+  if (mode === 'return-existing') {
+    return {
+      handled: true,
+      fileId: match.id,
+      disclosure: buildDedupDisclosure({
+        config: input.config,
+        ctx: input.ctx,
+        outcome: 'returned-existing',
+        existingOwnerId: match.owner_id,
+        existingFileId: match.id,
+        canReadExisting: true,
+      }),
+      processingComplete: true,
+    };
+  }
+
+  return instantShareNewFile(input, match);
+}

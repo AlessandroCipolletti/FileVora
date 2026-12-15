@@ -8,7 +8,11 @@ import type { ProgressEvent } from '../progress/event.js';
 import { signDeliveryToken } from '../security/delivery.js';
 import { createFiles, type Files } from '../server/index.js';
 import { startS3Emulator } from '../storage/s3-emulator.js';
-import type { FileRecord, Principal } from '../types/index.js';
+import {
+  isDeduplicatedCreateUpload,
+  type FileRecord,
+  type Principal,
+} from '../types/index.js';
 
 export {
   captureTelemetry,
@@ -155,15 +159,16 @@ export async function uploadBytes(
   filename: string,
   mimeType: string,
 ): Promise<FileRecord> {
-  const session = await harness.files.createUpload(
+  const created = await harness.files.createUpload(
     { filename, mimeType, bytes: body.byteLength },
     { principal: harness.principal },
   );
-  await harness.files.writePart(session.id, 1, body, {
+  if (isDeduplicatedCreateUpload(created)) return created.file;
+  await harness.files.writePart(created.id, 1, body, {
     principal: harness.principal,
   });
   return harness.files.completeUpload(
-    session.id,
+    created.id,
     {},
     { principal: harness.principal },
   );

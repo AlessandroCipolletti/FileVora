@@ -290,6 +290,15 @@ export interface Upload {
   receivedParts: UploadPartRecord[];
   /** Present for S3. Not a permanent credential. */
   storageUploadId?: string;
+  /** Set when instant dedup skips byte upload (ADR 0039). */
+  deduplicated?: true;
+  file?: FileRecord;
+}
+
+export function isDeduplicatedCreateUpload(
+  upload: Upload,
+): upload is Upload & { deduplicated: true; file: FileRecord } {
+  return upload.deduplicated === true && upload.file !== undefined;
 }
 
 export interface SignedPart {

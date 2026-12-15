@@ -11,14 +11,15 @@ import {
   type TelemetrySpan,
 } from '../telemetry/index.js';
 import { HTTP_ROUTES, matchRoute, type MatchedRoute } from './route-table.js';
-import type {
-  FileOperation,
-  FileRecord,
-  HlsDeliveryResult,
-  Principal,
-  SemanticSearchFilesInput,
-  UploadPolicy,
-  Visibility,
+import {
+  isDeduplicatedCreateUpload,
+  type FileOperation,
+  type FileRecord,
+  type HlsDeliveryResult,
+  type Principal,
+  type SemanticSearchFilesInput,
+  type UploadPolicy,
+  type Visibility,
 } from '../types/index.js';
 
 export { handleNodeRequest } from './node.js';
@@ -632,9 +633,17 @@ async function dispatch(
         ...(webhookFrom(record.webhook)
           ? { webhook: webhookFrom(record.webhook) }
           : {}),
+        ...(record.onDuplicate === 'store' ||
+        record.onDuplicate === 'share' ||
+        record.onDuplicate === 'return-existing'
+          ? { onDuplicate: record.onDuplicate }
+          : {}),
       },
       ctx,
     );
+    if (isDeduplicatedCreateUpload(upload)) {
+      return json(upload, 200, requestId);
+    }
     const prefix = `${origin}${basePath}`;
     return json(
       {
