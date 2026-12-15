@@ -176,14 +176,24 @@ import {
   deniedBulkItems,
 } from '../bulk/authorize.js';
 import { resolveBulkSelection } from '../bulk/selection.js';
+import { BULK_JOB_TYPE, newBulkJobId } from '../bulk/async.js';
+import {
+  BULK_BODY_HASH_KEY,
+  bulkRequestBodyHash,
+  readBulkBodyHash,
+} from '../bulk/idempotency.js';
 import {
   bulkRunStateFromResult,
+  findBulkRunByIdempotencyKey,
+  getBulkRunRow,
   insertBulkRun,
+  linkBulkRunJob,
   updateBulkRunReport,
 } from '../bulk/store.js';
 import type {
   BatchFileOpResult,
   BulkInput,
+  BulkJobRef,
   BulkResult,
   DeleteFileOptions,
   FileOperation,
@@ -226,7 +236,6 @@ import {
   type PresetSummary,
 } from '../presets/catalog.js';
 import { descriptionProgress } from '../progress/description.js';
-import { executeProcessingJob } from '../worker/run.js';
 import {
   ensureEmbeddedWorker,
   filesOptionsFromResolved,
@@ -5133,39 +5142,91 @@ export class FileService {
     );
   }
 
-  async bulk(input: BulkInput, ctx: RequestContext): Promise<BulkResult> {
+  async bulk(
+    input: BulkInput,
+    ctx: RequestContext,
+  ): Promise<BulkResult | BulkJobRef> {
     const bulkOp = `bulk.${input.operation}` as FileOperation;
     return this.traced(
       ctx,
       bulkOp,
       () => ({}),
-      () => this.bulkSyncPage(input, ctx),
+      () => this.runBulk(input, ctx),
     );
   }
 
-  private async bulkSyncPage(
+  async getBulk(bulkId: string, ctx: RequestContext): Promise<BulkResult> {
+    return this.traced(ctx, 'bulk.read', { 'filevora.count': 1 }, async () => {
+      const sql = await this.db();
+      const row = await getBulkRunRow(sql, bulkId, ctx.principal.tenantId);
+      if (!row) throw fail('NOT_FOUND', { message: 'Bulk run not found.' });
+      if (!row.report_json) {
+        return {
+          bulkId: row.id,
+          operation: row.operation,
+          mode: row.mode === 'async' ? 'async' : 'sync',
+          state: row.state,
+          total: 0,
+          succeeded: 0,
+          failed: 0,
+          skipped: 0,
+          items: [],
+          startedAt: row.created_at,
+        };
+      }
+      const report = JSON.parse(row.report_json) as BulkResult;
+      return { ...report, bulkId: row.id, operation: row.operation };
+    });
+  }
+
+  private async runBulk(
     input: BulkInput,
     ctx: RequestContext,
-  ): Promise<BulkResult> {
+  ): Promise<BulkResult | BulkJobRef> {
     assertPurgeConfirm(input);
     assertBulkAtomicAllowed(input.operation, input.atomic === true);
+    const bodyHash = bulkRequestBodyHash(input, ctx.principal.id);
+    const sql = await this.db();
+    if (input.idempotencyKey) {
+      const prior = await findBulkRunByIdempotencyKey(
+        sql,
+        ctx.principal.tenantId,
+        input.idempotencyKey,
+      );
+      if (prior) {
+        const storedHash = readBulkBodyHash(prior.params_json);
+        if (storedHash !== bodyHash) {
+          throw fail('IDEMPOTENCY_CONFLICT');
+        }
+        if (prior.mode === 'async') {
+          if (prior.job_id) {
+            return { bulkId: prior.id, jobId: prior.job_id };
+          }
+          if (prior.report_json) {
+            return JSON.parse(prior.report_json) as BulkResult;
+          }
+          return {
+            bulkId: prior.id,
+            jobId: prior.job_id ?? '',
+          };
+        }
+        if (prior.report_json) {
+          return JSON.parse(prior.report_json) as BulkResult;
+        }
+      }
+    }
     const selection = await resolveBulkSelection(input, {
       config: this.config,
       listIds: (query) => this.listFileIds(query, ctx),
     });
     const mode = input.mode ?? 'auto';
-    if (mode === 'async') {
+    const useAsync =
+      mode === 'async' ||
+      (mode !== 'sync' &&
+        selection.fileIds.length > this.config.bulk.maxSyncItems);
+    if (input.atomic === true && useAsync) {
       throw fail('INVALID_CONFIG', {
-        message: 'Async bulk mode is not available yet.',
-      });
-    }
-    if (selection.fileIds.length > this.config.bulk.maxSyncItems) {
-      throw fail('INVALID_CONFIG', {
-        message: `Selection exceeds bulk.maxSyncItems (${this.config.bulk.maxSyncItems}).`,
-        context: {
-          maxSyncItems: this.config.bulk.maxSyncItems,
-          received: selection.fileIds.length,
-        },
+        message: 'atomic bulk mode is not supported for async execution.',
       });
     }
     await assertBulkRequestAuthorized(ctx, input.operation);
@@ -5175,6 +5236,25 @@ export class FileService {
       input.operation,
       selection.fileIds,
     );
+    if (useAsync) {
+      return this.startBulkAsync(
+        input,
+        ctx,
+        selection,
+        deniedFileIds,
+        bodyHash,
+      );
+    }
+    return this.bulkSyncPage(input, ctx, selection, deniedFileIds, bodyHash);
+  }
+
+  private async bulkSyncPage(
+    input: BulkInput,
+    ctx: RequestContext,
+    selection: Awaited<ReturnType<typeof resolveBulkSelection>>,
+    deniedFileIds: ReadonlySet<string>,
+    bodyHash: string,
+  ): Promise<BulkResult> {
     const bulkId = createId('blk');
     const startedAt = selection.snapshotAt;
     const params = parseBulkParams(input);
@@ -5188,10 +5268,12 @@ export class FileService {
       mode: 'sync',
       state: 'running',
       selectionJson: selectionMeta(selection),
-      paramsJson: JSON.stringify({
-        ...params,
-        ...(input.atomic === true ? { atomic: true } : {}),
-      }),
+      paramsJson: JSON.stringify(
+        this.bulkParamsJson(input, params, {
+          bodyHash,
+          deniedFileIds,
+        }),
+      ),
       idempotencyKey: input.idempotencyKey ?? null,
       createdAt: now,
       updatedAt: now,
@@ -5216,6 +5298,70 @@ export class FileService {
       finishedAt: result.finishedAt ?? nowIso(),
     });
     return result;
+  }
+
+  private bulkParamsJson(
+    input: BulkInput,
+    params: Record<string, unknown>,
+    extras: {
+      bodyHash: string;
+      deniedFileIds?: ReadonlySet<string>;
+    },
+  ): Record<string, unknown> {
+    return {
+      ...params,
+      ...(input.atomic === true ? { atomic: true } : {}),
+      [BULK_BODY_HASH_KEY]: extras.bodyHash,
+      ...(extras.deniedFileIds && extras.deniedFileIds.size > 0
+        ? { _deniedFileIds: [...extras.deniedFileIds] }
+        : {}),
+    };
+  }
+
+  private async startBulkAsync(
+    input: BulkInput,
+    ctx: RequestContext,
+    selection: Awaited<ReturnType<typeof resolveBulkSelection>>,
+    deniedFileIds: ReadonlySet<string>,
+    bodyHash: string,
+  ): Promise<BulkJobRef> {
+    const bulkId = createId('blk');
+    const jobId = newBulkJobId();
+    const params = parseBulkParams(input);
+    const sql = await this.db();
+    const now = nowIso();
+    await insertBulkRun(sql, {
+      id: bulkId,
+      tenantId: ctx.principal.tenantId,
+      principalId: ctx.principal.id,
+      operation: input.operation,
+      mode: 'async',
+      state: 'pending',
+      selectionJson: selectionMeta(selection),
+      paramsJson: JSON.stringify(
+        this.bulkParamsJson(input, params, { bodyHash, deniedFileIds }),
+      ),
+      idempotencyKey: input.idempotencyKey ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await linkBulkRunJob(sql, bulkId, jobId);
+    const deniedList = deniedFileIds.size > 0 ? [...deniedFileIds] : undefined;
+    await this.dispatchJob({
+      id: jobId,
+      fileId: bulkId,
+      tenantId: ctx.principal.tenantId,
+      type: BULK_JOB_TYPE,
+      payload: {
+        schemaVersion: 1,
+        bulkId,
+        principal: ctx.principal,
+        ...(deniedList ? { deniedFileIds: deniedList } : {}),
+      },
+      maxAttempts: this.config.queue.maxAttempts,
+      requestedBy: ctx.principal.id,
+    });
+    return { bulkId, jobId };
   }
 
   private async runBatchFileOp(
@@ -7101,6 +7247,8 @@ export class FileService {
     }).catch(() => undefined);
     if (this.config.processing.mode === 'sync') {
       try {
+        const { executeProcessingJob } = await import('../worker/run.js');
+        const { executeBulkJob } = await import('../bulk/async.js');
         // Inline: the job span is a child of the caller's span, no enqueue
         // span and no carrier (ADR 0037 D7).
         await executeProcessingJob(
@@ -7119,6 +7267,10 @@ export class FileService {
             source: 'sync',
           },
           this.config,
+          {
+            runBulkJob: (cfg, s, jobId, payload) =>
+              executeBulkJob(this, s, cfg, jobId, payload),
+          },
         );
         // The worker wrote the terminal row with its file update and event in
         // one transaction. A row still active here means that commit failed;

@@ -13,7 +13,7 @@ todos:
     status: completed
   - id: step-04
     content: "Async bulk job: chunks, resume, cancel, idempotency"
-    status: pending
+    status: completed
   - id: step-05
     content: "In-repo streaming ZIP writer (STORE, Zip64, descriptors) + format tests"
     status: pending

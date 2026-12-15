@@ -77,6 +77,11 @@ export type RetentionCleanupFn = (
   opts: { dryRun?: boolean },
 ) => Promise<object>;
 
+export type WorkerJobHooks = {
+  retentionCleanup?: RetentionCleanupFn;
+  runBulkJob?: import('../bulk/async.js').RunBulkJobFn;
+};
+
 export interface WorkerRunOptions {
   /** Explicit options. When omitted, the worker reads `FILEVORA_CONFIG_PATH` or the process environment. */
   options?: FilesOptions;
@@ -94,6 +99,7 @@ export interface WorkerRunOptions {
    * purgeFile writes audit. Fallback is inline runCleanup without service hooks.
    */
   retentionCleanup?: RetentionCleanupFn;
+  runBulkJob?: import('../bulk/async.js').RunBulkJobFn;
 }
 
 /**
@@ -179,6 +185,7 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
       }
       return executeJob(sql, runnableFromBull(job), config, {
         retentionCleanup: run.retentionCleanup,
+        runBulkJob: run.runBulkJob,
       });
     },
   });
@@ -296,8 +303,14 @@ export function executeProcessingJob(
   sql: Sql,
   job: RunnableJob,
   config: ResolvedConfig,
+  hooks: WorkerJobHooks = {},
 ): Promise<Record<string, unknown>> {
-  return executeJob(sql, { ...job, source: job.source ?? 'sync' }, config);
+  return executeJob(
+    sql,
+    { ...job, source: job.source ?? 'sync' },
+    config,
+    hooks,
+  );
 }
 
 function runnableFromBull(job: Job<ProcessingJobData>): RunnableJob {
@@ -414,15 +427,15 @@ async function executeJob(
   sql: Sql,
   job: RunnableJob,
   config: ResolvedConfig,
-  retention: { retentionCleanup?: RetentionCleanupFn } = {},
+  hooks: WorkerJobHooks = {},
 ): Promise<Record<string, unknown>> {
   const tel = telemetryFor(config);
-  if (!tel.active) return executeJobBody(sql, job, config, retention);
+  if (!tel.active) return executeJobBody(sql, job, config, hooks);
   const queued = job.source === 'queue';
   return tel.span(
     'filevora.job.process',
     () => jobSpanAttributes(job, config, queued),
-    (span) => tracedJobBody(sql, job, config, retention, span, queued, tel),
+    (span) => tracedJobBody(sql, job, config, hooks, span, queued, tel),
     {
       kind: 'consumer',
       root: queued,
@@ -436,7 +449,7 @@ async function tracedJobBody(
   sql: Sql,
   job: RunnableJob,
   config: ResolvedConfig,
-  retention: { retentionCleanup?: RetentionCleanupFn },
+  hooks: WorkerJobHooks,
   span: TelemetrySpan,
   queued: boolean,
   tel: Telemetry,
@@ -447,7 +460,7 @@ async function tracedJobBody(
   const started = metering ? performance.now() : 0;
   if (metering) recordJobWait(tel, job);
   try {
-    const result = await executeJobBody(sql, job, config, retention);
+    const result = await executeJobBody(sql, job, config, hooks);
     const outcome = cancelledResult(result) ? 'cancelled' : 'succeeded';
     span.set({ 'filevora.outcome': outcome });
     if (metering) recordJobEnd(tel, job, started, outcome, true);
@@ -566,9 +579,9 @@ async function executeJobBody(
   sql: Sql,
   job: RunnableJob,
   config: ResolvedConfig,
-  retention: { retentionCleanup?: RetentionCleanupFn } = {},
+  hooks: WorkerJobHooks = {},
 ): Promise<Record<string, unknown>> {
-  const result = await executeJobInner(sql, job, config, retention);
+  const result = await executeJobInner(sql, job, config, hooks);
   // A job skipped because its file was trashed mid-flight is cancelled, not
   // succeeded. Never overwrites a terminal state already committed.
   if (job.id && result.skipped === true && result.reason === 'trashed') {
@@ -583,11 +596,11 @@ async function runRetentionSweep(
   storage: Awaited<ReturnType<typeof openStorage>>,
   config: ResolvedConfig,
   dryRun: boolean,
-  retention: { retentionCleanup?: RetentionCleanupFn },
+  hooks: WorkerJobHooks,
 ): Promise<Record<string, unknown>> {
-  if (retention.retentionCleanup) {
+  if (hooks.retentionCleanup) {
     return {
-      ...(await retention.retentionCleanup(config, { dryRun })),
+      ...(await hooks.retentionCleanup(config, { dryRun })),
     };
   }
   // Fallback when entrypoints omit the FileService hook (e.g. some unit tests).
@@ -611,7 +624,7 @@ async function executeJobInner(
   sql: Sql,
   job: RunnableJob,
   config: ResolvedConfig,
-  retention: { retentionCleanup?: RetentionCleanupFn } = {},
+  workerHooks: WorkerJobHooks = {},
 ): Promise<Record<string, unknown>> {
   const data = job.data;
   const jobId = job.id;
@@ -625,6 +638,24 @@ async function executeJobInner(
     (await jobCancelled(sql, jobId))
   ) {
     return { cancelled: true };
+  }
+  if (data.type === 'bulk' && jobId && (await jobCancelled(sql, jobId))) {
+    const payload = data.payload as {
+      bulkId?: string;
+      principal?: { id: string; tenantId: string };
+      deniedFileIds?: string[];
+    };
+    if (!payload.bulkId || !payload.principal?.tenantId) {
+      return { cancelled: true };
+    }
+    return invokeBulkJob(workerHooks, config, sql, jobId, {
+      schemaVersion: 1,
+      bulkId: payload.bulkId,
+      principal: payload.principal,
+      ...(payload.deniedFileIds
+        ? { deniedFileIds: payload.deniedFileIds }
+        : {}),
+    });
   }
   if (jobId && !SYSTEM_JOB_TYPES.has(data.type)) {
     await touchJobRow(sql, jobId, {
@@ -672,7 +703,7 @@ async function executeJobInner(
             storage,
             config,
             dryRun,
-            retention,
+            workerHooks,
           );
           const items = (report as { items?: unknown }).items;
           if (Array.isArray(items))
@@ -680,6 +711,26 @@ async function executeJobInner(
           return report;
         },
       );
+    }
+    if (data.type === 'bulk') {
+      const payload = data.payload as {
+        schemaVersion?: number;
+        bulkId?: string;
+        principal?: { id: string; tenantId: string };
+        deniedFileIds?: string[];
+      };
+      if (!payload.bulkId || !payload.principal?.tenantId) {
+        if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
+        return { skipped: true };
+      }
+      return invokeBulkJob(workerHooks, config, sql, jobId, {
+        schemaVersion: 1,
+        bulkId: payload.bulkId,
+        principal: payload.principal,
+        ...(payload.deniedFileIds
+          ? { deniedFileIds: payload.deniedFileIds }
+          : {}),
+      });
     }
     if (data.type === 'webhook') {
       const payload = data.payload as {
@@ -1196,7 +1247,12 @@ async function executeJobInner(
       });
     }
   } catch (error) {
-    if (data.type === 'retention' || data.type === 'webhook') throw error;
+    if (
+      data.type === 'retention' ||
+      data.type === 'webhook' ||
+      data.type === 'bulk'
+    )
+      throw error;
     if (data.type === 'describe') {
       // Description failures are recorded by runAssetDescription; anything
       // that escapes it fails the job row but never the file's processing.
@@ -1618,6 +1674,22 @@ async function readChildOptions(): Promise<FilesOptions> {
   if (!configPath) return {};
   const { readFileSync } = await import('node:fs');
   return JSON.parse(readFileSync(configPath, 'utf8')) as FilesOptions;
+}
+
+function invokeBulkJob(
+  hooks: WorkerJobHooks,
+  config: ResolvedConfig,
+  sql: Sql,
+  jobId: string | undefined,
+  payload: import('../bulk/async.js').BulkJobPayload,
+): Promise<Record<string, unknown>> {
+  const run = hooks.runBulkJob;
+  if (!run) {
+    throw fail('INVALID_CONFIG', {
+      message: 'Bulk job runner is not configured on this worker.',
+    });
+  }
+  return run(config, sql, jobId, payload);
 }
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {

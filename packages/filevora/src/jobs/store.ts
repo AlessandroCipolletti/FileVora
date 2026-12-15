@@ -80,6 +80,31 @@ export function safeJobDescriptor(
       ...(typeof redacted.url === 'string' ? { url: '[redacted]' } : {}),
     };
   }
+  if (type === 'bulk') {
+    return {
+      type: 'bulk',
+      ...(typeof redacted.bulkId === 'string'
+        ? { bulkId: redacted.bulkId }
+        : {}),
+      ...(typeof redacted.principal === 'object' && redacted.principal
+        ? {
+            principal: {
+              ...(typeof (redacted.principal as { id?: unknown }).id ===
+              'string'
+                ? { id: (redacted.principal as { id: string }).id }
+                : {}),
+              ...(typeof (redacted.principal as { tenantId?: unknown })
+                .tenantId === 'string'
+                ? {
+                    tenantId: (redacted.principal as { tenantId: string })
+                      .tenantId,
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  }
   return out;
 }
 

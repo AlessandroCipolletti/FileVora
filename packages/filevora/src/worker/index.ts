@@ -1,4 +1,5 @@
 import type { FilesOptions } from '../config/schema.js';
+import { runBulkJobWithFiles } from './bulk-runner.js';
 import { retentionCleanupWithFiles } from './retention-cleanup.js';
 import { runWorker, type WorkerRunOptions } from './run.js';
 
@@ -21,6 +22,7 @@ export async function startWorker(
       ? { maxIdleMs: options.maxIdleMs }
       : {}),
     retentionCleanup: options.retentionCleanup ?? retentionCleanupWithFiles,
+    runBulkJob: options.runBulkJob ?? runBulkJobWithFiles,
   });
 }
 

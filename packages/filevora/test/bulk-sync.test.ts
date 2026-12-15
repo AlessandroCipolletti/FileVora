@@ -5,8 +5,26 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FileSdkError } from '../dist/errors/error.js';
+import type { BulkInput, BulkJobRef, BulkResult } from '../dist/types/index.js';
+import type { Files } from '../dist/server/index.js';
 import { startLocalStack } from './local-stack.ts';
 import { expectRejectsCode, uploadPng } from './trash-helpers.ts';
+
+function isBulkResult(out: BulkResult | BulkJobRef): out is BulkResult {
+  return 'items' in out;
+}
+
+async function bulkSync(
+  files: Files,
+  input: BulkInput,
+  requestCtx: { principal: typeof principal },
+): Promise<BulkResult> {
+  const out = await files.bulk(input, requestCtx);
+  if (!isBulkResult(out)) {
+    throw new Error('expected synchronous bulk result');
+  }
+  return out;
+}
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 const otherTenant = { id: 'user-b', tenantId: 'tenant-b' };
@@ -20,7 +38,8 @@ test('bulk sync trash, restore, tags, favorite — per-item results and changed 
     const a = await uploadPng(stack.files, principal, { filename: 'a.png' });
     const b = await uploadPng(stack.files, principal, { filename: 'b.png' });
 
-    const trashed = await stack.files.bulk(
+    const trashed = await bulkSync(
+      stack.files,
       { operation: 'trash', fileIds: [a.id, b.id] },
       { principal },
     );
@@ -36,7 +55,8 @@ test('bulk sync trash, restore, tags, favorite — per-item results and changed 
     ).events.filter((event) => event.type === 'file.trashed');
     assert.equal(eventsAfterTrash.length, 1);
 
-    const noopTrash = await stack.files.bulk(
+    const noopTrash = await bulkSync(
+      stack.files,
       { operation: 'trash', fileIds: [a.id] },
       { principal },
     );
@@ -47,13 +67,15 @@ test('bulk sync trash, restore, tags, favorite — per-item results and changed 
     ).events.filter((event) => event.type === 'file.trashed');
     assert.equal(eventsAfterNoop.length, 1);
 
-    const restored = await stack.files.bulk(
+    const restored = await bulkSync(
+      stack.files,
       { operation: 'restore', fileIds: [a.id, b.id] },
       { principal },
     );
     assert.equal(restored.succeeded, 2);
 
-    const tagged = await stack.files.bulk(
+    const tagged = await bulkSync(
+      stack.files,
       {
         operation: 'tags',
         fileIds: [a.id],
@@ -64,7 +86,8 @@ test('bulk sync trash, restore, tags, favorite — per-item results and changed 
     assert.equal(tagged.items[0]?.ok, true);
     assert.equal(tagged.items[0]?.changed, true);
 
-    const fav = await stack.files.bulk(
+    const fav = await bulkSync(
+      stack.files,
       {
         operation: 'favorite',
         fileIds: [a.id],
@@ -104,7 +127,8 @@ test('bulk sync attrs, visibility, libraryHidden, purge with confirm', async () 
       { principal },
     );
 
-    const attrs = await stack.files.bulk(
+    const attrs = await bulkSync(
+      stack.files,
       {
         operation: 'attrs',
         fileIds: [record.id],
@@ -117,7 +141,8 @@ test('bulk sync attrs, visibility, libraryHidden, purge with confirm', async () 
     assert.equal(afterAttrs.attrs.campaign, 'winter');
     assert.equal(afterAttrs.attrs.source, 'upload');
 
-    const noopAttrs = await stack.files.bulk(
+    const noopAttrs = await bulkSync(
+      stack.files,
       {
         operation: 'attrs',
         fileIds: [record.id],
@@ -127,7 +152,8 @@ test('bulk sync attrs, visibility, libraryHidden, purge with confirm', async () 
     );
     assert.equal(noopAttrs.items[0]?.changed, false);
 
-    const hidden = await stack.files.bulk(
+    const hidden = await bulkSync(
+      stack.files,
       {
         operation: 'libraryHidden',
         fileIds: [record.id],
@@ -137,7 +163,8 @@ test('bulk sync attrs, visibility, libraryHidden, purge with confirm', async () 
     );
     assert.equal(hidden.items[0]?.changed, true);
 
-    const vis = await stack.files.bulk(
+    const vis = await bulkSync(
+      stack.files,
       {
         operation: 'visibility',
         fileIds: [record.id],
@@ -147,11 +174,13 @@ test('bulk sync attrs, visibility, libraryHidden, purge with confirm', async () 
     );
     assert.equal(vis.items[0]?.changed, false);
 
-    await stack.files.bulk(
+    await bulkSync(
+      stack.files,
       { operation: 'trash', fileIds: [record.id] },
       { principal },
     );
-    const purged = await stack.files.bulk(
+    const purged = await bulkSync(
+      stack.files,
       {
         operation: 'purge',
         fileIds: [record.id],
@@ -209,7 +238,8 @@ test('bulk filter selection enforces expectedCount and allowAll', async () => {
       false,
     );
 
-    const tagged = await stack.files.bulk(
+    const tagged = await bulkSync(
+      stack.files,
       {
         operation: 'tags',
         filter: { type: 'image' },
@@ -222,7 +252,8 @@ test('bulk filter selection enforces expectedCount and allowAll', async () => {
     const ids = tagged.items.map((item) => item.fileId).sort();
     assert.deepEqual(ids, [a.id, b.id].sort());
 
-    const favoritedOnly = await stack.files.bulk(
+    const favoritedOnly = await bulkSync(
+      stack.files,
       {
         operation: 'tags',
         filter: { favorited: true },
@@ -247,7 +278,8 @@ test('bulk filter selection enforces expectedCount and allowAll', async () => {
       'INVALID_CONFIG',
     );
 
-    const broad = await stack.files.bulk(
+    const broad = await bulkSync(
+      stack.files,
       {
         operation: 'tags',
         filter: {},
@@ -324,7 +356,8 @@ test('bulk tenant isolation and trashMany regression', async () => {
     const foreign = await uploadPng(stack.files, otherTenant);
     const mine = await uploadPng(stack.files, principal);
 
-    const bulk = await stack.files.bulk(
+    const bulk = await bulkSync(
+      stack.files,
       { operation: 'trash', fileIds: [mine.id, foreign.id] },
       { principal },
     );

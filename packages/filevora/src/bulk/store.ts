@@ -6,6 +6,23 @@ import type {
   BulkRunState,
 } from '../types/index.js';
 
+export interface BulkRunRow {
+  id: string;
+  tenant_id: string;
+  principal_id: string;
+  operation: BulkOperation;
+  mode: string;
+  state: BulkRunState;
+  selection_json: string;
+  params_json: string;
+  report_json: string | null;
+  job_id: string | null;
+  idempotency_key: string | null;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+}
+
 export async function insertBulkRun(
   sql: Sql,
   row: {
@@ -65,4 +82,61 @@ export async function updateBulkRunReport(
 export function bulkRunStateFromResult(result: BulkResult): BulkRunState {
   if (result.failed > 0 && result.succeeded === 0) return 'failed';
   return 'succeeded';
+}
+
+export async function getBulkRunRow(
+  sql: Sql,
+  bulkId: string,
+  tenantId: string,
+): Promise<BulkRunRow | undefined> {
+  return sql.get<BulkRunRow>(
+    `SELECT * FROM filevora_bulk_runs WHERE id = ? AND tenant_id = ?`,
+    [bulkId, tenantId],
+  );
+}
+
+export async function findBulkRunByIdempotencyKey(
+  sql: Sql,
+  tenantId: string,
+  idempotencyKey: string,
+): Promise<BulkRunRow | undefined> {
+  return sql.get<BulkRunRow>(
+    `SELECT * FROM filevora_bulk_runs WHERE tenant_id = ? AND idempotency_key = ?`,
+    [tenantId, idempotencyKey],
+  );
+}
+
+export async function updateBulkRunProgress(
+  sql: Sql,
+  bulkId: string,
+  input: {
+    state: BulkRunState;
+    reportJson?: string;
+    jobId?: string;
+  },
+): Promise<void> {
+  const now = nowIso();
+  const fields = ['state = ?', 'updated_at = ?'];
+  const params: unknown[] = [input.state, now];
+  if (input.reportJson !== undefined) {
+    fields.push('report_json = ?');
+    params.push(input.reportJson);
+  }
+  if (input.jobId !== undefined) {
+    fields.push('job_id = ?');
+    params.push(input.jobId);
+  }
+  params.push(bulkId);
+  await sql.run(
+    `UPDATE filevora_bulk_runs SET ${fields.join(', ')} WHERE id = ?`,
+    params,
+  );
+}
+
+export async function linkBulkRunJob(
+  sql: Sql,
+  bulkId: string,
+  jobId: string,
+): Promise<void> {
+  await updateBulkRunProgress(sql, bulkId, { state: 'pending', jobId });
 }

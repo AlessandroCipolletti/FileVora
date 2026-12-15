@@ -7,10 +7,28 @@ import {
   bulkGateOperation,
   bulkItemAuthorizeOperation,
 } from '../dist/bulk/authorize.js';
+import type { BulkInput, BulkJobRef, BulkResult } from '../dist/types/index.js';
+import type { Files } from '../dist/server/index.js';
 import { startLocalStack } from './local-stack.ts';
 import { expectRejectsCode, uploadPng } from './trash-helpers.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
+
+function isBulkResult(out: BulkResult | BulkJobRef): out is BulkResult {
+  return 'items' in out;
+}
+
+async function bulkSync(
+  files: Files,
+  input: BulkInput,
+  requestCtx: Parameters<Files['bulk']>[1],
+): Promise<BulkResult> {
+  const out = await files.bulk(input, requestCtx);
+  if (!isBulkResult(out)) {
+    throw new Error('expected synchronous bulk result');
+  }
+  return out;
+}
 
 test('bulkGateOperation and bulkItemAuthorizeOperation map bulk ops', () => {
   assert.equal(bulkGateOperation('trash'), 'bulk.trash');
@@ -66,7 +84,8 @@ test('per-item denial reports FORBIDDEN and skips only denied files', async () =
     });
     const itemOps: string[] = [];
 
-    const result = await stack.files.bulk(
+    const result = await bulkSync(
+      stack.files,
       { operation: 'trash', fileIds: [allow.id, deny.id] },
       {
         principal,
@@ -112,7 +131,8 @@ test('authorizeMany matches per-item authorize outcomes', async () => {
 
     const denyIds = new Set([b.id]);
 
-    const perItem = await stack.files.bulk(
+    const perItem = await bulkSync(
+      stack.files,
       {
         operation: 'favorite',
         fileIds: [a.id, b.id, c.id],
@@ -136,7 +156,8 @@ test('authorizeMany matches per-item authorize outcomes', async () => {
 
     let manyCalls = 0;
     let manyFiles = 0;
-    const withMany = await stack.files.bulk(
+    const withMany = await bulkSync(
+      stack.files,
       {
         operation: 'favorite',
         fileIds: [a.id, b.id, c.id],
@@ -197,7 +218,8 @@ test('authorizeMany is chunked at 100 files', async () => {
       ids.push(record.id);
     }
     const chunkSizes: number[] = [];
-    await stack.files.bulk(
+    await bulkSync(
+      stack.files,
       { operation: 'favorite', fileIds: ids, params: { favorite: true } },
       {
         principal,

@@ -424,5 +424,39 @@ export function selectionMeta(selection: BulkResolvedSelection): string {
     ...selection.selection,
     snapshotAt: selection.snapshotAt,
     count: selection.fileIds.length,
+    fileIds: selection.fileIds,
   });
+}
+
+/** Resolved id snapshot stored on `filevora_bulk_runs.selection_json`. */
+export function parseBulkSelectionFileIds(selectionJson: string): string[] {
+  try {
+    const parsed = JSON.parse(selectionJson) as { fileIds?: unknown };
+    if (Array.isArray(parsed.fileIds)) {
+      return parsed.fileIds.filter(
+        (id): id is string => typeof id === 'string' && Boolean(id),
+      );
+    }
+  } catch {
+    // fall through
+  }
+  throw fail('INVALID_CONFIG', {
+    message: 'Bulk run is missing a resolved file id snapshot.',
+  });
+}
+
+export function bulkAsyncChunkSize(config: ResolvedConfig): number {
+  return Math.min(50, Math.max(4, config.bulk.concurrency));
+}
+
+/** Index of the next file id not yet recorded with `ok: true` in `items`. */
+export function bulkResumeCursor(
+  fileIds: readonly string[],
+  items: readonly BulkItemResult[],
+): number {
+  const ok = new Set(items.filter((row) => row.ok).map((row) => row.fileId));
+  for (let index = 0; index < fileIds.length; index += 1) {
+    if (!ok.has(fileIds[index]!)) return index;
+  }
+  return fileIds.length;
 }
