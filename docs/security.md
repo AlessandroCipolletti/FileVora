@@ -10,6 +10,7 @@ Current:
 - Production SQLite metadata requires `FILEVORA_SINGLE_HOST_ACK=true`. Object bytes are S3.
 - The browser entry is built without Node modules.
 - Private assets are not served from a bare storage path. Downloads use an HMAC `/content` token or, on S3, a presigned URL. Public assets use `/public` and a missing asset card stays private. See [access-control.md](access-control.md).
+- **Placeholders (1.9).** ThumbHash, BlurHash, and dominant-color metadata appear only on authorized file metadata surfaces (`get`, `list`, batch, search, progress, webhooks, and the event log). They are not attached to unauthenticated `/content` or `/public` delivery responses. MCP `get_file` / `list_files` expose colors and dimensions; hash strings are omitted from MCP projections ([ADR 0041](../adr/0041-image-video-placeholders.md)).
 
 Tested in this repository:
 

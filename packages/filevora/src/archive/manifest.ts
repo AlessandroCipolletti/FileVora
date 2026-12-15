@@ -1,3 +1,4 @@
+import type { Placeholder } from '../placeholders/types.js';
 import type { ArchiveItem, ArchiveSkipped } from '../types/index.js';
 
 export interface ArchiveManifestFile {
@@ -7,6 +8,7 @@ export interface ArchiveManifestFile {
   bytes: number;
   mime: string;
   sha256?: string;
+  placeholder?: Placeholder | null;
 }
 
 export interface ArchiveManifest {
@@ -23,6 +25,7 @@ export function buildArchiveManifest(input: {
     item: ArchiveItem;
     mime: string;
     sha256?: string | null;
+    placeholder?: Placeholder | null;
   }>;
   skipped: ArchiveSkipped[];
 }): ArchiveManifest {
@@ -36,6 +39,9 @@ export function buildArchiveManifest(input: {
       bytes: entry.item.bytes,
       mime: entry.mime,
       ...(entry.sha256 ? { sha256: entry.sha256 } : {}),
+      ...(entry.placeholder !== undefined
+        ? { placeholder: entry.placeholder }
+        : {}),
     })),
     skipped: input.skipped,
   };

@@ -11,7 +11,9 @@ import {
   type Placeholder,
 } from '../dist/placeholders/types.js';
 import {
+  applyPlaceholdersToRecords,
   getContentPlaceholder,
+  loadPlaceholdersByContentIds,
   parsePlaceholderJson,
   serializePlaceholder,
   setContentPlaceholder,
@@ -126,4 +128,48 @@ test('toRecord merges placeholder without mutating the input', () => {
   assert.deepEqual(merged.placeholder, SAMPLE);
   assert.equal(toRecord(base, undefined), base);
   assert.deepEqual(toRecord(base, null).placeholder, null);
+});
+
+test('loadPlaceholdersByContentIds batches placeholder_json in one query', async () => {
+  await withSqlite(async (sql) => {
+    await migrate(sql);
+    await sql.run(
+      `INSERT INTO filevora_contents (id, tenant_id, original_object_key, placeholder_json, created_at, updated_at)
+       VALUES (?, 'tenant-a', 'k', ?, ?, ?)`,
+      [CONTENT_ID, serializePlaceholder(SAMPLE), NOW, NOW],
+    );
+    const map = await loadPlaceholdersByContentIds(sql, [
+      CONTENT_ID,
+      'missing',
+    ]);
+    assert.equal(map.size, 2);
+    assert.deepEqual(map.get(CONTENT_ID), SAMPLE);
+    assert.equal(map.get('missing'), null);
+    const record: FileRecord = {
+      id: 'file_batch',
+      tenantId: 'tenant-a',
+      ownerId: 'user-a',
+      originalName: 'x.png',
+      declaredMime: 'image/png',
+      detectedMime: 'image/png',
+      bytes: 1,
+      checksum: null,
+      visibility: 'private',
+      uploadState: 'verified',
+      processingState: 'ready',
+      preset: null,
+      metadata: {},
+      attrs: {},
+      tags: [],
+      libraryHidden: false,
+      textContent: null,
+      pinned: false,
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+      variants: [],
+    };
+    applyPlaceholdersToRecords([record], [CONTENT_ID], map);
+    assert.deepEqual(record.placeholder, SAMPLE);
+  });
 });

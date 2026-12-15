@@ -6,6 +6,11 @@ import type {
   HlsInfo,
   UsageReport,
 } from '../types/index.js';
+import type {
+  Placeholder,
+  PlaceholderPaletteEntry,
+  PlaceholderSource,
+} from '../placeholders/types.js';
 import { UNTRUSTED_NOTE } from './catalog.js';
 
 /**
@@ -57,6 +62,23 @@ export interface McpFileSummary {
   purgeAfter: string | null;
   /** True when any user string or list above was capped. */
   truncated: boolean;
+  /**
+   * Dominant color and layout dimensions when computed. Hash fields
+   * (thumbhash/blurhash) are never copied into MCP projections.
+   */
+  placeholder?: McpPlaceholderPreview | null;
+}
+
+/** Safe subset of `Placeholder` for MCP (`get_file` / `list_files`). */
+export interface McpPlaceholderPreview {
+  width: number;
+  height: number;
+  aspectRatio: number;
+  source: PlaceholderSource;
+  dominantColor?: string;
+  isDark?: boolean;
+  textColor?: string;
+  palette?: PlaceholderPaletteEntry[];
 }
 
 export interface McpFileDetail extends McpFileSummary {
@@ -144,6 +166,23 @@ class Capper {
   }
 }
 
+export function projectPlaceholder(
+  value: Placeholder | null | undefined,
+): McpPlaceholderPreview | null {
+  if (!value) return null;
+  const preview: McpPlaceholderPreview = {
+    width: value.width,
+    height: value.height,
+    aspectRatio: value.aspectRatio,
+    source: value.source,
+  };
+  if (value.dominantColor) preview.dominantColor = value.dominantColor;
+  if (value.isDark !== undefined) preview.isDark = value.isDark;
+  if (value.textColor) preview.textColor = value.textColor;
+  if (value.palette?.length) preview.palette = value.palette.slice(0, 5);
+  return preview;
+}
+
 function summaryOf(record: FileRecord, cap: Capper): McpFileSummary {
   const attrs: Record<string, string> = {};
   for (const [key, value] of cap.list(Object.entries(record.attrs ?? {}))) {
@@ -183,6 +222,7 @@ function summaryOf(record: FileRecord, cap: Capper): McpFileSummary {
     trashedAt: record.trashedAt ?? null,
     purgeAfter: record.purgeAfter ?? null,
     truncated: false,
+    placeholder: projectPlaceholder(record.placeholder),
   };
 }
 

@@ -76,7 +76,11 @@ import {
   resolveSnapshotPlaceholder,
   tryInlineImagePlaceholder,
 } from '../placeholders/step.js';
-import { toRecord } from '../placeholders/store.js';
+import {
+  applyPlaceholdersToRecords,
+  loadPlaceholdersByContentIds,
+  toRecord,
+} from '../placeholders/store.js';
 import type { Placeholder } from '../placeholders/types.js';
 import type { ProgressEvent } from '../progress/event.js';
 import { streamsDetailedProgress } from '../progress/estimate.js';
@@ -4324,7 +4328,21 @@ export class FileService {
       .catch(() => undefined);
     record.favorited = Boolean(favorite);
     record.info = toAssetInfo(record, { detailed: opts?.detailed ?? true });
+    await this.attachPlaceholders(await this.db(), [record], [row.content_id]);
     return record;
+  }
+
+  private async attachPlaceholders(
+    sql: Sql,
+    records: FileRecord[],
+    contentIds: Array<string | null | undefined>,
+  ): Promise<void> {
+    if (!this.config.placeholders.enabled || records.length === 0) return;
+    const map = await loadPlaceholdersByContentIds(
+      sql,
+      contentIds.filter((id): id is string => Boolean(id)),
+    );
+    applyPlaceholdersToRecords(records, contentIds, map);
   }
 
   /**
@@ -4349,20 +4367,38 @@ export class FileService {
     const ids = Array.isArray(assetIds) ? assetIds : [];
     const detailed = ids.length <= SUMMARY_BATCH_CAP;
     const assets: FileRecord[] = [];
+    const contentIds: Array<string | null | undefined> = [];
+    const sql = await this.db();
+    const visibility = opts?.includeTrashed
+      ? NOT_TOMBSTONE_PREDICATE
+      : LIVE_FILE_PREDICATE;
     for (const id of ids) {
       if (typeof id !== 'string') continue;
       try {
-        assets.push(
-          await this.readFile(id, ctx, {
-            detailed,
-            ...(opts?.includeTrashed ? { includeTrashed: true } : {}),
-          }),
+        const row = await sql.get<FileRow>(
+          `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${visibility}`,
+          [id, ctx.principal.tenantId],
         );
+        if (!row || row.upload_state === 'aborted') continue;
+        const record = mapFile(row);
+        record.variants = await loadVariants(sql, row.id);
+        await attachTags(sql, record);
+        const favorite = await sql
+          .get<{ asset_id: string }>(
+            'SELECT asset_id FROM filevora_asset_favorites WHERE tenant_id = ? AND principal_id = ? AND asset_id = ?',
+            [ctx.principal.tenantId, ctx.principal.id, record.id],
+          )
+          .catch(() => undefined);
+        record.favorited = Boolean(favorite);
+        record.info = toAssetInfo(record, { detailed });
+        assets.push(record);
+        contentIds.push(row.content_id);
       } catch (error) {
         if (!isFileSdkError(error) || error.code !== 'FILE_NOT_FOUND')
           throw error;
       }
     }
+    await this.attachPlaceholders(sql, assets, contentIds);
     return assets;
   }
 
@@ -4466,14 +4502,19 @@ export class FileService {
   ): Promise<Page<FileRecord>> {
     const parsed = parseListQuery(query, this.config);
     const rows = await this.listStored(parsed, ctx);
+    const sql = await this.db();
     const page: FileRecord[] = [];
-    for (const row of rows.slice(0, parsed.limit)) {
+    const slice = rows.slice(0, parsed.limit);
+    const contentIds: Array<string | null | undefined> = [];
+    for (const row of slice) {
       const record = mapFile(row);
-      record.variants = await loadVariants(await this.db(), row.id);
-      await attachTags(await this.db(), record);
+      record.variants = await loadVariants(sql, row.id);
+      await attachTags(sql, record);
       record.info = toAssetInfo(record, { detailed: true });
       page.push(record);
+      contentIds.push(row.content_id);
     }
+    await this.attachPlaceholders(sql, page, contentIds);
     const last = rows[parsed.limit - 1];
     const next =
       rows.length > parsed.limit && last
@@ -4569,6 +4610,8 @@ export class FileService {
       : [];
     const byId = new Map(rows.map((row) => [row.id, row]));
     const items: SemanticSearchFilesPage['items'] = [];
+    const searchFiles: FileRecord[] = [];
+    const contentIds: Array<string | null | undefined> = [];
     for (const hit of ranked.hits) {
       const row = byId.get(hit.assetId);
       if (!row) continue;
@@ -4576,8 +4619,11 @@ export class FileService {
       file.variants = await loadVariants(sql, row.id);
       await attachTags(sql, file);
       file.info = toAssetInfo(file, { detailed: true });
+      searchFiles.push(file);
+      contentIds.push(row.content_id);
       items.push({ score: microsToScore(hit.scoreMicros), file });
     }
+    await this.attachPlaceholders(sql, searchFiles, contentIds);
     const last = ranked.hits[ranked.hits.length - 1];
     const capped = ranked.hasMore && pageSize === remaining;
     return {
@@ -5452,6 +5498,7 @@ export class FileService {
           principal: { id: principalId, tenantId },
         }),
         touchFileAccess: (fileId) => this.touchAccess(fileId),
+        placeholdersEnabled: this.config.placeholders.enabled,
         signal: options.signal,
       });
       span.set({

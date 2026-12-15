@@ -85,6 +85,29 @@ export function serializePlaceholder(placeholder: Placeholder): string {
   return JSON.stringify(placeholder);
 }
 
+/** Load placeholders for many content rows in one query (list/search/batch). */
+export async function loadPlaceholdersByContentIds(
+  sql: Sql,
+  contentIds: readonly string[],
+): Promise<Map<string, Placeholder | null>> {
+  const unique = [
+    ...new Set(contentIds.filter((id) => typeof id === 'string' && id)),
+  ];
+  const map = new Map<string, Placeholder | null>();
+  if (unique.length === 0) return map;
+  const placeholders = unique.map(() => '?').join(', ');
+  const rows = await sql.all<{ id: string; placeholder_json: string | null }>(
+    `SELECT id, placeholder_json FROM filevora_contents
+     WHERE id IN (${placeholders})`,
+    [...unique],
+  );
+  for (const id of unique) map.set(id, null);
+  for (const row of rows) {
+    map.set(row.id, parsePlaceholderJson(row.placeholder_json));
+  }
+  return map;
+}
+
 export async function getContentPlaceholder(
   sql: Sql,
   contentId: string,
@@ -122,4 +145,21 @@ export function toRecord(
 ): FileRecord {
   if (placeholder === undefined) return record;
   return { ...record, placeholder };
+}
+
+/** Apply batch-loaded placeholders onto file records (mutates records). */
+export function applyPlaceholdersToRecords(
+  records: readonly FileRecord[],
+  contentIds: readonly (string | null | undefined)[],
+  byContentId: ReadonlyMap<string, Placeholder | null>,
+): void {
+  if (records.length !== contentIds.length) return;
+  for (let index = 0; index < records.length; index += 1) {
+    const contentId = contentIds[index];
+    const record = records[index];
+    if (!record || !contentId) continue;
+    if (byContentId.has(contentId)) {
+      record.placeholder = byContentId.get(contentId) ?? null;
+    }
+  }
 }

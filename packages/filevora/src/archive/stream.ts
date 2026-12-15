@@ -5,6 +5,8 @@ import type { RequestContext } from '../server/request-context.js';
 import type { StorageDriver } from '../types/index.js';
 import { verifyArchiveToken } from '../security/archive-token.js';
 import { isArchiveFileReadable } from './authorize.js';
+import { loadPlaceholdersByContentIds } from '../placeholders/store.js';
+import type { Placeholder } from '../placeholders/types.js';
 import { buildArchiveManifest, manifestJsonBytes } from './manifest.js';
 import {
   getArchiveRow,
@@ -40,6 +42,7 @@ async function revalidateItems(input: {
   principalCtx: RequestContext;
   storedItems: ArchiveItem[];
   mintSkipped: ArchiveSkipped[];
+  placeholdersEnabled?: boolean;
 }): Promise<{
   entries: Array<{
     item: ArchiveItem;
@@ -47,6 +50,7 @@ async function revalidateItems(input: {
     sha256: string | null;
     textUtf8?: string;
     createdAt: string;
+    placeholder?: Placeholder | null;
   }>;
   skipped: ArchiveSkipped[];
   fileIds: string[];
@@ -58,7 +62,9 @@ async function revalidateItems(input: {
     sha256: string | null;
     textUtf8?: string;
     createdAt: string;
+    placeholder?: Placeholder | null;
   }> = [];
+  const contentIds: Array<string | null | undefined> = [];
   const fileIds: string[] = [];
   for (const stored of input.storedItems) {
     const row = await loadMintFileRow(input.sql, input.tenantId, stored.fileId);
@@ -109,7 +115,20 @@ async function revalidateItems(input: {
       continue;
     }
     entries.push(resolved);
+    contentIds.push(row.content_id);
     fileIds.push(stored.fileId);
+  }
+  if (input.placeholdersEnabled) {
+    const byContent = await loadPlaceholdersByContentIds(
+      input.sql,
+      contentIds.filter((id): id is string => Boolean(id)),
+    );
+    for (let index = 0; index < entries.length; index += 1) {
+      const contentId = contentIds[index];
+      const entry = entries[index];
+      if (!entry || !contentId || !byContent.has(contentId)) continue;
+      entry.placeholder = byContent.get(contentId) ?? null;
+    }
   }
   return { entries, skipped, fileIds };
 }
@@ -196,6 +215,7 @@ export async function openArchiveZipStream(input: {
   limiter: ArchiveStreamLimiter;
   principalFromRow: (tenantId: string, principalId: string) => RequestContext;
   touchFileAccess: (fileId: string) => Promise<void>;
+  placeholdersEnabled?: boolean;
   signal?: AbortSignal;
 }): Promise<OpenedArchiveStream> {
   const claims = verifyArchiveToken(input.token, input.signingSecrets);
@@ -219,6 +239,7 @@ export async function openArchiveZipStream(input: {
     principalCtx,
     storedItems,
     mintSkipped,
+    placeholdersEnabled: input.placeholdersEnabled,
   });
   if (revalidated.entries.length === 0) {
     await lease.release();
@@ -238,6 +259,9 @@ export async function openArchiveZipStream(input: {
         item: entry.item,
         mime: entry.mime,
         sha256: entry.sha256,
+        ...(entry.placeholder !== undefined
+          ? { placeholder: entry.placeholder }
+          : {}),
       })),
       skipped: revalidated.skipped,
     });

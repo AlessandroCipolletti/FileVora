@@ -10,6 +10,8 @@ import {
   assertArchiveOperationAuthorized,
   deniedArchiveItems,
 } from './authorize.js';
+import { loadPlaceholdersByContentIds } from '../placeholders/store.js';
+import type { Placeholder } from '../placeholders/types.js';
 import { buildArchiveManifest, manifestJsonBytes } from './manifest.js';
 import { resolveArchiveSelection } from './selection.js';
 import { insertArchive } from './store.js';
@@ -121,7 +123,9 @@ export async function mintArchiveGrant(input: {
     item: ArchiveItem;
     mime: string;
     sha256: string | null;
+    placeholder?: Placeholder | null;
   }> = [];
+  const manifestContentIds: Array<string | null | undefined> = [];
   let totalBytes = 0;
   for (const fileId of selection.fileIds) {
     if (denied.has(fileId)) {
@@ -161,6 +165,7 @@ export async function mintArchiveGrant(input: {
       mime: resolved.mime,
       sha256: resolved.sha256,
     });
+    manifestContentIds.push(row.content_id);
     totalBytes += resolved.item.bytes;
   }
   if (items.length === 0) {
@@ -190,6 +195,18 @@ export async function mintArchiveGrant(input: {
     expiresAt = new Date(streamExp * 1000).toISOString();
   }
   if (includeManifest) {
+    if (input.config.placeholders.enabled) {
+      const byContent = await loadPlaceholdersByContentIds(
+        input.sql,
+        manifestContentIds.filter((id): id is string => Boolean(id)),
+      );
+      for (let index = 0; index < manifestEntries.length; index += 1) {
+        const contentId = manifestContentIds[index];
+        const entry = manifestEntries[index];
+        if (!entry || !contentId || !byContent.has(contentId)) continue;
+        entry.placeholder = byContent.get(contentId) ?? null;
+      }
+    }
     const manifest = buildArchiveManifest({
       archiveId,
       createdAt: now,

@@ -49,6 +49,7 @@ interface MintFileRow {
   created_at: string;
   trashed_at?: string | null;
   text_content?: string | null;
+  content_id?: string | null;
 }
 
 function normalizeVersionToken(version: string): string {
@@ -173,7 +174,7 @@ export async function loadMintFileRow(
   return sql.get<MintFileRow>(
     `SELECT id, tenant_id, owner_id, original_name, declared_mime, detected_mime,
             bytes, checksum, original_object_key, upload_state, processing_state,
-            created_at, trashed_at, text_content
+            created_at, trashed_at, text_content, content_id
      FROM files
      WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
     [fileId, tenantId],

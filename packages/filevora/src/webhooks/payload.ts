@@ -13,6 +13,7 @@ import {
 import { hlsMasterUrl } from '../security/hls-token.js';
 import { readHlsMetadata } from '../hls/metadata.js';
 import { versionMetadataSelect } from '../metadata/version-columns.js';
+import { resolveSnapshotPlaceholder } from '../placeholders/step.js';
 import type { TrashReason } from '../types/index.js';
 import type { WebhookEventName } from './deliver.js';
 
@@ -144,6 +145,10 @@ export async function webhookProgress(
     failed ||
     !row.checksum
   ) {
+    if (row.upload_state === 'verified') {
+      const placeholder = await resolveSnapshotPlaceholder(sql, fileId);
+      if (placeholder !== undefined) event.placeholder = placeholder;
+    }
     return event;
   }
   const base = (config.publicBaseUrl ?? 'http://localhost').replace(/\/$/, '');
@@ -246,6 +251,8 @@ export async function webhookProgress(
     };
   }
   event.versions = versions;
+  const placeholder = await resolveSnapshotPlaceholder(sql, fileId);
+  if (placeholder !== undefined) event.placeholder = placeholder;
   return event;
 }
 

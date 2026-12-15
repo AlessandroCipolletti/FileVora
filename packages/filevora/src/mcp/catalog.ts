@@ -298,6 +298,33 @@ const FILE_SUMMARY_PROPERTIES = {
   trashedAt: NULLABLE_STRING,
   purgeAfter: NULLABLE_STRING,
   truncated: { type: 'boolean' },
+  placeholder: {
+    type: ['object', 'null'],
+    properties: {
+      width: { type: 'integer', minimum: 1 },
+      height: { type: 'integer', minimum: 1 },
+      aspectRatio: { type: 'number', exclusiveMinimum: 0 },
+      source: {
+        type: 'string',
+        enum: ['original', 'poster', 'pdf-page', 'thumbnail', 'variant'],
+      },
+      dominantColor: { type: 'string' },
+      isDark: { type: 'boolean' },
+      textColor: { type: 'string' },
+      palette: {
+        type: 'array',
+        maxItems: 5,
+        items: {
+          type: 'object',
+          properties: { color: { type: 'string' }, weight: { type: 'number' } },
+          required: ['color', 'weight'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['width', 'height', 'aspectRatio', 'source'],
+    additionalProperties: false,
+  },
 } as const;
 /** `McpFileSummary` (`project.ts`). */
 const FILE_SUMMARY = {

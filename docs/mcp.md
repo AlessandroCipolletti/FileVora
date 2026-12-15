@@ -1230,6 +1230,7 @@ Referenced from the tool fields above and, as `$ref`, from `catalog.mcp.schemas`
 | `trashedAt` | string or null | yes |  |
 | `purgeAfter` | string or null | yes |  |
 | `truncated` | boolean | yes |  |
+| `placeholder` | object or null | yes |  |
 
 #### `FileDetail`
 
@@ -1254,6 +1255,7 @@ Referenced from the tool fields above and, as `$ref`, from `catalog.mcp.schemas`
 | `trashedAt` | string or null | yes |  |
 | `purgeAfter` | string or null | yes |  |
 | `truncated` | boolean | yes |  |
+| `placeholder` | object or null | yes |  |
 | `checksum` | string or null | yes |  |
 | `ownerId` | string | yes |  |
 | `description` | object or null | yes |  |
