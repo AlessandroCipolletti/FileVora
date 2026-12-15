@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 1.9.0 - 2026-12-15
+
+### Added
+
+- **Placeholders.** Optional `placeholder` on `FileRecord` for image, video, and PDF (page 1 when a render already exists): ThumbHash (default), optional BlurHash, dominant color with `isDark` and `textColor`, optional palette (off by default), and display `width` / `height` / `aspectRatio`. Computed as the first processing step (or inline at upload verification for images ≤ `placeholders.inlineMaxBytes`); encoder failures leave `placeholder` null and never fail the file. Stored as `placeholder_json` on the content row (shared under dedup). Design: [ADR 0041](adr/0041-image-video-placeholders.md), [docs/placeholders.md](docs/placeholders.md).
+- **Progress:** `placeholder` on processing progress (SSE and JSON `GET /files/:id/progress`) when available, without overwriting ETA when caching completes.
+- **Exposure:** `placeholder` on `list`, `get`, `getMany`, semantic search, webhooks, events, MCP projections (hashes may be omitted), and archive manifest entries — not on delivery or public content routes.
+- **Client:** `placeholderToDataURL`, `placeholderStyle` in `filevora/client/placeholders` (tree-shaken from the upload bundle). **React:** `usePlaceholder`.
+- **Backfill:** `filevora placeholders backfill`, `files.reprocessFile({ placeholdersOnly: true })`, and doctor `placeholders` stats (prefer thumbnail WebP or poster over originals).
+- **Telemetry (experimental):** span `filevora.processing.placeholder`; metrics `filevora.placeholder.duration` and `filevora.processing.step.duration` with `filevora.processing.step=placeholder` (no hash or color values).
+- **Config:** `FILEVORA_PLACEHOLDERS_ENABLED`, `FILEVORA_PLACEHOLDER_FORMATS`, `FILEVORA_PLACEHOLDER_DOMINANT_COLOR`, `FILEVORA_PLACEHOLDER_PALETTE`, `FILEVORA_PLACEHOLDER_PDF`, `FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES`.
+- **Recipe:** `placeholders-e2e` in `docs/recipes/placeholders-e2e/`.
+
+### Changed
+
+- None.
+
 ## 1.8.0 - 2026-12-15
 
 ### Fixed
