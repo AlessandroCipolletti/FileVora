@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-15
+
 ### Fixed
 
 - **Dedup:** Same checksum and bytes with a different detected MIME no longer trips a unique constraint on `filevora_contents`; the upload stores without sharing (`content_id` null), per ADR 0039.
