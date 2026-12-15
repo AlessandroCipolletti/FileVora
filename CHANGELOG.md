@@ -10,11 +10,6 @@
 ### Added
 
 - Tests covering cross-tenant isolation, MIME identity, description reuse on share, and tenant-quota instant `return-existing` (`dedup-privacy.test.ts`, `dedup-descriptions.test.ts`).
-
-## 1.8.0 - 2026-12-15
-
-### Added
-
 - **Bulk operations.** `files.bulk` / `POST /files/bulk/{trash,restore,purge,tags,attrs,visibility,favorite,library-hidden,reprocess}` on an explicit `fileIds` list or the same `ListQuery` filter as `GET /files` (fixed snapshot, `expectedCount`, `allowAll`). Sync when `selection.length <= bulk.maxSyncItems` (default 100); larger selections or `mode: 'async'` enqueue a durable `bulk` job with resume, cancel, idempotency, and `GET /bulk/:bulkId` (or the job) for the per-item report. Optional `atomic: true` for DB-only ops (tags, attrs, favorite, libraryHidden). Each item reuses the single-file code path (quota, dedup refcount, events, audit). New tables `filevora_bulk_runs`. Design: [ADR 0040](adr/0040-bulk-operations-and-zip-archives.md), [docs/bulk.md](docs/bulk.md).
 - **ZIP archives.** `files.createArchive` mints a short-lived `GET /content/archive/:token` URL that streams a STORE Zip64 archive from object storage (exact `Content-Length` when sizes are known), or optional `prepared` mode that uploads the ZIP then serves a presigned URL. Revalidation at stream start and per entry; concurrent streams per tenant default 2. Table `filevora_archives`. [docs/archives.md](docs/archives.md).
 - **`authorizeMany`** optional handler callback for batch per-file authorization (bulk items and archive mint).
