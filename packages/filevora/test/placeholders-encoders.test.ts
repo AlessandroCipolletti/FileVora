@@ -186,7 +186,7 @@ async function sharpFixtures(): Promise<RgbaFixture[]> {
     sharp(
       Buffer.from(
         // 8×8 16-bit RGB PNG (generated offline; Sharp decodes to 8-bit RGBA for encoders).
-        'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABPbGupAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAADhJREFUeNpiYGD4z0AkYGRg+M+ABYwMDAxMjIyMjIwMDAwMjP8ZGP8zMP5nYPzPwPgfoR4DAAEGAE2hB8hqY6dVAAAAAElFTkSuQmCC',
+        'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWNImXYCK2IYWhIA3E1wgdPIIlQAAAAASUVORK5CYII=',
         'base64',
       ),
     ),

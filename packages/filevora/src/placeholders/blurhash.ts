@@ -5,6 +5,8 @@
 const CHARS =
   '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
 
+const MAX_BLURHASH_DIMENSION = 100;
+
 const bytesPerPixel = 4;
 
 function srgbToLinear(value: number): number {
@@ -102,7 +104,7 @@ export function blurHashComponentCounts(
 }
 
 /**
- * Encodes an RGBA image as a BlurHash string.
+ * Encodes an RGBA image as a BlurHash string. `width` and `height` must be ≤100.
  * Pixels are row-major RGBA; must not be premultiplied.
  */
 export function rgbaToBlurHash(
@@ -119,6 +121,11 @@ export function rgbaToBlurHash(
   const componentX = counts.numX;
   const componentY = counts.numY;
 
+  if (width > MAX_BLURHASH_DIMENSION || height > MAX_BLURHASH_DIMENSION) {
+    throw new Error(
+      `${width}x${height} exceeds ${MAX_BLURHASH_DIMENSION}px BlurHash limit`,
+    );
+  }
   if (componentX < 1 || componentX > 9 || componentY < 1 || componentY > 9) {
     throw new Error('BlurHash must have between 1 and 9 components per axis');
   }
