@@ -31,6 +31,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         visibility: 'private | public?',
         webhook: '{ url: string, secret?: string }?',
         describe: 'boolean?',
+        onDuplicate: 'store | share | return-existing?',
       },
     },
     response: { status: 201, body: 'Upload plus part URLs' },
@@ -42,7 +43,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     operation: 'upload.create',
     auth: 'principal',
     request: {
-      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string> }',
+      body: '{ filename, mimeType, bytes, mode?: single|multipart, preset?, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing }',
     },
     response: {
       status: 201,
@@ -125,6 +126,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         visibility: 'private | public?',
         webhook: '{ url: string, secret?: string }?',
         attrs: 'Record<string, string>?',
+        onDuplicate: 'store | share | return-existing?',
       },
     },
     response: { status: 202, body: 'FileRecord' },
@@ -136,7 +138,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     operation: 'file.import',
     auth: 'principal',
     request: {
-      body: '{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string> }',
+      body: '{ text: string, name?: string, visibility?: public|private, attrs?: Record<string, string>, onDuplicate?: store|share|return-existing }',
     },
     response: { status: 201, body: 'FileRecord' },
   },

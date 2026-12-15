@@ -439,6 +439,7 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'tabularNormalization',
     'retention',
     'trash',
+    'contentDedup',
     'tenantUsage',
     'jobManagement',
     'eventLog',

@@ -28,6 +28,7 @@
     "access_control",
     "retention",
     "trash",
+    "dedup",
     "tenant_usage",
     "jobs",
     "event_log",

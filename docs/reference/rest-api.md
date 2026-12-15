@@ -84,6 +84,14 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 - `GET /files?trashed=exclude|include|only` (default `exclude`); sort `trashedAt` for the trash view. `GET /files/:fileId?trashed=include` reads a trashed row.
 - Full lifecycle: [docs/trash.md](../trash.md).
 
+## Content dedup notes
+
+- `dedup.mode` defaults to `off` (`store`). Set `share` or `return-existing` in config or pass `onDuplicate` on `POST /uploads`, direct upload create, `POST /files/from-url`, and `POST /files/text`.
+- `GET /files/duplicates` is registered **before** `GET /files/:fileId` so `duplicates` is not treated as a file id. Authorize `dedup.report`.
+- `GET /files/:fileId/duplicates` uses `file.read` and returns only readable matches.
+- `GET /files?checksum=<64-char SHA-256 hex>` filters the library by exact checksum (same rules as list).
+- Full behavior, instant upload, erasure, and backfill: [docs/dedup.md](../dedup.md).
+
 ## Usage query notes
 
 - `GET /usage` is top-level (not under `/files`) so it cannot collide with `/files/:fileId`. Query `ownerId` and `fresh=true`.

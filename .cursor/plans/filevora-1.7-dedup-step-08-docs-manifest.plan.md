@@ -4,13 +4,13 @@ overview: "Agent-ready dedup docs, capability contentDedup tested, skill stop co
 todos:
   - id: docs
     content: "docs/dedup.md, docs/agents/dedup.md, reference, OpenAPI, configuration, security, trash, usage"
-    status: pending
+    status: completed
   - id: skill
     content: "Skill need row and stop conditions for tenant scope, instant upload, and collapse"
-    status: pending
+    status: completed
   - id: manifest
     content: "capabilities.hand.json contentDedup tested, foundations allowlist, pnpm manifest"
-    status: pending
+    status: completed
 isProject: true
 ---
 

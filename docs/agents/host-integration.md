@@ -115,6 +115,17 @@ Use trash for accidental-delete recovery. Do not invent a second soft-delete tab
 
 Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
 
+## Content deduplication
+
+Exact-byte reuse is **off by default** (`FILEVORA_DEDUP_MODE=off`). Opt in with `dedup.mode: 'share' | 'return-existing'` or per-upload `onDuplicate`. Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product choice.
+
+- `share` — new file row, shared `content_id`, logical quota still counts full bytes.
+- `return-existing` — reuse one readable live row when scope and `file.read` allow it.
+- `findDuplicates` / `GET /files/:fileId/duplicates` · tenant report `GET /files/duplicates` (authorize `dedup.report`) · `list({ checksum })`.
+- `filevora dedup scan` inventories duplicates; `dedup backfill --dry-run` before `--collapse`.
+
+Details: [docs/agents/dedup.md](dedup.md) · [docs/dedup.md](../dedup.md).
+
 ## Usage and quotas
 
 Show a storage bar and enforce plan limits without raw SQL.

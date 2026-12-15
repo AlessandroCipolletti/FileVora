@@ -8,7 +8,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 1. Read `llms.txt`, then `docs/agents/capabilities.json`. Check `tested`, `experimental`, `productionUsage`, `productionVerified`, `maintenance`, and `unsupported` flags. Never claim a feature is tested or production-verified unless that file says so, and always warn the user when adopting an `experimental` feature (excluded from the 1.0 semver stability promise).
 2. Verify the host can provide all three required services: a supported database (`FILEVORA_DATABASE_URL`: PostgreSQL, MySQL/MariaDB, or SQLite), Redis (`REDIS_URL` for BullMQ), and S3-compatible object storage (`FILEVORA_S3_BUCKET` plus endpoint, region, and keys; MinIO locally).
 3. Run `npx filevora init --dry-run --json` to inspect the detected framework and proposed scaffold without writing files.
-4. Show the planned files and database tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`) to the user before writing files or running a migration.
+4. Show the planned files and database tables (`filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`, `filevora_contents`, `filevora_content_versions`, `filevora_jobs`, `filevora_events`) to the user before writing files or running a migration.
 5. Run `npx filevora migrate` after confirming the plan.
 6. Mount the HTTP handler (`createFilesHandler` or a framework adapter from `filevora/express`, `filevora/fastify`, `filevora/hono`, `filevora/next`) with `authenticate`, `authorize`, and `policy`. Map the host workspace or organization to `tenantId` and the signed-in user to `id`. Never trust `ownerId` or `tenantId` from the browser body.
 7. Start the background worker as a separate process: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`. Do not encode inside the HTTP process.
@@ -35,6 +35,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Private vs public delivery, proxy, tickets, revocation | `visibility`, `signUrl`, `signProxyUrl`, `mintDownloadTicket`, `POST /files/:fileId/revoke-urls` | Default `private`; `public` requires `FILEVORA_ALLOW_PUBLIC_FILES=true`; signing uses `FILEVORA_SIGNING_SECRET` |
 | Retention | `FILEVORA_RETENTION_ENABLED`, `FILEVORA_RETENTION_MAX_AGE_DAYS`, `FILEVORA_RETENTION_GRACE_DAYS`, `FILEVORA_UNUSED_RETENTION_DAYS` | Configure retention policy; `pinned` exempts assets from retention (not from explicit user trash). Grace > 0 moves candidates to trash |
 | Undo deletes / recycle bin | Trash and restore (`POST /files/:fileId/trash`, `restore`, `purge`, `GET /files?trashed=only`; see [docs/agents/trash.md](../../docs/agents/trash.md)) | Explicit trash APIs always work. `FILEVORA_TRASH_ENABLED=true` makes `DELETE` soft-trash (default `false` keeps 1.0 permanent DELETE). Do not confuse `FILEVORA_TRASH_RETENTION_DAYS` (user trash, default 30) with `FILEVORA_RETENTION_GRACE_DAYS` (retention→trash grace). Legal erasure uses `permanent=true` / `purge`, never trash alone |
+| Avoid duplicate uploads / reuse identical files / save object storage | `dedup.mode` + per-upload `onDuplicate` (`share` \| `return-existing`); optional owner-only `dedup.instantUpload` (see [docs/agents/dedup.md](../../docs/agents/dedup.md)) | **Default `off`** (`FILEVORA_DEDUP_MODE`). Do **not** set `dedup.scope=tenant` or `dedup.instantUpload=true` without the user's explicit decision. `findDuplicates` / `GET /files/duplicates` work with dedup off |
 | Show storage used / plan limits | `files.getUsage` / `GET /usage` + `policy().tenantQuotaBytes` (see [docs/agents/usage.md](../../docs/agents/usage.md)) | Quota counts originals + pending (`quota.counts: 'originals'`). Per-tenant: `tenantQuotaBytes` (`null` = unlimited). Fallback: `FILEVORA_TENANT_QUOTA_BYTES`. Cache: `FILEVORA_USAGE_CACHE_TTL_SECONDS` (default 30). Authorize `usage.read` / `usage.read.owner` |
 | Processing failed / retry | `files.retryJob` / `files.reprocessFile` / `GET /jobs` (see [docs/agents/jobs.md](../../docs/agents/jobs.md)) | Durable `filevora_jobs`; never expose payloads/secrets. Bulk retry across tenants is CLI-only |
 | No public webhook URL | Event log `files.listEvents` / `watchEvents` / `GET /events` / SSE `GET /events/stream` (see [docs/agents/events.md](../../docs/agents/events.md)) | Always recorded; payloads without URLs; shared `eventId` with webhooks; settle-window cursor |
@@ -69,6 +70,8 @@ Stop and tell the user when the request needs any of these:
 - Configuring the MCP server so the model can choose the tenant or the configuration: tools have no `tenantId` or `env` arguments since 1.6.0; always set `--tenant` / `FILEVORA_MCP_TENANT` (stdio) or `authenticate` (HTTP). On `MCP_IDENTITY_REQUIRED`, stop and ask the user which tenant to configure
 - Enabling the MCP `write` or `delivery` scopes without the user's explicit consent
 - Exposing purge, permanent delete, empty trash, or bulk operations through MCP: they are not MCP tools in any scope; do not build wrappers
+- Enabling `dedup.scope=tenant` or `dedup.instantUpload` without the user's explicit decision
+- Running `filevora dedup backfill --collapse` without a reviewed `--dry-run` first
 
 The same list with error codes is in [Stop conditions](references/stop-conditions.md).
 
@@ -127,6 +130,7 @@ Never:
 - [Framework wiring](references/frameworks.md)
 - [Stop conditions](references/stop-conditions.md)
 - [Trash and restore (agent)](../../docs/agents/trash.md) · [full guide](../../docs/trash.md)
+- [Content dedup (agent)](../../docs/agents/dedup.md) · [full guide](../../docs/dedup.md)
 - [Usage and quotas (agent)](../../docs/agents/usage.md) · [full guide](../../docs/usage-and-quotas.md)
 - [Jobs (agent)](../../docs/agents/jobs.md) · [full guide](../../docs/jobs.md)
 - [Event log (agent)](../../docs/agents/events.md) · [full guide](../../docs/events.md)

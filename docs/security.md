@@ -18,6 +18,11 @@ Tested in this repository:
 - FFmpeg is spawned with `shell: false` and an allowlisted recipe. Abort and timeout kill the process.
 - Webhook HMAC verification rejects an old timestamp, and private or loopback targets are rejected when loopback is not allowed.
 - The optional explainer receives a redacted report and cannot replace the error code.
+- Content dedup never crosses tenants. Instant upload matches **same owner only** (never another principal), even when `dedup.scope=tenant`. Cross-owner `duplicateOf` and related fields require `file.read` and `dedup.discloseToUploader` (default `false`) — otherwise responses omit another owner's id. Checksums are not written to event payloads or dedup telemetry. See [docs/dedup.md](dedup.md).
+
+## Content dedup and existence oracles
+
+With `dedup.discloseToUploader=false` (default), cross-owner dedup hits do not return another file's id. `findDuplicates` and `GET /files/:fileId/duplicates` still reveal that **readable** sibling files exist for principals who already have `file.read` on those rows. `GET /files/duplicates` (`dedup.report`) is gated by `dedup.report` in `authorize` — treat it as an admin or operator surface. Listing with `?checksum=` returns only files the caller can list under normal list rules. Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product decision ([docs/agents/dedup.md](agents/dedup.md)).
 
 ## MCP server (experimental data tools)
 

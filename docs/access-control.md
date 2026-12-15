@@ -99,3 +99,9 @@ Trash, restore, purge, and empty-trash use dedicated authorize operations: `file
 
 `POST /trash/empty` is tenant-wide and destructive. Unlike retention cleanup, there is no `allowRetentionCleanup`-style handler flag — gate it only in `authorize` (`operation === 'trash.empty'`). Optional body `ownerId` narrows the purge to one owner; `dryRun: true` counts without deleting.
 
+## Content dedup routes
+
+`GET /files/duplicates` calls `duplicateReport` and uses authorize operation **`dedup.report`**. Deny it for normal users if the tenant-wide duplicate inventory should be operator-only. `GET /files/:fileId/duplicates` reuses **`file.read`** and returns only files the principal may read.
+
+Upload dedup modes are controlled by config (`dedup.mode`), per-request `onDuplicate`, and `UploadPolicy.dedup` / `dedupForbid`. Cross-owner disclosure of `duplicateOf` requires `file.read` on the other file and `dedup.discloseToUploader=true`. Details: [docs/dedup.md](dedup.md).
+

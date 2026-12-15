@@ -182,6 +182,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   access_control: ['storageProxy', 'downloadTickets'],
   retention: ['retention'],
   trash: ['trash'],
+  dedup: ['contentDedup'],
   tenant_usage: ['tenantUsage'],
   jobs: ['jobManagement'],
   event_log: ['eventLog'],

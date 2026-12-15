@@ -819,6 +819,20 @@ export function buildConfigSchema(): Record<string, unknown> {
           retentionDays: { type: 'integer', minimum: 1, maximum: 3650 },
         },
       },
+      dedup: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          mode: {
+            type: 'string',
+            enum: ['off', 'share', 'return-existing'],
+          },
+          scope: { type: 'string', enum: ['owner', 'tenant'] },
+          instantUpload: { type: 'boolean' },
+          discloseToUploader: { type: 'boolean' },
+          reuseDescriptions: { type: 'boolean' },
+        },
+      },
       usage: {
         type: 'object',
         additionalProperties: false,

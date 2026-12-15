@@ -13,7 +13,7 @@ Two measures are reported separately so hosts never confuse them:
 | `quota.usedBytes` | What enforcement counts: **originals + pending uploads** (`quota.counts: 'originals'`). Trashed originals still count. |
 | `storage.originalBytes` | Verified original bytes (includes trash). Logical total: each file counts its full `bytes`, including shared duplicates. |
 | `storage.physicalOriginalBytes` | Bytes stored once per distinct content (`filevora_contents`) plus originals with no `content_id`. Used for dedup reporting only; **not** quota. |
-| `storage.dedupSavedBytes` | `max(0, originalBytes − physicalOriginalBytes)`. Zero when dedup is off or every file is stored separately. |
+| `storage.dedupSavedBytes` | `max(0, originalBytes − physicalOriginalBytes)`. Zero when dedup is off or every file is stored separately. See [content dedup](dedup.md). |
 | `storage.versionBytes` | Derived versions / variants in `filevora_asset_versions`. **Not** in the quota under Option A. HLS packages (experimental version `hls`, the whole package) count here; the quota still counts originals only. |
 | `storage.pendingBytes` | Bytes reserved by uploads still in progress. |
 | `storage.totalBytes` | `originalBytes + versionBytes + pendingBytes`. |

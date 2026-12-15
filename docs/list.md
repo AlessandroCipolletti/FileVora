@@ -33,6 +33,7 @@ Repeat a parameter or send a comma list.
 | `visibility` | `public` or `private`. |
 | `preset` | Exact preset name. |
 | `trashed` | `exclude` (default), `include`, or `only`. Trash view: `trashed=only` with `sort=trashedAt`. |
+| `checksum` | Exact SHA-256 hex (64 characters) on the asset row. Useful with [content dedup](dedup.md). |
 | `sort`, `order` | `created`, `updated`, `size`, `filename`, `trashedAt` and `asc` or `desc`. |
 
 A tag may name its category: `kind:speech`, `language:italian`, `emotion:joyful`. That wins over `tagCategory`.

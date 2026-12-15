@@ -147,6 +147,8 @@ Doctor reports trash enabled / retention days, expired backlog (`DOCTOR_TRASH_EX
 
 MCP (experimental, [docs/mcp.md](mcp.md)): `list_files` lists trash with the `trashed` filter (scope `read`); `trash_file` and `restore_file` move one file at a time (scope `write`, `authorize` operations `file.trash` / `file.restore`, the same events as HTTP plus `payload.via: "mcp"`). Purge, permanent delete, and empty trash are never MCP tools, in any scope.
 
+Trashed files still reference shared content when [content dedup](dedup.md) is enabled: `ref_count` includes trashed rows until purge. Permanent erasure of shared bytes may require purging every file that still references the content.
+
 ## Recommended host UI
 
 1. Default library lists live files only (`trashed=exclude`).

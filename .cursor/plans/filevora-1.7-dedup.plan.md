@@ -25,7 +25,7 @@ todos:
     status: completed
   - id: step-08
     content: "Docs, skill, manifest, OpenAPI, security cross-links"
-    status: pending
+    status: completed
   - id: step-09
     content: "CHANGELOG Unreleased for 1.7.0"
     status: pending

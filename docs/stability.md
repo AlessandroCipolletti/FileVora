@@ -73,6 +73,11 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `retention.keepOriginal` | — | `true` | Retention keeps `_original` unless opted out. |
 | `trash.enabled` | `FILEVORA_TRASH_ENABLED` | `false` | `DELETE` stays permanent until the host opts into soft-trash; explicit trash APIs still work ([ADR 0033](../adr/0033-trash-and-restore.md)). |
 | `trash.retentionDays` | `FILEVORA_TRASH_RETENTION_DAYS` | `30` | User-trashed files are auto-purged after 30 days (range 1–3650) ([ADR 0033](../adr/0033-trash-and-restore.md)). |
+| `dedup.mode` | `FILEVORA_DEDUP_MODE` | `off` | No content sharing until the host sets `share` or `return-existing`; `off` resolves uploads to `store` ([ADR 0039](../adr/0039-content-dedup.md)). |
+| `dedup.scope` | `FILEVORA_DEDUP_SCOPE` | `owner` | Dedup lookup stays within the uploader's files unless the host opts into `tenant`. |
+| `dedup.instantUpload` | `FILEVORA_DEDUP_INSTANT_UPLOAD` | `false` | Skipping upload bytes requires an explicit opt-in; matches same owner only ([ADR 0039](../adr/0039-content-dedup.md)). |
+| `dedup.discloseToUploader` | `FILEVORA_DEDUP_DISCLOSE` | `false` | Cross-owner dedup responses omit another file's id unless disclosure is enabled and the caller may `file.read` that file. |
+| `dedup.reuseDescriptions` | `FILEVORA_DEDUP_REUSE_DESCRIPTIONS` | `true` | Reuse copied description rows on `share` when model and settings match; `false` forces regeneration. |
 | `usage.cacheTtlSeconds` | `FILEVORA_USAGE_CACHE_TTL_SECONDS` | `30` | Short Redis cache for `GET /usage` under `filevora:usage:`; `0` disables. Quota enforcement never reads this cache ([ADR 0034](../adr/0034-tenant-usage-and-quotas.md)). |
 | `jobs.historyDays` | `FILEVORA_JOB_HISTORY_DAYS` | `30` | Prunes finished `filevora_jobs` rows after this many days ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
 | `jobs.failedRetentionDays` | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `7` | Removes failed jobs from BullMQ after this many days; the DB keeps history ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
