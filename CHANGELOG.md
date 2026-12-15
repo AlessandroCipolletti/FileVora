@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Direct upload and URL import honor `policy.maxFileBytes`.** The process `defaults.maxFileBytes` stays the ceiling. A request that sets `maxFileBytes` lower is `FILE_TOO_LARGE` before a direct grant is signed, and a downloaded URL larger than that limit is not kept. Chunked upload already used the same cap.
+- **Folder delete keeps sibling names unique.** `DELETE /folders/:id` returns `FOLDER_NAME_TAKEN` and writes nothing when a child folder would share a name with a folder already at the destination. A child may keep the deleted folder's own name. Move and delete take one lock for the tenant tree, so two moves cannot form a cycle and a create cannot land in a folder that delete has already removed.
+
 ### Added
 
 - **Per-request trash policy.** Optional `UploadPolicy.trashEnabled` and `trashRetentionDays` on the request. Hosts that omit them are unchanged: `DELETE` still follows `FILEVORA_TRASH_ENABLED` (default false, so `DELETE` stays permanent) and explicit trash, restore, purge, and empty-trash still work. `trashEnabled: false` makes `DELETE` permanent and returns `TRASH_DISABLED` for explicit trash, restore, and empty-trash. `trashRetentionDays` (1–3650) sets `purge_after` for a trash created by that request. `permanent=true` and `purge` stay immediate. Design: [ADR 0043](adr/0043-per-request-trash-policy.md), [docs/agents/trash.md](docs/agents/trash.md).

@@ -118,12 +118,7 @@ async function authorizeFolder(
  * SQLite: no extra statement; the caller's `BEGIN IMMEDIATE` serializes.
  * Call inside the transaction that inserts, renames, or moves.
  */
-async function lockFolderParent(
-  sql: Sql,
-  tenantId: string,
-  parentId: string | null,
-): Promise<void> {
-  const key = folderLockKey(tenantId, parentId);
+async function lockNamed(sql: Sql, key: string): Promise<void> {
   if (sql.dialect === 'postgres') {
     await sql.get(`SELECT pg_advisory_xact_lock(hashtext(?)::bigint)`, [key]);
     return;
@@ -140,6 +135,28 @@ async function lockFolderParent(
     }
     trackMysqlQuotaLock(key);
   }
+}
+
+async function lockFolderParent(
+  sql: Sql,
+  tenantId: string,
+  parentId: string | null,
+): Promise<void> {
+  await lockNamed(sql, folderLockKey(tenantId, parentId));
+}
+
+/**
+ * One lock for the whole tenant tree. Move and delete take it before they
+ * change `parent_id`, so two moves cannot form a cycle and a create cannot
+ * land in a folder that delete has already removed.
+ * SQLite `BEGIN IMMEDIATE` already serializes writes. Postgres and MySQL do not.
+ */
+async function lockFolderTree(sql: Sql, tenantId: string): Promise<void> {
+  const digest = createHash('sha256')
+    .update(`${tenantId}\0tree`)
+    .digest('hex')
+    .slice(0, 32);
+  await lockNamed(sql, `fvf:tree:${digest}`);
 }
 
 function folderLockKey(tenantId: string, parentId: string | null): string {
@@ -482,6 +499,7 @@ export async function moveFolder(
   const tenantId = tenantIdOf(ctx);
   const sql = await open();
   const record = await sql.transaction(async () => {
+    await lockFolderTree(sql, tenantId);
     await lockFolderParent(sql, tenantId, parentId);
     const current = await loadFolder(sql, tenantId, id);
     if (!current) throw fail('FOLDER_NOT_FOUND');
@@ -521,10 +539,35 @@ async function matchingCount(
 }
 
 /**
+ * A child folder that would share a name with a folder already at the
+ * destination is `FOLDER_NAME_TAKEN`. The folder being deleted is excluded,
+ * so a child may keep that name. Nothing is written when this throws.
+ */
+async function assertReattachNamesFree(
+  sql: Sql,
+  tenantId: string,
+  folderId: string,
+  parentId: string | null,
+): Promise<void> {
+  const children = await sql.all<{ id: string; name: string }>(
+    `SELECT id, name FROM filevora_folders
+     WHERE tenant_id = ? AND parent_id = ?`,
+    [tenantId, folderId],
+  );
+  const seen = new Set<string>();
+  for (const child of children) {
+    if (seen.has(child.name)) throw fail('FOLDER_NAME_TAKEN');
+    seen.add(child.name);
+    await assertSiblingNameFree(sql, tenantId, parentId, child.name, folderId);
+  }
+}
+
+/**
  * Permanently delete one folder. Child files and child folders take its
  * parent (null at the root). Trashed children move too; `trashed_at` stays.
- * Ignores `FILEVORA_TRASH_ENABLED`. Does not delete bytes, versions,
- * embeddings, or file rows.
+ * A child folder name that is already used at the destination refuses the
+ * delete and writes nothing. Ignores `FILEVORA_TRASH_ENABLED`. Does not
+ * delete bytes, versions, embeddings, or file rows.
  */
 export async function deleteFolder(
   config: ResolvedConfig,
@@ -537,10 +580,14 @@ export async function deleteFolder(
   const tenantId = tenantIdOf(ctx);
   const sql = await open();
   const result = await sql.transaction(async () => {
+    await lockFolderTree(sql, tenantId);
     const folder = await loadFolder(sql, tenantId, id);
     if (!folder) throw fail('FOLDER_NOT_FOUND');
+    await lockFolderParent(sql, tenantId, folder.id);
+    await lockFolderParent(sql, tenantId, folder.parent_id);
     const now = nowIso();
     const parentId = folder.parent_id;
+    await assertReattachNamesFree(sql, tenantId, folder.id, parentId);
     const reattachedFiles = await matchingCount(
       sql,
       `SELECT COUNT(*) AS n FROM files WHERE tenant_id = ? AND parent_id = ?`,

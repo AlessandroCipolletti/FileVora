@@ -106,7 +106,7 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 
 - `GET /files` with no `parent` query returns every file in the tenant, including files inside folders and files whose folder is trashed. An absent `parent` does not mean the root.
 - `parent=root` lists files at the root. A folder id lists files in that folder.
-- The browser read of one folder is `GET /folders/contents`. Trash hides a folder and keeps children's `parent_id`. `DELETE /folders/:folderId` reattaches children and ignores `trash.enabled`. Guide: [docs/agents/folders.md](../agents/folders.md).
+- The browser read of one folder is `GET /folders/contents`. Trash hides a folder and keeps children's `parent_id`. `DELETE /folders/:folderId` reattaches children and ignores `trash.enabled`. A child folder name already used at the destination returns `FOLDER_NAME_TAKEN` and writes nothing. Guide: [docs/agents/folders.md](../agents/folders.md).
 
 ## Trash query notes
 

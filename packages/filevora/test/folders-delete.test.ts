@@ -436,3 +436,40 @@ test('a missing parent reads as null and is not rewritten', async () => {
     assert.equal((await assetRow(dir, held.id))?.parent_id, docs.id);
   });
 });
+
+test('deleteFolder refuses a child name that is already used at the destination', async () => {
+  await withFolders(true, async (files, dir) => {
+    const album = await files.createFolder({ name: 'Album' }, ctx);
+    const photos = await files.createFolder({ name: 'Photos' }, ctx);
+    const nested = await files.createFolder(
+      { name: 'Photos', parentId: album.id },
+      ctx,
+    );
+    const uploaded = await placePng(files, album.id, 'a.png');
+    await rejectsCode(
+      () => files.deleteFolder(album.id, ctx),
+      'FOLDER_NAME_TAKEN',
+    );
+    assert.equal((await folderRow(dir, album.id))?.name, 'Album');
+    assert.equal((await folderRow(dir, nested.id))?.parent_id, album.id);
+    assert.equal((await assetRow(dir, uploaded.id))?.parent_id, album.id);
+    assert.equal((await folderRow(dir, photos.id))?.parent_id, null);
+    assert.equal((await eventsOf(dir, 'folder.deleted')).length, 0);
+  });
+});
+
+test('deleteFolder lets a child keep the deleted folder name', async () => {
+  await withFolders(true, async (files, dir) => {
+    const docs = await files.createFolder({ name: 'Docs' }, ctx);
+    const nested = await files.createFolder(
+      { name: 'Docs', parentId: docs.id },
+      ctx,
+    );
+    const result = await files.deleteFolder(docs.id, ctx);
+    assert.equal(result.reattachedFolders, 1);
+    const row = await folderRow(dir, nested.id);
+    assert.equal(row?.parent_id, null);
+    assert.equal(row?.name, 'Docs');
+    assert.equal(await folderRow(dir, docs.id), undefined);
+  });
+});
