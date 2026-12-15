@@ -16,7 +16,7 @@ todos:
     status: completed
   - id: step-05
     content: "In-repo streaming ZIP writer (STORE, Zip64, descriptors) + format tests"
-    status: pending
+    status: completed
   - id: step-06
     content: "Archive mint, token, stream route, revalidation, limits"
     status: pending
