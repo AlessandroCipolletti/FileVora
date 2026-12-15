@@ -167,6 +167,8 @@ import { concatStored, readAll } from '../storage/stage.js';
 import {
   assertBulkAtomicAllowed,
   assertPurgeConfirm,
+  BULK_SYNC_TIME_BUDGET_MS,
+  BulkSyncDeadlineError,
   parseBulkParams,
   runBulkSync,
   selectionMeta,
@@ -5507,7 +5509,7 @@ export class FileService {
     selection: Awaited<ReturnType<typeof resolveBulkSelection>>,
     deniedFileIds: ReadonlySet<string>,
     bodyHash: string,
-  ): Promise<BulkResult> {
+  ): Promise<BulkResult | BulkJobRef> {
     const bulkId = createId('blk');
     const startedAt = selection.snapshotAt;
     const params = parseBulkParams(input);
@@ -5543,36 +5545,93 @@ export class FileService {
     });
     const bulkCtx: RequestContext = { ...ctx, bulkId };
     const runStarted = Date.now();
-    const result = await this.tel.span(
-      'filevora.bulk',
-      {
-        'filevora.bulk.operation': input.operation,
-        'filevora.bulk.mode': 'sync',
-        'filevora.count': selection.fileIds.length,
-        'filevora.tenant.id': ctx.principal.tenantId,
-      },
-      async (span) => {
-        const out = await runBulkSync(
-          this,
-          bulkCtx,
-          {
+    const syncPlan = {
+      bulkId,
+      operation: input.operation,
+      fileIds: selection.fileIds,
+      params,
+      atomic: input.atomic === true,
+      startedAt,
+      deniedFileIds,
+      ...(input.atomic === true
+        ? {}
+        : { deadlineAt: Date.now() + BULK_SYNC_TIME_BUDGET_MS }),
+    };
+    const runSync = async () =>
+      this.tel.span(
+        'filevora.bulk',
+        {
+          'filevora.bulk.operation': input.operation,
+          'filevora.bulk.mode': 'sync',
+          'filevora.count': selection.fileIds.length,
+          'filevora.tenant.id': ctx.principal.tenantId,
+        },
+        async (span) => {
+          const out =
+            input.atomic === true
+              ? await sql.transaction(() =>
+                  runBulkSync(this, bulkCtx, syncPlan, this.config),
+                )
+              : await runBulkSync(this, bulkCtx, syncPlan, this.config);
+          span.set({
+            'filevora.outcome':
+              out.failed > 0 && out.succeeded === 0 ? 'error' : 'success',
+          });
+          return out;
+        },
+      );
+    let result: BulkResult;
+    try {
+      result = await runSync();
+    } catch (error) {
+      if (error instanceof BulkSyncDeadlineError) {
+        const jobId = newBulkJobId();
+        const partialItems = error.partial;
+        const partialReport: BulkResult = {
+          bulkId,
+          operation: input.operation,
+          mode: 'async',
+          state: 'running',
+          total: selection.fileIds.length,
+          succeeded: partialItems.filter((row) => row.ok).length,
+          failed: partialItems.filter((row) => !row.ok).length,
+          skipped: partialItems.filter((row) => row.ok && row.changed === false)
+            .length,
+          items: partialItems,
+          startedAt,
+          finishedAt: undefined,
+        };
+        await sql.run(
+          `UPDATE filevora_bulk_runs SET mode = ?, state = ?, report_json = ?, job_id = ?, updated_at = ? WHERE id = ?`,
+          [
+            'async',
+            'pending',
+            JSON.stringify(partialReport),
+            jobId,
+            nowIso(),
             bulkId,
-            operation: input.operation,
-            fileIds: selection.fileIds,
-            params,
-            atomic: input.atomic === true,
-            startedAt,
-            deniedFileIds,
-          },
-          this.config,
+          ],
         );
-        span.set({
-          'filevora.outcome':
-            out.failed > 0 && out.succeeded === 0 ? 'error' : 'success',
+        const deniedList =
+          deniedFileIds.size > 0 ? [...deniedFileIds] : undefined;
+        await this.dispatchJob({
+          id: jobId,
+          fileId: bulkId,
+          tenantId: ctx.principal.tenantId,
+          type: BULK_JOB_TYPE,
+          payload: {
+            schemaVersion: 1,
+            bulkId,
+            principal: ctx.principal,
+            ...(deniedList ? { deniedFileIds: deniedList } : {}),
+          },
+          maxAttempts: this.config.queue.maxAttempts,
+          requestedBy: ctx.principal.id,
         });
-        return out;
-      },
-    );
+        return { bulkId, jobId };
+      }
+      throw error;
+    }
     recordBulkRunMetrics(this.tel, {
       operation: input.operation,
       mode: 'sync',

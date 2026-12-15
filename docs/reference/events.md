@@ -60,6 +60,8 @@ Configure per-upload (`webhook: { url, secret? }`) or globally (`FILEVORA_WEBHOO
 - `file.purged` — the file was permanently removed from trash (explicit purge, empty trash, or the automatic expired-trash sweep). May include `trashReason` and `purgeAfter` from before the purge.
 - `job.failed` — a processing job reached final failure after all attempts (includes `jobId`, `jobType`, safe `errorCode`).
 - `job.retried` — a host retried a failed/cancelled/lost job (new job id + `retryOf`).
+- `bulk.started` / `bulk.completed` — rollup for a bulk run (counts, `bulkId`, operation, mode, state; no per-file id lists). Per-file lifecycle events stay unchanged; `audit.*` may include `details.bulkId`.
+- `archive.prepared` — a prepared-mode ZIP is ready in object storage (`archiveId`, file count, bytes, filename).
 
 The same events are written to the durable event log (`filevora_events` / `files.listEvents`) whether or not a webhook URL is configured. Stored log payloads omit signed URLs; live webhook POSTs still include them. The log row `id` equals the webhook body's `eventId`. Event-log entry shape: [`schemas/event-log-entry.schema.json`](../../schemas/event-log-entry.schema.json). Job projections: [`schemas/job-summary.schema.json`](../../schemas/job-summary.schema.json). See [docs/events.md](../events.md).
 

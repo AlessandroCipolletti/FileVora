@@ -445,3 +445,34 @@ test('bulk purge requires confirm', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('atomic bulk tags roll back when one item fails', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-bulk-atomic-tags-'));
+  const stack = await startLocalStack(dir, {
+    processing: { mode: 'sync', spawn: 'never' },
+  });
+  try {
+    const a = await uploadPng(stack.files, principal, { filename: 'a.png' });
+    await expectRejectsCode(
+      stack.files.bulk(
+        {
+          operation: 'tags',
+          fileIds: [a.id, 'fil_missing'],
+          atomic: true,
+          params: { add: [{ tag: 'rolled', category: 'custom' }] },
+        },
+        { principal },
+      ),
+      'INVALID_CONFIG',
+    );
+    const live = await stack.files.get(a.id, { principal });
+    assert.equal(
+      live.tags.some((row) => row.tag === 'rolled'),
+      false,
+    );
+  } finally {
+    await stack.files.close();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -12,6 +12,9 @@ import type {
 } from '../types/index.js';
 import type { BulkResolvedSelection } from './selection.js';
 
+/** Safe HTTP budget before sync bulk falls back to async (ADR 0040). */
+export const BULK_SYNC_TIME_BUDGET_MS = 55_000;
+
 export interface BulkSyncPlan {
   bulkId: string;
   operation: BulkOperation;
@@ -19,8 +22,21 @@ export interface BulkSyncPlan {
   params: Record<string, unknown>;
   atomic: boolean;
   startedAt: string;
+  /** When set, unfinished items throw {@link BulkSyncDeadlineError}. */
+  deadlineAt?: number;
   /** Per-item authorization denials (1.8.0). */
   deniedFileIds?: ReadonlySet<string>;
+}
+
+/** Thrown when sync bulk exceeds {@link BULK_SYNC_TIME_BUDGET_MS}; carries partial slots. */
+export class BulkSyncDeadlineError extends Error {
+  readonly partial: BulkItemResult[];
+
+  constructor(partial: BulkItemResult[]) {
+    super('Bulk sync exceeded safe time budget.');
+    this.name = 'BulkSyncDeadlineError';
+    this.partial = partial;
+  }
 }
 
 export type BulkSyncHost = {
@@ -361,31 +377,73 @@ function summarise(items: BulkItemResult[]): {
   return { succeeded, failed, skipped };
 }
 
+async function runBulkSyncAtomic(
+  host: BulkSyncHost,
+  ctx: RequestContext,
+  plan: BulkSyncPlan,
+): Promise<BulkItemResult[]> {
+  const slots: BulkItemResult[] = [];
+  for (const fileId of plan.fileIds) {
+    const item = await runOneItem(
+      host,
+      ctx,
+      plan.operation,
+      fileId,
+      plan.params,
+      plan.deniedFileIds,
+    );
+    slots.push(item);
+    if (!item.ok && item.errorCode !== 'FORBIDDEN') {
+      throw fail('INVALID_CONFIG', {
+        message:
+          'Atomic bulk failed on one item; the transaction was rolled back.',
+        context: { fileId, errorCode: item.errorCode ?? 'INVALID_CONFIG' },
+      });
+    }
+  }
+  return slots;
+}
+
 export async function runBulkSync(
   host: BulkSyncHost,
   ctx: RequestContext,
   plan: BulkSyncPlan,
   config: ResolvedConfig,
 ): Promise<BulkResult> {
-  const slots: BulkItemResult[] = plan.fileIds.map((fileId) => ({
-    fileId,
-    ok: false,
-  }));
-  const indexed = plan.fileIds.map((fileId, index) => ({ fileId, index }));
-  await runPool(
-    indexed,
-    bulkConcurrency(plan.operation, config),
-    async ({ fileId, index }) => {
-      slots[index] = await runOneItem(
-        host,
-        ctx,
-        plan.operation,
-        fileId,
-        plan.params,
-        plan.deniedFileIds,
+  let slots: BulkItemResult[];
+  if (plan.atomic) {
+    slots = await runBulkSyncAtomic(host, ctx, plan);
+  } else {
+    slots = plan.fileIds.map((fileId) => ({
+      fileId,
+      ok: false,
+    }));
+    const indexed = plan.fileIds.map((fileId, index) => ({ fileId, index }));
+    try {
+      await runPool(
+        indexed,
+        bulkConcurrency(plan.operation, config),
+        async ({ fileId, index }) => {
+          if (plan.deadlineAt !== undefined && Date.now() > plan.deadlineAt) {
+            throw new BulkSyncDeadlineError([...slots]);
+          }
+          slots[index] = await runOneItem(
+            host,
+            ctx,
+            plan.operation,
+            fileId,
+            plan.params,
+            plan.deniedFileIds,
+          );
+        },
       );
-    },
-  );
+    } catch (error) {
+      if (error instanceof BulkSyncDeadlineError) {
+        throw error;
+      }
+      throw error;
+    }
+  }
   const { succeeded, failed, skipped } = summarise(slots);
   const finishedAt = new Date().toISOString();
   return {

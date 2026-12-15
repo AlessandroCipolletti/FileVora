@@ -31,7 +31,7 @@ todos:
     status: completed
   - id: step-10
     content: "CHANGELOG Unreleased → 1.8.0 section"
-    status: pending
+    status: completed
 isProject: true
 ---
 

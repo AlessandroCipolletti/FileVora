@@ -677,8 +677,22 @@ export async function runCli(
         env,
       );
       try {
+        if (operation === 'purge') {
+          const confirm = readOption(args, '--confirm');
+          if (confirm !== 'permanently-delete') {
+            out.stderr('bulk purge requires --confirm permanently-delete.\n');
+            return 2;
+          }
+        }
         const result = await files.bulk(
-          { operation, fileIds, mode: 'auto' },
+          {
+            operation,
+            fileIds,
+            mode: 'auto',
+            ...(operation === 'purge'
+              ? { confirm: 'permanently-delete' as const }
+              : {}),
+          },
           { principal: { id: 'cli', tenantId: tenant } },
         );
         out.stdout(`${JSON.stringify(result, null, json ? 2 : 0)}\n`);
@@ -714,10 +728,12 @@ export async function runCli(
             .map((id) => id.trim())
             .filter(Boolean);
           const filename = readOption(args, '--filename');
+          const prepare = args.includes('--prepare');
           const grant = await files.createArchive(
             {
               fileIds,
               ...(filename ? { filename } : {}),
+              ...(prepare ? { mode: 'prepared' as const } : {}),
             },
             { principal: { id: 'cli', tenantId: tenant } },
           );

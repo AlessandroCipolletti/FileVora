@@ -4,7 +4,7 @@ overview: "Move Unreleased content into 1.8.0 section with accurate Added bullet
 todos:
   - id: changelog
     content: "CHANGELOG.md 1.8.0 - date, Added bulk + archives + authorizeMany + CLI"
-    status: pending
+    status: completed
 isProject: true
 ---
 

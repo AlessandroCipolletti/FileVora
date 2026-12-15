@@ -370,7 +370,15 @@ async function pumpEntry(
 }
 
 /** Assemble a STORE-mode ZIP with UTF-8 names, data descriptors, and Zip64 when needed. */
-export function createZipStream(entries: ZipStreamEntry[]): ZipStreamHandle {
+export type ZipStreamHooks = {
+  /** Called before each entry body is streamed; throw to abort the ZIP. */
+  beforeEntry?: (index: number) => void | Promise<void>;
+};
+
+export function createZipStream(
+  entries: ZipStreamEntry[],
+  hooks?: ZipStreamHooks,
+): ZipStreamHandle {
   const normalized = entries.map((entry) => ({
     ...entry,
     name: sanitizeArchivePath(entry.name),
@@ -400,6 +408,8 @@ export function createZipStream(entries: ZipStreamEntry[]): ZipStreamHandle {
         modifiedAt?: Date;
       }> = [];
       for (let i = 0; i < normalized.length; i += 1) {
+        if (aborted) throw abortError ?? new Error('ZIP stream aborted');
+        await hooks?.beforeEntry?.(i);
         if (aborted) throw abortError ?? new Error('ZIP stream aborted');
         const entry = normalized[i]!;
         const plan = planned[i]!;

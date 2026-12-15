@@ -11,6 +11,26 @@
 
 - Tests covering cross-tenant isolation, MIME identity, description reuse on share, and tenant-quota instant `return-existing` (`dedup-privacy.test.ts`, `dedup-descriptions.test.ts`).
 
+## 1.8.0 - 2026-12-15
+
+### Added
+
+- **Bulk operations.** `files.bulk` / `POST /files/bulk/{trash,restore,purge,tags,attrs,visibility,favorite,library-hidden,reprocess}` on an explicit `fileIds` list or the same `ListQuery` filter as `GET /files` (fixed snapshot, `expectedCount`, `allowAll`). Sync when `selection.length <= bulk.maxSyncItems` (default 100); larger selections or `mode: 'async'` enqueue a durable `bulk` job with resume, cancel, idempotency, and `GET /bulk/:bulkId` (or the job) for the per-item report. Optional `atomic: true` for DB-only ops (tags, attrs, favorite, libraryHidden). Each item reuses the single-file code path (quota, dedup refcount, events, audit). New tables `filevora_bulk_runs`. Design: [ADR 0040](adr/0040-bulk-operations-and-zip-archives.md), [docs/bulk.md](docs/bulk.md).
+- **ZIP archives.** `files.createArchive` mints a short-lived `GET /content/archive/:token` URL that streams a STORE Zip64 archive from object storage (exact `Content-Length` when sizes are known), or optional `prepared` mode that uploads the ZIP then serves a presigned URL. Revalidation at stream start and per entry; concurrent streams per tenant default 2. Table `filevora_archives`. [docs/archives.md](docs/archives.md).
+- **`authorizeMany`** optional handler callback for batch per-file authorization (bulk items and archive mint).
+- **HTTP handler** passes `authorizeMany` on bulk/archive routes and on MCP HTTP.
+- **Client:** `bulk`, `getBulk`, `createArchive`, `getArchive`, `downloadArchive` (programmatic `<a download>`; no in-memory ZIP fetch). **React:** `useBulkOperation` polls bulk status.
+- **CLI:** `filevora bulk <op> --tenant --ids` (purge needs `--confirm permanently-delete`), `filevora archive create|status` (optional `--prepare`).
+- **MCP:** `bulk_update_files` (write scope, ids only, ≤100, metadata ops only) and `create_archive_url` (delivery scope). No bulk purge or filter-based bulk.
+- **Events:** `bulk.started`, `bulk.completed` (summary only); `archive.prepared` for prepared mode; per-file audit carries `details.bulkId` when applicable.
+- **Telemetry:** spans `filevora.bulk`, `filevora.bulk.chunk`, `filevora.archive.stream`; metrics `filevora.bulk.items`, `filevora.bulk.duration`, `filevora.archive.count`, `filevora.archive.bytes`, `filevora.archive.duration` (no file ids on metrics).
+- **Config:** `FILEVORA_BULK_MAX_SYNC_ITEMS`, `FILEVORA_BULK_MAX_ITEMS`, `FILEVORA_BULK_CONCURRENCY`, `FILEVORA_ARCHIVE_MAX_FILES`, `FILEVORA_ARCHIVE_MAX_BYTES`, `FILEVORA_ARCHIVE_MAX_CONCURRENT`, `FILEVORA_ARCHIVE_URL_TTL_SECONDS`, `FILEVORA_ARCHIVE_PREPARED_TTL_HOURS`.
+- **Recipe:** `bulk-archive-e2e` in `docs/recipes/bulk-archive-e2e/`.
+
+### Changed
+
+- None (legacy `POST /files/batch`, `POST /files/trash`, and `POST /files/restore` limits and behavior unchanged).
+
 ## 1.7.0 - 2026-12-15
 
 ### Added

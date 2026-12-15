@@ -256,7 +256,29 @@ export async function openArchiveZipStream(input: {
     await input.touchFileAccess(fileId);
   }
 
-  const { stream, contentLength, abort } = createZipStream(fixedEntries);
+  const { stream, contentLength, abort } = createZipStream(fixedEntries, {
+    beforeEntry: async (index) => {
+      if (index >= revalidated.entries.length) return;
+      const stored = revalidated.entries[index]!.item;
+      const fileRow = await loadMintFileRow(
+        input.sql,
+        row.tenant_id,
+        stored.fileId,
+      );
+      if (!fileRow || fileRow.trashed_at) {
+        throw fail('DELIVERY_REVOKED', {
+          message: 'Archive entry was revoked during download.',
+        });
+      }
+      const record = recordFromMintRow(fileRow);
+      const allowed = await isArchiveFileReadable(principalCtx, record);
+      if (!allowed) {
+        throw fail('DELIVERY_REVOKED', {
+          message: 'Archive entry was revoked during download.',
+        });
+      }
+    },
+  });
   let finished = false;
   const release = async () => {
     if (finished) return;
