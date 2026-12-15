@@ -106,7 +106,17 @@ export type FileOperation =
   | 'bulk.read'
   | 'archive.create'
   | 'archive.read'
-  | 'archive.cancel';
+  | 'archive.cancel'
+  | 'folder.create'
+  | 'folder.list'
+  | 'folder.contents'
+  | 'folder.rename'
+  | 'folder.move'
+  | 'folder.delete'
+  | 'folder.trash'
+  | 'folder.restore'
+  | 'file.move'
+  | 'file.rename';
 
 export interface FileVariant {
   id: string;
@@ -237,6 +247,13 @@ export interface FileRecord {
   tenantId: string;
   ownerId: string;
   originalName: string;
+  /** Parent folder id. Null is the root (ADR 0042). */
+  parentId: string | null;
+  /**
+   * Public name. Distinct from `originalName`. Existing rows are backfilled
+   * with the asset id, not the ingest name.
+   */
+  displayName: string;
   declaredMime: string;
   detectedMime: string | null;
   bytes: number;
@@ -283,6 +300,70 @@ export interface FileRecord {
   duplicateOf?: string;
   /** Low-res preview metadata from shared content (ADR 0041). */
   placeholder?: Placeholder | null;
+}
+
+/** One folder row (ADR 0042). `parentId` null is the root. */
+export interface FolderRecord {
+  id: string;
+  tenantId: string;
+  parentId: string | null;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  trashedAt: string | null;
+}
+
+/** One step of a contents breadcrumb, root first. */
+export interface FolderPathSegment {
+  id: string;
+  name: string;
+}
+
+/** A ready derived version on a contents file item. The original is omitted. */
+export interface FolderContentsVersion {
+  name: string;
+  mimeType: string;
+  bytes: number;
+  url: string;
+  expiresAt: string;
+}
+
+/** A child folder on a contents page. No bytes, versions, or URLs. */
+export interface FolderContentsFolderItem {
+  kind: 'folder';
+  id: string;
+  name: string;
+  parentId: string | null;
+  createdAt: string;
+}
+
+/** A child file on a contents page. `name` is `displayName`, not `originalName`. */
+export interface FolderContentsFileItem {
+  kind: 'file';
+  id: string;
+  name: string;
+  bytes: number;
+  contentType: string;
+  createdAt: string;
+  lastAccessedAt: string | null;
+  description: string | null;
+  versions: FolderContentsVersion[];
+}
+
+export type FolderContentsItem =
+  FolderContentsFolderItem | FolderContentsFileItem;
+
+/**
+ * One page of `GET /folders/contents`. `path` is empty at the root.
+ * `parentId` is null at the root.
+ */
+export interface FolderContents {
+  parentId: string | null;
+  path: FolderPathSegment[];
+  items: FolderContentsItem[];
+  page: number;
+  limit: number;
+  total: number;
 }
 
 export interface UploadPartRecord {

@@ -67,6 +67,7 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `transform.replace` | — | `false` | Transforms preserve the source file and create a new `fileId`; overwriting in place requires explicit `replace: true`. |
 | `defaults.visibility` | `FILEVORA_DEFAULT_VISIBILITY` | `'private'` | New files are private by default and require signed delivery or authorized access. |
 | `defaults.allowPublicFiles` | `FILEVORA_ALLOW_PUBLIC_FILES` | `false` | Public visibility is rejected unless explicitly enabled by the host. |
+| `defaults.folders` | `FILEVORA_FOLDERS` | `false` | Folder routes and parent assignment stay off until the host opts in. Existing files stay at the root ([ADR 0042](../adr/0042-folders.md)). |
 | `defaults.preserveOriginal` | `FILEVORA_KEEP_ORIGINAL` | `true` | Original uploaded bytes are preserved alongside derived versions. |
 | `retention.enabled` | `FILEVORA_RETENTION_ENABLED` | `false` | Automatic deletion is off until explicitly configured with a max age or inactivity TTL. |
 | `retention.gracePeriodDays` | `FILEVORA_RETENTION_GRACE_DAYS` | `7` | Retention candidates move to restorable trash for 7 days before auto-purge (`trashReason=retention`); `0` still purges immediately ([ADR 0033](../adr/0033-trash-and-restore.md)). |

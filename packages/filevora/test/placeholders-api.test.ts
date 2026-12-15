@@ -141,6 +141,8 @@ test('MCP projection keeps colors and dimensions, not hash strings', () => {
     tenantId: 'tenant-a',
     ownerId: 'user-a',
     originalName: 'shot.png',
+    parentId: null,
+    displayName: 'file_mcp',
     declaredMime: 'image/png',
     detectedMime: 'image/png',
     bytes: 1,

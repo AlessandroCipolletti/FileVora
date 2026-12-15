@@ -1127,6 +1127,120 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  FOLDERS_DISABLED: {
+    httpStatus: 409,
+    category: 'config',
+    retryable: false,
+    message: 'Folders are disabled. Nothing was saved.',
+    resolution: resolution(
+      'docs/errors/FOLDERS_DISABLED.md',
+      'FILEVORA_FOLDERS is false (defaults.folders). Setting a parent or calling a folder route persists nothing.',
+      [
+        action(
+          'enable_folders',
+          'Set FILEVORA_FOLDERS=true after filevora migrate. Existing files stay at the root.',
+        ),
+      ],
+    ),
+  },
+  FOLDER_NOT_FOUND: {
+    httpStatus: 404,
+    category: 'storage',
+    retryable: false,
+    message: 'The folder was not found in this tenant.',
+    resolution: resolution(
+      'docs/errors/FOLDER_NOT_FOUND.md',
+      'The parent is missing, belongs to another tenant, or is trashed when the request asked for a live folder.',
+      [
+        action(
+          'check_id',
+          'Use a folder id from this tenant. Pass trashed=only to read a trashed folder.',
+        ),
+      ],
+    ),
+  },
+  FOLDER_CYCLE: {
+    httpStatus: 409,
+    category: 'config',
+    retryable: false,
+    message: 'A folder cannot move under itself or a descendant.',
+    resolution: resolution(
+      'docs/errors/FOLDER_CYCLE.md',
+      'The destination is the folder itself or a folder inside it. The move was not applied.',
+      [
+        action(
+          'choose_parent',
+          'Pick a parent that is not this folder or one of its descendants. Null is the root.',
+        ),
+      ],
+    ),
+  },
+  FOLDER_NAME_TAKEN: {
+    httpStatus: 409,
+    category: 'config',
+    retryable: false,
+    message: 'A folder with that name already exists here.',
+    resolution: resolution(
+      'docs/errors/FOLDER_NAME_TAKEN.md',
+      'Sibling folder names are unique under the same parent, including the root. The name was not saved.',
+      [
+        action(
+          'rename',
+          'Choose a different name, or move the existing folder first.',
+        ),
+      ],
+    ),
+  },
+  FOLDER_NAME_INVALID: {
+    httpStatus: 400,
+    category: 'config',
+    retryable: false,
+    message:
+      'The folder name is empty, too long, or contains a forbidden character.',
+    resolution: resolution(
+      'docs/errors/FOLDER_NAME_INVALID.md',
+      'After trim, a folder name must be 1 to 255 characters and must not be ".", "..", contain a slash or backslash, or contain a control character.',
+      [
+        action(
+          'fix_name',
+          'Send a trimmed name without slashes, backslashes, or control characters.',
+        ),
+      ],
+    ),
+  },
+  FOLDER_TOO_DEEP: {
+    httpStatus: 422,
+    category: 'config',
+    retryable: false,
+    message: 'The folder tree is deeper than 32 levels.',
+    resolution: resolution(
+      'docs/errors/FOLDER_TOO_DEEP.md',
+      'Depth is 1-based from the root. The 32nd nested folder is allowed. The 33rd, or a move that would push a descendant past 32, is rejected.',
+      [
+        action(
+          'flatten',
+          'Move the folder closer to the root, or shorten the chain.',
+        ),
+      ],
+    ),
+  },
+  FILE_NAME_INVALID: {
+    httpStatus: 400,
+    category: 'config',
+    retryable: false,
+    message:
+      'The file name is empty, too long, or contains a forbidden character.',
+    resolution: resolution(
+      'docs/errors/FILE_NAME_INVALID.md',
+      'A public file name uses the same rules as a folder name. A dot inside a name such as report.pdf is valid. The name was not written.',
+      [
+        action(
+          'fix_name',
+          'Send a trimmed name of 1 to 255 characters without slashes, backslashes, or control characters.',
+        ),
+      ],
+    ),
+  },
 } as const satisfies Record<string, ErrorSpec>;
 
 for (const spec of Object.values(ERROR_CATALOG)) {

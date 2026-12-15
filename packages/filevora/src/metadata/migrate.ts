@@ -24,10 +24,20 @@ WHERE deleted_at IS NOT NULL
 `.trim();
 
 /**
+ * 1.10.0 folders (adr/0042). Empty display names become the asset id.
+ * Does not copy original_name. Does not set parent_id on existing rows.
+ */
+const BACKFILL_DISPLAY_NAME = `
+UPDATE filevora_assets
+SET display_name = id
+WHERE display_name IS NULL OR display_name = ''
+`.trim();
+
+/**
  * Create Filevora host tables (assets, versions, tags, favorites, embeddings,
- * jobs, events, contents, content versions, bulk runs, archives). Additive and
- * idempotent. Does not
- * touch host-owned tables, backfill content rows, or move objects.
+ * jobs, events, contents, content versions, bulk runs, archives, folders).
+ * Additive and idempotent. Does not touch host-owned tables, backfill content
+ * rows, or move objects. Display-name backfill writes the asset id only.
  */
 export async function migrate(
   db: Sql,
@@ -66,6 +76,16 @@ export async function migrate(
       : 'ALTER TABLE filevora_asset_versions ADD COLUMN content_version_id TEXT',
     // 1.9.0 image/video placeholders (adr/0041).
     'ALTER TABLE filevora_contents ADD COLUMN placeholder_json TEXT',
+    // 1.10.0 folders (adr/0042). Nullable parent. display_name defaults to
+    // empty, then the update below sets it to the asset id. MySQL TEXT
+    // defaults must be expressions (8.0.13+).
+    dialect === 'mysql'
+      ? 'ALTER TABLE filevora_assets ADD COLUMN parent_id VARCHAR(64)'
+      : 'ALTER TABLE filevora_assets ADD COLUMN parent_id TEXT',
+    dialect === 'mysql'
+      ? "ALTER TABLE filevora_assets ADD COLUMN display_name TEXT NOT NULL DEFAULT ('')"
+      : "ALTER TABLE filevora_assets ADD COLUMN display_name TEXT NOT NULL DEFAULT ''",
+    BACKFILL_DISPLAY_NAME,
     ...postMigrateStatements(dialect),
     GRACE_TO_TRASH,
   ]) {

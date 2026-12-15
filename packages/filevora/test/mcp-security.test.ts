@@ -1039,6 +1039,8 @@ test('projections: user strings are capped, stripped of control characters, and 
     tenantId: 'tenant-proj',
     ownerId: 'o'.repeat(300),
     originalName: `\u202E${INJECTION}\u0000\u001b[2J ${'n'.repeat(400)}`,
+    parentId: null,
+    displayName: 'file_1',
     declaredMime: 'text/plain',
     detectedMime: 'text/plain',
     bytes: 12,

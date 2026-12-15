@@ -486,6 +486,83 @@ async function assertPlaceholderContentColumn(
   assert.ok(row, 'missing MySQL column filevora_contents.placeholder_json');
 }
 
+/** 1.10.0 folders table, parent index, and display_name backfill (ADR 0042). */
+async function assertFolderSchema(
+  sql: Sql,
+  dialect: HostDialect,
+): Promise<void> {
+  if (dialect === 'sqlite') {
+    const table = await sql.get<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`,
+      ['filevora_folders'],
+    );
+    assert.ok(table, 'missing SQLite table filevora_folders');
+  } else if (dialect === 'postgres') {
+    const table = await sql.get<{ tablename: string }>(
+      `SELECT tablename FROM pg_tables
+       WHERE schemaname = current_schema() AND tablename = ?`,
+      ['filevora_folders'],
+    );
+    assert.ok(table, 'missing PostgreSQL table filevora_folders');
+  } else {
+    const table = await sql.get<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables
+       WHERE table_schema = DATABASE() AND table_name = ?
+       LIMIT 1`,
+      ['filevora_folders'],
+    );
+    assert.ok(table, 'missing MySQL table filevora_folders');
+  }
+
+  for (const [indexName, tableName] of [
+    ['filevora_folders_tenant_parent', 'filevora_folders'],
+    ['filevora_assets_tenant_parent', 'filevora_assets'],
+  ] as const) {
+    if (dialect === 'sqlite') {
+      const row = await sql.get<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`,
+        [indexName],
+      );
+      assert.ok(row, `missing SQLite index ${indexName}`);
+    } else if (dialect === 'postgres') {
+      const row = await sql.get<{ indexname: string }>(
+        `SELECT indexname FROM pg_indexes
+         WHERE schemaname = current_schema() AND indexname = ?`,
+        [indexName],
+      );
+      assert.ok(row, `missing PostgreSQL index ${indexName}`);
+    } else {
+      const row = await sql.get<{ index_name: string }>(
+        `SELECT index_name FROM information_schema.statistics
+         WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?
+         LIMIT 1`,
+        [tableName, indexName],
+      );
+      assert.ok(row, `missing MySQL index ${indexName}`);
+    }
+  }
+
+  for (const asset of FIXTURE.seed.assets) {
+    const row = await sql.get<{
+      parent_id: string | null;
+      display_name: string | null;
+      original_name: string;
+    }>(
+      `SELECT parent_id, display_name, original_name
+       FROM filevora_assets WHERE id = ?`,
+      [asset.id],
+    );
+    assert.ok(row, `asset ${asset.id} missing after migrate`);
+    assert.equal(row.parent_id, null, `${asset.id} parent_id`);
+    assert.equal(row.display_name, asset.id, `${asset.id} display_name`);
+    assert.equal(
+      row.original_name,
+      asset.original_name,
+      `${asset.id} original_name`,
+    );
+  }
+}
+
 /** 1.8.0 bulk runs and archives tables (ADR 0040). */
 async function assertBulkArchiveSchema(
   sql: Sql,
@@ -668,6 +745,8 @@ async function verifyUpgrade(options: {
     );
     assert.equal(photo.description?.status, 'done');
     assert.equal(photo.favorited, true);
+    assert.equal(photo.parentId, null);
+    assert.equal(photo.displayName, photo.id);
 
     // Versions on asset 1
     assert.equal(photo.variants.length, 2);
@@ -709,6 +788,8 @@ async function verifyUpgrade(options: {
       'Quarterly invoice for consulting services. Total due: 4,200 EUR.',
     );
     assert.equal(doc.favorited, false);
+    assert.equal(doc.parentId, null);
+    assert.equal(doc.displayName, doc.id);
     assert.equal(doc.variants.length, 1);
     assert.equal(doc.variants[0]?.name, 'preview');
     assert.equal(doc.variants[0]?.id, 'ver_05x_doc_02_preview');
@@ -773,6 +854,7 @@ async function verifyUpgrade(options: {
     await assertContentDedupSchema(trashSql, dialect);
     await assertPlaceholderContentColumn(trashSql, dialect);
     await assertBulkArchiveSchema(trashSql, dialect);
+    await assertFolderSchema(trashSql, dialect);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
     await trashSql.run(
@@ -852,6 +934,7 @@ async function verifyUpgrade(options: {
     await assertContentDedupSchema(afterSql, dialect);
     await assertPlaceholderContentColumn(afterSql, dialect);
     await assertBulkArchiveSchema(afterSql, dialect);
+    await assertFolderSchema(afterSql, dialect);
   } finally {
     await afterSql.close();
   }

@@ -266,6 +266,8 @@ function envTemplate(databaseUrl?: string): string {
     'FILEVORA_SIGNING_SECRET=replace-with-a-long-random-string',
     '# Trash: when true, DELETE soft-trashes instead of permanently deleting.',
     'FILEVORA_TRASH_ENABLED=false',
+    '# Folders (1.10). Default off. Does not move existing files. See adr/0042-folders.md.',
+    'FILEVORA_FOLDERS=false',
     '# FILEVORA_TRASH_RETENTION_DAYS=30',
     '# Content dedup (default off). See docs/dedup.md.',
     '# FILEVORA_DEDUP_MODE=off',

@@ -429,6 +429,8 @@ interface FileRow {
   library_hidden?: number | null;
   text_content?: string | null;
   content_id?: string | null;
+  parent_id?: string | null;
+  display_name?: string | null;
 }
 
 interface SessionRow {
@@ -8045,6 +8047,8 @@ function mapFile(row: FileRow): FileRecord {
     tenantId: row.tenant_id,
     ownerId: row.owner_id,
     originalName: row.original_name,
+    parentId: row.parent_id ?? null,
+    displayName: row.display_name ? row.display_name : row.id,
     declaredMime: row.declared_mime,
     detectedMime: row.detected_mime,
     bytes: row.bytes,

@@ -436,6 +436,7 @@ export const filesOptionsSchema = z
         maxFilesPerBatch: z.number().int().min(1).max(100).optional(),
         tenantQuotaBytes: z.number().int().positive().optional(),
         allowPublicFiles: z.boolean().optional(),
+        folders: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -590,6 +591,7 @@ const envShape = {
   FILEVORA_MAX_FILES_PER_BATCH: byteString.optional(),
   FILEVORA_TENANT_QUOTA_BYTES: byteString.optional(),
   FILEVORA_ALLOW_PUBLIC_FILES: boolString.optional(),
+  FILEVORA_FOLDERS: boolString.optional(),
   FILEVORA_PRESETS: z.string().optional(),
 };
 
@@ -1080,6 +1082,10 @@ export const ENV_OPTION_MAP: Record<
   },
   FILEVORA_ALLOW_PUBLIC_FILES: {
     option: 'defaults.allowPublicFiles',
+    default: false,
+  },
+  FILEVORA_FOLDERS: {
+    option: 'defaults.folders',
     default: false,
   },
   FILEVORA_PRESETS: { option: 'presets', default: null },

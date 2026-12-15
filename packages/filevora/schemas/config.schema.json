@@ -870,6 +870,9 @@
         },
         "allowPublicFiles": {
           "type": "boolean"
+        },
+        "folders": {
+          "type": "boolean"
         }
       }
     },

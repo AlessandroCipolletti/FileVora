@@ -1074,6 +1074,7 @@ export function buildConfigSchema(): Record<string, unknown> {
           maxFilesPerBatch: { type: 'integer', minimum: 1, maximum: 100 },
           tenantQuotaBytes: { type: 'integer', minimum: 1 },
           allowPublicFiles: { type: 'boolean' },
+          folders: { type: 'boolean' },
         },
       },
       presets: {

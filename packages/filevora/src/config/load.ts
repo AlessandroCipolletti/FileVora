@@ -250,6 +250,7 @@ export interface ResolvedConfig {
     maxFilesPerBatch: number;
     tenantQuotaBytes?: number;
     allowPublicFiles: boolean;
+    folders: boolean;
   };
   presets: CustomPresetMap;
 }
@@ -746,6 +747,9 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
       ...(e.FILEVORA_ALLOW_PUBLIC_FILES !== undefined
         ? { allowPublicFiles: e.FILEVORA_ALLOW_PUBLIC_FILES }
         : {}),
+      ...(e.FILEVORA_FOLDERS !== undefined
+        ? { folders: e.FILEVORA_FOLDERS }
+        : {}),
     },
     ...(e.FILEVORA_PRESETS
       ? {
@@ -1067,6 +1071,7 @@ export function resolveConfig(
     input.processing?.spawn ?? (mode === 'worker' ? 'on-demand' : 'never');
   const singleHostAcknowledged = input.singleHostAcknowledged ?? false;
   const allowPublic = input.defaults?.allowPublicFiles ?? false;
+  const folders = input.defaults?.folders ?? false;
   const visibility = input.defaults?.visibility ?? 'private';
 
   if (visibility === 'public' && !allowPublic) {
@@ -1393,6 +1398,7 @@ export function resolveConfig(
         ? { tenantQuotaBytes: input.defaults.tenantQuotaBytes }
         : {}),
       allowPublicFiles: allowPublic,
+      folders,
     },
     presets,
   };

@@ -27,8 +27,15 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`EVENTS_CURSOR_EXPIRED`](../errors/EVENTS_CURSOR_EXPIRED.md) | 410 | no |
 | [`FFMPEG_FAILED`](../errors/FFMPEG_FAILED.md) | 422 | no |
 | [`FFMPEG_NOT_FOUND`](../errors/FFMPEG_NOT_FOUND.md) | 501 | no |
+| [`FILE_NAME_INVALID`](../errors/FILE_NAME_INVALID.md) | 400 | no |
 | [`FILE_NOT_FOUND`](../errors/FILE_NOT_FOUND.md) | 404 | no |
 | [`FILE_TOO_LARGE`](../errors/FILE_TOO_LARGE.md) | 413 | no |
+| [`FOLDER_CYCLE`](../errors/FOLDER_CYCLE.md) | 409 | no |
+| [`FOLDER_NAME_INVALID`](../errors/FOLDER_NAME_INVALID.md) | 400 | no |
+| [`FOLDER_NAME_TAKEN`](../errors/FOLDER_NAME_TAKEN.md) | 409 | no |
+| [`FOLDER_NOT_FOUND`](../errors/FOLDER_NOT_FOUND.md) | 404 | no |
+| [`FOLDER_TOO_DEEP`](../errors/FOLDER_TOO_DEEP.md) | 422 | no |
+| [`FOLDERS_DISABLED`](../errors/FOLDERS_DISABLED.md) | 409 | no |
 | [`FORBIDDEN`](../errors/FORBIDDEN.md) | 403 | no |
 | [`HLS_UNSUPPORTED_SOURCE`](../errors/HLS_UNSUPPORTED_SOURCE.md) | 422 | no |
 | [`IDEMPOTENCY_CONFLICT`](../errors/IDEMPOTENCY_CONFLICT.md) | 409 | no |

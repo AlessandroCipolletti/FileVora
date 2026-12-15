@@ -115,6 +115,7 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_ALLOWED_MIME_TYPES: 'image/png,image/jpeg',
   FILEVORA_KEEP_ORIGINAL: 'false',
   FILEVORA_ALLOW_PUBLIC_FILES: 'true',
+  FILEVORA_FOLDERS: 'false',
   FILEVORA_DEFAULT_VISIBILITY: 'public',
   FILEVORA_DEFAULT_PRESET: 'media-library',
   FILEVORA_DEDUP_MODE: 'off',

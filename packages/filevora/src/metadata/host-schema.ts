@@ -27,6 +27,14 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
     dialect === 'mysql'
       ? 'CREATE INDEX filevora_assets_tenant_checksum ON filevora_assets (tenant_id, checksum(64))'
       : 'CREATE INDEX IF NOT EXISTS filevora_assets_tenant_checksum ON filevora_assets (tenant_id, checksum)',
+    // 1.10.0 folder tree (adr/0042). parent_id is the id type (VARCHAR(64) on
+    // MySQL), so it is not prefixed. tenant_id is VARCHAR(191) and is not prefixed.
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_folders_tenant_parent ON filevora_folders (tenant_id, parent_id)'
+      : 'CREATE INDEX IF NOT EXISTS filevora_folders_tenant_parent ON filevora_folders (tenant_id, parent_id)',
+    dialect === 'mysql'
+      ? 'CREATE INDEX filevora_assets_tenant_parent ON filevora_assets (tenant_id, parent_id)'
+      : 'CREATE INDEX IF NOT EXISTS filevora_assets_tenant_parent ON filevora_assets (tenant_id, parent_id)',
   ];
 }
 
@@ -37,6 +45,7 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
  * 1.7.0 adds filevora_contents and filevora_content_versions (adr/0039).
  * 1.8.0 adds filevora_bulk_runs and filevora_archives (adr/0040).
  * 1.9.0 adds filevora_contents.placeholder_json (adr/0041).
+ * 1.10.0 adds filevora_folders and filevora_assets.parent_id / display_name (adr/0042).
  */
 export function hostStatements(dialect: HostDialect): string[] {
   const id = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
@@ -96,7 +105,9 @@ CREATE TABLE IF NOT EXISTS filevora_assets (
   purge_after ${blob},
   trash_reason ${blob},
   trashed_by ${label},
-  content_id ${id}
+  content_id ${id},
+  parent_id ${id},
+  display_name ${blob} NOT NULL DEFAULT ''
 )`.trim();
   const tags = `
 CREATE TABLE IF NOT EXISTS filevora_asset_tags (
@@ -248,6 +259,20 @@ CREATE TABLE IF NOT EXISTS filevora_archives (
   created_at ${blob} NOT NULL DEFAULT '',
   updated_at ${blob} NOT NULL DEFAULT ''
 )`.trim();
+  // 1.10.0 folder tree (adr/0042). No foreign keys. name is VARCHAR(255) on
+  // MySQL (the key width) and TEXT elsewhere; the service still rejects
+  // names longer than 255. Sibling uniqueness is a lock, not a UNIQUE,
+  // because null parent_id is distinct in Postgres.
+  const folders = `
+CREATE TABLE IF NOT EXISTS filevora_folders (
+  id ${id} PRIMARY KEY,
+  tenant_id ${label} NOT NULL,
+  parent_id ${id},
+  name ${key} NOT NULL,
+  created_at ${blob} NOT NULL DEFAULT '',
+  updated_at ${blob} NOT NULL DEFAULT '',
+  trashed_at ${blob}
+)`.trim();
   const table = (statement: string) =>
     dialect === 'mysql'
       ? statement.replace(/DEFAULT '([^']*)'/g, "DEFAULT ('$1')")
@@ -268,6 +293,7 @@ CREATE TABLE IF NOT EXISTS filevora_archives (
     table(contentVersions),
     table(bulkRuns),
     table(archives),
+    table(folders),
     index(
       dialect === 'mysql'
         ? 'CREATE INDEX filevora_assets_tenant_created ON filevora_assets (tenant_id, created_at(64), id)'
