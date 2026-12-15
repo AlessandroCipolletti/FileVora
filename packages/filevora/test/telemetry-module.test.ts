@@ -1415,6 +1415,18 @@ describe('catalog', () => {
         ['upload.mode', 'quota.source'],
       ],
       [
+        'dedup.hits',
+        'counter',
+        '{hit}',
+        ['dedup.mode', 'dedup.scope', 'dedup.outcome'],
+      ],
+      [
+        'dedup.saved_bytes',
+        'counter',
+        'By',
+        ['dedup.mode', 'dedup.scope', 'dedup.outcome'],
+      ],
+      [
         'trash.operations',
         'counter',
         '{operation}',
@@ -1463,7 +1475,7 @@ describe('catalog', () => {
     assert.equal(new Set(spanNames).size, spanNames.length);
     const metricNames = TELEMETRY_METRICS.map((metric) => metric.name);
     assert.equal(new Set(metricNames).size, metricNames.length);
-    assert.equal(metricNames.length, 18);
+    assert.equal(metricNames.length, 20);
     const keys = TELEMETRY_ATTRIBUTES.map((attr) => attr.key);
     assert.equal(new Set(keys).size, keys.length);
     const known = new Map(TELEMETRY_ATTRIBUTES.map((attr) => [attr.key, attr]));
