@@ -326,6 +326,8 @@ All metrics use UCUM units and explicit histogram bucket advice; hosts can overr
 | `filevora.storage.operation.duration` | histogram | `s` | `filevora.storage.operation`, `filevora.outcome` | Duration of each S3 call (`get` = time to first byte), HLS segment PUTs included. |
 | `filevora.webhook.delivery.count` | counter | `{delivery}` | `filevora.outcome`, `filevora.status_class` | Webhook POST attempts. Blocked targets and network errors are `failed` without a status class. |
 | `filevora.quota.rejections` | counter | `{rejection}` | `filevora.upload.mode`, `filevora.quota.source` | Requests rejected by a quota (`policy` or `config`); `transform` covers merge, split, and transform, also when the worker rejects the output. |
+| `filevora.dedup.hits` | counter | `{hit}` | `filevora.dedup.mode`, `filevora.dedup.scope`, `filevora.dedup.outcome` | Content deduplication hits when bytes were not stored again. |
+| `filevora.dedup.saved_bytes` | counter | `By` | `filevora.dedup.mode`, `filevora.dedup.scope`, `filevora.dedup.outcome` | Original bytes not written to object storage because existing content was reused. |
 | `filevora.trash.operations` | counter | `{operation}` | `filevora.trash.operation`, `filevora.trash.reason` | `trash`, `restore`, `purge`, `empty` by reason (`user`, `retention`, `expired`). Repeats that change nothing are not counted; permanent `delete()` is not a trash operation. |
 | `filevora.events.written` | counter | `{event}` | `filevora.event.type` | Event-log rows written. |
 | `filevora.mcp.tool.calls` | counter | `{call}` | `filevora.mcp.tool`, `filevora.mcp.transport`, `filevora.outcome`, `filevora.error.code` | MCP tool calls and resource reads ([MCP](#mcp)). |
