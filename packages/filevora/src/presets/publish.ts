@@ -31,6 +31,7 @@ import {
   resolveHlsOptions,
 } from '../hls/options.js';
 import { claimVariantWrite } from '../processors/variant-slot.js';
+import { putReplacingSharedKey } from '../server/content-ref.js';
 import {
   recordProcessingProgress,
   recordRunnerPid,
@@ -913,16 +914,18 @@ async function insertVariant(
     durationMs?: number;
   },
 ): Promise<void> {
-  const key = assetObjectKey(
-    input.file.tenant_id,
-    input.file.id,
-    variant.version,
-    variant.extension,
-  );
-  await input.storage.putObject({
-    key,
+  const key = await putReplacingSharedKey(input.sql, input.storage, {
+    tenantId: input.file.tenant_id,
+    fileId: input.file.id,
+    key: assetObjectKey(
+      input.file.tenant_id,
+      input.file.id,
+      variant.version,
+      variant.extension,
+    ),
     body: variant.body,
     contentType: variant.mime,
+    extension: variant.extension,
   });
   await input.sql.run(
     `INSERT INTO variants (

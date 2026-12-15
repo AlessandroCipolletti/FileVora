@@ -2,9 +2,16 @@ import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { sweepStaleHlsPackages } from '../hls/cleanup.js';
-import { tenantPath } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
-import { deleteByPrefix, deleteKeys } from '../storage/batch-delete.js';
+import {
+  claimContentRelease,
+  contentOwnedAmong,
+  deleteExclusiveFileObjects,
+  detachContent,
+  finalizeContentRelease,
+  isContentTreeObjectKey,
+} from '../server/content-ref.js';
+import { deleteKeys } from '../storage/batch-delete.js';
 import { readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
 import type { RetentionInput } from './plan.js';
@@ -31,7 +38,7 @@ export interface CleanupReport {
 const DAY_MS = 86_400_000;
 
 const SELECT_COLS =
-  'id, bytes, pinned, created_at, deleted_at, grace_until, trashed_at, purge_after, trash_reason, last_touch_at, last_accessed_at, original_object_key, tenant_id, owner_id, url_salt';
+  'id, bytes, pinned, created_at, deleted_at, grace_until, trashed_at, purge_after, trash_reason, last_touch_at, last_accessed_at, original_object_key, content_id, tenant_id, owner_id, url_salt';
 
 /**
  * Delete expired assets and old orphan files.
@@ -219,38 +226,68 @@ async function purgeAssetInline(
         trashed_at = NULL, purge_after = NULL, trash_reason = NULL, trashed_by = NULL
        WHERE id = ? AND deleted_at IS NULL AND trashed_at IS NULL`;
   const claimParams = fromTrash ? [now, now, row.id, now] : [now, now, row.id];
-  await input.sql.run(claimSql, claimParams);
-  const updated = await input.sql.get<{ deleted_at: string | null }>(
-    'SELECT deleted_at FROM files WHERE id = ?',
-    [row.id],
-  );
-  if (!updated || updated.deleted_at !== now) return false;
+  let contentId = row.content_id ?? null;
+  let release = false;
+  let claimed = false;
+  await input.sql.transaction(async () => {
+    await input.sql.run(claimSql, claimParams);
+    const updated = await input.sql.get<{
+      deleted_at: string | null;
+      content_id: string | null;
+    }>('SELECT deleted_at, content_id FROM files WHERE id = ?', [row.id]);
+    if (!updated || updated.deleted_at !== now) return;
+    claimed = true;
+    contentId = updated.content_id ?? contentId;
+    if (contentId) {
+      const detached = await detachContent(input.sql, contentId);
+      release = detached.release;
+    }
+    await input.sql.run(
+      `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
+      [row.id],
+    );
+    if (input.purgeEmbeddings) {
+      await input.sql.run(
+        'DELETE FROM filevora_asset_embeddings WHERE asset_id = ?',
+        [row.id],
+      );
+    }
+  });
+  if (!claimed) return false;
+  if (input.storage && row.tenant_id) {
+    await deleteExclusiveFileObjects(input.sql, input.storage, {
+      tenantId: row.tenant_id,
+      fileId: row.id,
+      originalKey: row.original_object_key,
+      contentId,
+    }).catch(() => undefined);
+    if (contentId && release) {
+      await finalizeContentRelease(input.sql, input.storage, contentId).catch(
+        () => undefined,
+      );
+    }
+    return true;
+  }
   const keys = await input.sql.all<{ storage_key: string }>(
     'SELECT storage_key FROM variants WHERE file_id = ?',
     [row.id],
   );
-  const paths = [
+  const candidates = [
     ...(row.original_object_key ? [row.original_object_key] : []),
     ...keys.map((key) => key.storage_key),
   ];
-  await removeKeys(input, paths);
-  if (input.storage && row.tenant_id) {
-    // Derived objects without a variants row (for example packaged segments)
-    // share the `{tenantPath}/{fileId}_` prefix of assetObjectKey.
-    await deleteByPrefix(
-      input.storage,
-      `${tenantPath(row.tenant_id)}/${row.id}_`,
-    ).catch(() => undefined);
-  }
-  await input.sql.run(
-    `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
-    [row.id],
+  const owned = contentId
+    ? await contentOwnedAmong(input.sql, candidates)
+    : new Set<string>();
+  await removeKeys(
+    input,
+    candidates.filter(
+      (key) => key && !owned.has(key) && !isContentTreeObjectKey(key),
+    ),
   );
-  if (input.purgeEmbeddings) {
-    await input.sql.run(
-      'DELETE FROM filevora_asset_embeddings WHERE asset_id = ?',
-      [row.id],
-    );
+  if (contentId && release) {
+    const claim = await claimContentRelease(input.sql, contentId);
+    if (claim) await removeKeys(input, claim.keys);
   }
   return true;
 }
@@ -332,6 +369,9 @@ async function orphanFiles(
       for (const item of items) {
         const name = path.basename(item.key);
         if (name.startsWith('.')) continue;
+        // Content trees live at `{tenantPath}/c/{contentId}/` and are removed
+        // only by a content release, never as version-without-original orphans.
+        if (isContentTreeObjectKey(item.key)) continue;
         // An object of unknown age may be an upload in flight: keep it. (A
         // missing date used to count as 1970, so it was deleted at once.)
         const modified = item.modifiedAt

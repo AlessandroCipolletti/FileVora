@@ -508,6 +508,23 @@ export type InactivityEvidence =
 /** List filter for trashed rows (`exclude` is the default when omitted). */
 export type TrashedListFilter = 'exclude' | 'include' | 'only';
 
+/**
+ * Result of permanent `files.delete` / `files.purge`.
+ * Fields are omitted when the file did not reference shared content.
+ */
+export interface PurgeFileResult {
+  /**
+   * Physical bytes removed. Shared content bytes count only when this call
+   * released the last reference. Exclusive copies still count.
+   */
+  bytesFreed?: number;
+  /**
+   * True when shared content bytes remain because another file still
+   * references them. Other file ids are not included.
+   */
+  contentStillReferenced?: boolean;
+}
+
 /** Options for `files.delete` when trash is enabled. */
 export interface DeleteFileOptions {
   /** Bypass trash and permanently purge. */

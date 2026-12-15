@@ -15,6 +15,10 @@ import { createId, nowIso, sha256 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import { hasVersionMetadataColumn } from '../metadata/version-columns.js';
 import { probeMedia } from '../processors/ffmpeg.js';
+import {
+  contentOwnsKey,
+  isContentTreeObjectKey,
+} from '../server/content-ref.js';
 import { deleteByPrefix } from '../storage/batch-delete.js';
 import { materialize } from '../storage/stage.js';
 import {
@@ -350,8 +354,11 @@ async function publishPackage(
         });
       }
       await input.beforeSwitch?.();
-      const rows = await sql.all<{ metadata_json: string | null }>(
-        `SELECT metadata_json FROM variants WHERE file_id = ? AND name = ?`,
+      const rows = await sql.all<{
+        storage_key: string | null;
+        metadata_json: string | null;
+      }>(
+        `SELECT storage_key, metadata_json FROM variants WHERE file_id = ? AND name = ?`,
         [file.id, HLS_VERSION_NAME],
       );
       // One `hls` version per file, whatever recipe wrote the previous one.
@@ -381,16 +388,34 @@ async function publishPackage(
         ],
       );
       return rows
-        .map((row) => readHlsMetadata(row.metadata_json)?.packageId)
-        .filter((id): id is string => Boolean(id) && id !== packageId);
+        .map((row) => ({
+          packageId: readHlsMetadata(row.metadata_json)?.packageId,
+          storageKey: row.storage_key,
+        }))
+        .filter(
+          (row): row is { packageId: string; storageKey: string | null } =>
+            Boolean(row.packageId) && row.packageId !== packageId,
+        );
     });
     committed = true;
 
-    for (const old of new Set(previous)) {
+    const removed = new Set<string>();
+    for (const old of previous) {
+      if (removed.has(old.packageId)) continue;
+      removed.add(old.packageId);
+      // A package under `c/{contentId}/hls/` is removed only with the content
+      // release. A file-prefix package whose master is a content key stays too.
+      if (
+        old.storageKey &&
+        (isContentTreeObjectKey(old.storageKey) ||
+          (await contentOwnsKey(sql, old.storageKey)))
+      ) {
+        continue;
+      }
       // Failures are reconciled by the stale-package sweep.
       await deleteByPrefix(
         storage,
-        hlsPackagePrefix(file.tenant_id, file.id, old),
+        hlsPackagePrefix(file.tenant_id, file.id, old.packageId),
       ).catch(() => undefined);
     }
     input.onProgress?.(1);
@@ -398,7 +423,7 @@ async function publishPackage(
       packageId,
       bytes,
       skipped: false,
-      previousPackageId: previous[0] ?? null,
+      previousPackageId: previous[0]?.packageId ?? null,
     };
   } finally {
     input.signal?.removeEventListener('abort', forwardAbort);

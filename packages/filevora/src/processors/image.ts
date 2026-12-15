@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
 import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
+import { putReplacingSharedKey } from '../server/content-ref.js';
 import { claimVariantWrite } from './variant-slot.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { ExifMode } from '../safety/exif.js';
@@ -149,11 +150,13 @@ async function publishImageFromPath(
       },
     );
     const id = createId('variant');
-    const key = assetObjectKey(file.tenant_id, file.id, target.name, 'webp');
-    await storage.putObject({
-      key,
+    const key = await putReplacingSharedKey(sql, storage, {
+      tenantId: file.tenant_id,
+      fileId: file.id,
+      key: assetObjectKey(file.tenant_id, file.id, target.name, 'webp'),
       body,
       contentType: 'image/webp',
+      extension: 'webp',
     });
     await sql.run(
       `INSERT INTO variants (

@@ -41,7 +41,6 @@ import {
   extensionForMime,
   nowIso,
   sha256,
-  tenantPath,
 } from '../ids.js';
 import { openBackend } from '../metadata/backend.js';
 import type { Sql } from '../metadata/sqlite.js';
@@ -140,7 +139,14 @@ import {
   verifyDeliveryToken,
   versionTokenName,
 } from '../security/delivery.js';
-import { deleteByPrefix, deleteKeys } from '../storage/batch-delete.js';
+import { deleteKeys } from '../storage/batch-delete.js';
+import {
+  contentOwnsKey,
+  deleteExclusiveFileObjects,
+  detachContent,
+  finalizeContentRelease,
+  putReplacingSharedKey,
+} from './content-ref.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import type {
   BatchFileOpResult,
@@ -158,6 +164,7 @@ import type {
   Page,
   Principal,
   PurgeExpiredTrashReport,
+  PurgeFileResult,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,
   ProcessingJob,
@@ -335,6 +342,7 @@ interface FileRow {
   describe_requested?: number | null;
   library_hidden?: number | null;
   text_content?: string | null;
+  content_id?: string | null;
 }
 
 interface SessionRow {
@@ -653,19 +661,32 @@ export class FileService {
     return versions;
   }
 
+  /**
+   * File-exclusive objects. `contentId` null keeps the `{fileId}_` prefix
+   * delete (the original is included even when the listing misses it).
+   * A content id never sends a content key through that prefix delete.
+   */
   private async deleteAssetObjects(
     tenantId: string,
     assetId: string,
     originalKey: string | null,
-  ): Promise<void> {
-    const storage = await this.driver();
-    const prefix = `${tenantPath(tenantId)}/${assetId}_`;
-    // Batched (S3 DeleteObjects). Per-key failures are returned, not thrown,
-    // and stay swallowed as before; a listing failure still throws. The
-    // original is always included, even when the listing misses it.
-    await deleteByPrefix(storage, prefix, {
-      alsoDelete: originalKey ? [originalKey] : [],
+    contentId: string | null,
+  ): Promise<{ bytesFreed: number }> {
+    return deleteExclusiveFileObjects(await this.db(), await this.driver(), {
+      tenantId,
+      fileId: assetId,
+      originalKey,
+      contentId,
     });
+  }
+
+  /** Skip the delete when the key belongs to a content row. */
+  private async deleteIfUnshared(
+    key: string | null | undefined,
+  ): Promise<void> {
+    if (!key || !this.storage) return;
+    if (await contentOwnsKey(await this.db(), key)) return;
+    await this.storage.deleteObject(key).catch(() => undefined);
   }
 
   /**
@@ -1126,14 +1147,19 @@ export class FileService {
     let bytes = Buffer.from(
       await readAll(await storage.getObject(session.object_key)),
     );
+    let objectKey = session.object_key;
     const stripped = stripImageMetadata(bytes, this.config.safety.exif);
     if (stripped.byteLength !== bytes.byteLength || stripped !== bytes) {
       const changed = Buffer.from(stripped);
       if (!changed.equals(bytes)) {
-        await storage.putObject({
+        const sql = await this.db();
+        objectKey = await putReplacingSharedKey(sql, storage, {
+          tenantId: session.tenant_id,
+          fileId: session.file_id,
           key: session.object_key,
           body: changed,
           contentType: session.declared_mime,
+          extension: extensionForMime(session.declared_mime),
         });
         bytes = changed;
       }
@@ -1180,14 +1206,7 @@ export class FileService {
       });
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
-        [
-          detected,
-          bytes.byteLength,
-          checksum,
-          session.object_key,
-          now,
-          session.file_id,
-        ],
+        [detected, bytes.byteLength, checksum, objectKey, now, session.file_id],
       );
       await sql.run('UPDATE upload_sessions SET status = ? WHERE id = ?', [
         'verified',
@@ -1197,7 +1216,7 @@ export class FileService {
     if (
       await this.acceptOriginal(
         session.file_id,
-        session.object_key,
+        objectKey,
         detected,
         bytes.byteLength,
         bytes,
@@ -1736,7 +1755,7 @@ export class FileService {
             tenantId,
           );
         }
-        return purged;
+        return purged !== false;
       },
       trashForRetention: async (row, purgeAfterIso) => {
         const tenantId = input.tenantId ?? row.tenant_id;
@@ -3450,7 +3469,7 @@ export class FileService {
         ctx.principal.tenantId,
         { error },
       );
-      if (key) await this.storage?.deleteObject(key).catch(() => undefined);
+      if (key) await this.deleteIfUnshared(key);
       const code = isFileSdkError(error) ? error.code : 'REMOTE_URL_BLOCKED';
       const now = nowIso();
       const current = await (
@@ -3878,7 +3897,9 @@ export class FileService {
           input.checksum ?? session.checksum
         )?.toLowerCase();
         if (expectedChecksum && expectedChecksum !== result.checksum) {
-          await storage.deleteObject(originalKey);
+          if (!(await contentOwnsKey(sql, originalKey))) {
+            await storage.deleteObject(originalKey);
+          }
           throw fail('CHECKSUM_MISMATCH');
         }
         return result;
@@ -4258,7 +4279,7 @@ export class FileService {
       requireExpired?: boolean;
       now?: string;
     } = {},
-  ): Promise<boolean> {
+  ): Promise<PurgeFileResult | false> {
     const sql = await this.db();
     const now = opts.now ?? nowIso();
     const claimWhere = opts.requireExpired
@@ -4274,6 +4295,8 @@ export class FileService {
       purgeAfter: row.purge_after ?? null,
     };
     let claimed = false;
+    let contentId: string | null = null;
+    let release = false;
     let purgedEvent: RecordedEvent | undefined;
     await sql.transaction(async () => {
       await sql.run(
@@ -4288,6 +4311,11 @@ export class FileService {
       );
       if (!updated || updated.deleted_at !== now) return;
       claimed = true;
+      contentId = updated.content_id ?? null;
+      if (contentId) {
+        const detached = await detachContent(sql, contentId);
+        release = detached.release;
+      }
       await sql.run(
         `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
         [row.id],
@@ -4308,22 +4336,39 @@ export class FileService {
       }
     });
     if (!claimed) return false;
-    await this.deleteAssetObjects(
+    const exclusive = await this.deleteAssetObjects(
       row.tenant_id,
       row.id,
       row.original_object_key,
+      contentId,
     );
+    let bytesFreed = exclusive.bytesFreed;
+    let contentStillReferenced = false;
+    if (contentId) {
+      if (release) {
+        const finalized = await finalizeContentRelease(
+          sql,
+          await this.driver(),
+          contentId,
+        );
+        if (finalized.released) bytesFreed += finalized.bytesFreed;
+        else contentStillReferenced = true;
+      } else {
+        contentStillReferenced = true;
+      }
+    }
     await invalidateDeliveryCache(row.tenant_id, row.id);
     await this.bumpUsageCache(row.tenant_id);
     await this.deliverLifecycleEvent(purgedEvent);
-    return true;
+    if (!contentId) return {};
+    return { bytesFreed, contentStillReferenced };
   }
 
   async delete(
     fileId: string,
     ctx: RequestContext,
     opts?: DeleteFileOptions,
-  ): Promise<void> {
+  ): Promise<PurgeFileResult> {
     return this.traced(ctx, 'file.delete', { 'filevora.file.id': fileId }, () =>
       this.deleteFile(fileId, ctx, opts),
     );
@@ -4333,11 +4378,11 @@ export class FileService {
     fileId: string,
     ctx: RequestContext,
     opts?: DeleteFileOptions,
-  ): Promise<void> {
+  ): Promise<PurgeFileResult> {
     const permanent = opts?.permanent === true || !this.config.trash.enabled;
     if (!permanent) {
       await this.trashFile(fileId, ctx);
-      return;
+      return {};
     }
     const sql = await this.db();
     const row = await sql.get<FileRow>(
@@ -4347,6 +4392,7 @@ export class FileService {
     if (!row) throw fail('FILE_NOT_FOUND');
     const purged = await this.purgeFile(row, ctx.principal, 'file.delete');
     if (!purged) throw fail('FILE_NOT_FOUND');
+    return purged;
   }
 
   async trash(fileId: string, ctx: RequestContext): Promise<FileRecord> {
@@ -4511,13 +4557,16 @@ export class FileService {
     return this.readFile(fileId, ctx);
   }
 
-  async purge(fileId: string, ctx: RequestContext): Promise<void> {
+  async purge(fileId: string, ctx: RequestContext): Promise<PurgeFileResult> {
     return this.traced(ctx, 'file.purge', { 'filevora.file.id': fileId }, () =>
       this.purgeOne(fileId, ctx),
     );
   }
 
-  private async purgeOne(fileId: string, ctx: RequestContext): Promise<void> {
+  private async purgeOne(
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<PurgeFileResult> {
     const sql = await this.db();
     const row = await sql.get<FileRow>(
       `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${NOT_TOMBSTONE_PREDICATE}`,
@@ -4529,6 +4578,7 @@ export class FileService {
     });
     if (!purged) throw fail('FILE_NOT_FOUND');
     this.countTrash('purge', 'user', 1, row.tenant_id);
+    return purged;
   }
 
   async emptyTrash(
@@ -6164,9 +6214,7 @@ export class FileService {
     key: string,
     code: 'MALWARE_DETECTED' | 'MALWARE_SCAN_FAILED',
   ): Promise<void> {
-    if (key) {
-      await this.storage?.deleteObject(key).catch(() => undefined);
-    }
+    if (key) await this.deleteIfUnshared(key);
     await (
       await this.db()
     ).run(

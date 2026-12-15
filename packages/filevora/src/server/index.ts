@@ -74,6 +74,7 @@ export type {
   JobRecordState,
   JobSummary,
   PurgeExpiredTrashReport,
+  PurgeFileResult,
   RetryReport,
   TrashReason,
   TrashStatsReport,

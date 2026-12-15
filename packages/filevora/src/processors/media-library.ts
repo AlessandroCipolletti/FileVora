@@ -9,6 +9,7 @@ import { materialize } from '../storage/stage.js';
 import { traceStep } from '../telemetry/index.js';
 import { isAudioOnlyProbe, probeMedia, runFfmpeg } from './ffmpeg.js';
 import { loadSharp, pngFromHeic } from './image.js';
+import { putReplacingSharedKey } from '../server/content-ref.js';
 import { claimVariantWrite } from './variant-slot.js';
 
 const IMAGE_HD = 5000;
@@ -90,13 +91,14 @@ async function storeVariant(
   });
   if (!write) return;
   const id = createId('variant');
-  const key = assetObjectKey(
-    file.tenant_id,
-    file.id,
-    input.name,
-    input.extension,
-  );
-  await storage.putObject({ key, body: input.body, contentType: input.mime });
+  const key = await putReplacingSharedKey(sql, storage, {
+    tenantId: file.tenant_id,
+    fileId: file.id,
+    key: assetObjectKey(file.tenant_id, file.id, input.name, input.extension),
+    body: input.body,
+    contentType: input.mime,
+    extension: input.extension,
+  });
   await sql.run(
     `INSERT INTO variants (
       id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height,

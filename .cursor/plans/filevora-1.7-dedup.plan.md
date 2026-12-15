@@ -7,7 +7,7 @@ todos:
     status: completed
   - id: step-02
     content: "Reference-aware deletion and copy-on-write, with tests, before sharing is enabled"
-    status: pending
+    status: completed
   - id: step-03
     content: "dedup.mode / onDuplicate share and return-existing on all create paths"
     status: pending

@@ -27,6 +27,7 @@ export interface RetentionRow {
   last_touch_at: string | null;
   last_accessed_at?: string | null;
   original_object_key: string | null;
+  content_id?: string | null;
   tenant_id?: string;
   owner_id?: string;
   url_salt?: string | null;

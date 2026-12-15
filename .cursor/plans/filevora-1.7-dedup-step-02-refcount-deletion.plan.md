@@ -4,16 +4,16 @@ overview: "Make every object-deletion path honor content refcounts and copy-on-w
 todos:
   - id: refcount
     content: "Transaction helpers to attach, detach, and finalize content refs on SQLite, Postgres, and MySQL"
-    status: pending
+    status: completed
   - id: delete-paths
     content: "Wire purge, trash expiry, retention, empty trash, and HLS package cleanup"
-    status: pending
+    status: completed
   - id: cow
     content: "Copy-on-write before any in-place overwrite of a shared key"
-    status: pending
+    status: completed
   - id: tests
     content: "dedup-refcount tests including purge-vs-reference races on three databases"
-    status: pending
+    status: completed
 isProject: true
 ---
 

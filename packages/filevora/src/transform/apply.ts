@@ -16,6 +16,12 @@ import {
   recordRunnerPid,
 } from '../queue/processing-queue.js';
 import { assertQuotaLimits, type ResolvedQuota } from '../server/quota.js';
+import {
+  contentOwnedAmong,
+  finalizeContentRelease,
+  isContentTreeObjectKey,
+  prepareSharedReplace,
+} from '../server/content-ref.js';
 import { deleteByPrefix } from '../storage/batch-delete.js';
 import { materialize } from '../storage/stage.js';
 import { traceStep } from '../telemetry/index.js';
@@ -109,12 +115,30 @@ export async function applyAssetTransform(input: {
         context: { detectedType: input.mime },
       });
     }
-    const key = assetObjectKey(
+    const extension = extensionForMime(outMime);
+    const preferred = assetObjectKey(
       input.tenantId,
       input.targetId,
       'original',
-      extensionForMime(outMime),
+      extension,
     );
+    const replacing = input.sourceId === input.targetId;
+    const prepared = replacing
+      ? await prepareSharedReplace(input.sql, input.storage, {
+          tenantId: input.tenantId,
+          fileId: input.targetId,
+          sourceKey: input.sourceKey,
+          preferredKey: preferred,
+          extension,
+          detachFile: true,
+        })
+      : {
+          key: preferred,
+          preserveSource: false,
+          contentId: null,
+          release: false,
+        };
+    const key = prepared.key;
     await input.storage.putObject({ key, body, contentType: outMime });
     if (input.scanner) {
       let verdict: 'clean' | 'infected';
@@ -136,14 +160,20 @@ export async function applyAssetTransform(input: {
         throw fail('MALWARE_DETECTED');
       }
     }
-    if (input.sourceId === input.targetId && input.sourceKey !== key) {
+    if (
+      input.sourceId === input.targetId &&
+      input.sourceKey !== key &&
+      !prepared.preserveSource
+    ) {
       await input.storage.deleteObject(input.sourceKey);
     }
     if (input.sourceId === input.targetId) {
       await deleteSiblingVariants(
+        input.sql,
         input.storage,
         input.tenantId,
         input.targetId,
+        [key],
       );
       await input.sql.run(
         `UPDATE variants SET status = 'deleted' WHERE file_id = ?`,
@@ -200,6 +230,13 @@ export async function applyAssetTransform(input: {
         ],
       );
     });
+    if (prepared.release && prepared.contentId) {
+      await finalizeContentRelease(
+        input.sql,
+        input.storage,
+        prepared.contentId,
+      );
+    }
   } finally {
     await local.cleanup();
   }
@@ -323,14 +360,26 @@ async function applyPdf(
 }
 
 async function deleteSiblingVariants(
+  sql: Sql,
   storage: StorageDriver,
   tenantId: string,
   assetId: string,
+  preserve: readonly string[],
 ): Promise<void> {
   const { tenantPath } = await import('../ids.js');
   const prefix = `${tenantPath(tenantId)}/${assetId}_`;
+  const listed = await storage.list(prefix);
+  const owned = await contentOwnedAmong(
+    sql,
+    listed.map((item) => item.key),
+  );
+  const keep = new Set(preserve);
   const result = await deleteByPrefix(storage, prefix, {
-    keep: (key) => key.includes('_original.'),
+    keep: (key) =>
+      keep.has(key) ||
+      key.includes('_original.') ||
+      owned.has(key) ||
+      isContentTreeObjectKey(key),
   });
   // Before batching, a failed delete rejected the transform with the raw
   // driver error; it still fails, as the catalog code for storage failures.

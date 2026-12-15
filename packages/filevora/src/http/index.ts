@@ -897,10 +897,22 @@ async function dispatch(
   if (route.name === 'delete' && route.fileId) {
     const permanent =
       new URL(request.url).searchParams.get('permanent') === 'true';
-    await options.files.delete(route.fileId, ctx, {
+    const deleted = await options.files.delete(route.fileId, ctx, {
       ...(permanent ? { permanent: true } : {}),
     });
-    return json({ deleted: true }, 200, requestId);
+    return json(
+      {
+        deleted: true,
+        ...(deleted.bytesFreed !== undefined
+          ? { bytesFreed: deleted.bytesFreed }
+          : {}),
+        ...(deleted.contentStillReferenced !== undefined
+          ? { contentStillReferenced: deleted.contentStillReferenced }
+          : {}),
+      },
+      200,
+      requestId,
+    );
   }
   if (route.name === 'trash' && route.fileId) {
     return json(await options.files.trash(route.fileId, ctx), 200, requestId);
@@ -909,8 +921,20 @@ async function dispatch(
     return json(await options.files.restore(route.fileId, ctx), 200, requestId);
   }
   if (route.name === 'purge' && route.fileId) {
-    await options.files.purge(route.fileId, ctx);
-    return json({ purged: true }, 200, requestId);
+    const purged = await options.files.purge(route.fileId, ctx);
+    return json(
+      {
+        purged: true,
+        ...(purged.bytesFreed !== undefined
+          ? { bytesFreed: purged.bytesFreed }
+          : {}),
+        ...(purged.contentStillReferenced !== undefined
+          ? { contentStillReferenced: purged.contentStillReferenced }
+          : {}),
+      },
+      200,
+      requestId,
+    );
   }
   if (route.name === 'progress' && route.fileId) {
     const wantsJson = (request.headers.get('accept') ?? '').includes(

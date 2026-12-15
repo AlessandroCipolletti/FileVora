@@ -8,6 +8,10 @@
  */
 import { findActiveJobForFile } from '../jobs/actions.js';
 import type { Sql } from '../metadata/sqlite.js';
+import {
+  contentOwnsAnyKey,
+  isContentTreeObjectKey,
+} from '../server/content-ref.js';
 import { deleteByPrefix } from '../storage/batch-delete.js';
 import type { StorageDriver } from '../types/index.js';
 import { HLS_VERSION_NAME, hlsFilePrefix } from './keys.js';
@@ -167,15 +171,25 @@ async function sweepFile(
     // check, so this package is provably unreferenced and not being written.
     // The grace period is an extra margin for stores that report dates.
     if (newest > 0 && nowMs - newest < graceMs) continue;
+    const packagePrefix = `${filePrefix}${packageId}/`;
+    const packageKeys = listed
+      .map((item) => item.key)
+      .filter((key) => key.startsWith(packagePrefix));
+    // Shared HLS lives under `c/{contentId}/hls/` and is deleted with the
+    // content release. A file-prefix package that a content row still names
+    // is left in place too.
+    if (
+      packageKeys.some((key) => isContentTreeObjectKey(key)) ||
+      (await contentOwnsAnyKey(input.sql, packageKeys))
+    ) {
+      continue;
+    }
     if (input.dryRun) {
       report.deletedPackages += 1;
       continue;
     }
     try {
-      const result = await deleteByPrefix(
-        input.storage,
-        `${filePrefix}${packageId}/`,
-      );
+      const result = await deleteByPrefix(input.storage, packagePrefix);
       report.deletedObjects += result.deleted;
       if (result.errors.length === 0) report.deletedPackages += 1;
     } catch {

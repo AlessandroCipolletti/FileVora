@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
 import { assertHlsOptions, type VideoHlsOptions } from '../hls/options.js';
+import { putReplacingSharedKey } from '../server/content-ref.js';
 import { claimVariantWrite } from './variant-slot.js';
 import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
@@ -1062,13 +1063,14 @@ async function storeVariant(
   });
   if (!write) return;
   const id = createId('variant');
-  const key = assetObjectKey(
-    file.tenant_id,
-    file.id,
-    input.name,
-    input.extension,
-  );
-  await storage.putObject({ key, body: input.body, contentType: input.mime });
+  const key = await putReplacingSharedKey(sql, storage, {
+    tenantId: file.tenant_id,
+    fileId: file.id,
+    key: assetObjectKey(file.tenant_id, file.id, input.name, input.extension),
+    body: input.body,
+    contentType: input.mime,
+    extension: input.extension,
+  });
   await sql.run(
     `INSERT INTO variants (
       id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height, duration_ms, checksum, status, created_at
