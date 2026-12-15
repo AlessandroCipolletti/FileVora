@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.7.0 - 2026-12-15
+
 ### Added
 
 - **Content deduplication (off by default).** `FILEVORA_DEDUP_MODE=off` keeps 1.6 behavior. `share` reuses identical bytes and matching derived versions inside a tenant; `return-existing` returns a live file the caller may read. Per-request `onDuplicate` on create paths. Design: [ADR 0039](adr/0039-content-dedup.md), [docs/dedup.md](docs/dedup.md).
