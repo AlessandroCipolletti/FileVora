@@ -117,6 +117,11 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_ALLOW_PUBLIC_FILES: 'true',
   FILEVORA_DEFAULT_VISIBILITY: 'public',
   FILEVORA_DEFAULT_PRESET: 'media-library',
+  FILEVORA_DEDUP_MODE: 'off',
+  FILEVORA_DEDUP_SCOPE: 'owner',
+  FILEVORA_DEDUP_INSTANT_UPLOAD: 'false',
+  FILEVORA_DEDUP_DISCLOSE: 'false',
+  FILEVORA_DEDUP_REUSE_DESCRIPTIONS: 'true',
   FILEVORA_THUMBNAIL_WIDTH: '320',
   FILEVORA_PRESETS:
     '{"square-100":{"family":"image","operations":[{"op":"image.resize","width":100,"height":100}]}}',

@@ -137,6 +137,13 @@ export interface ResolvedConfig {
     enabled: boolean;
     retentionDays: number;
   };
+  dedup: {
+    mode: 'off' | 'share' | 'return-existing';
+    scope: 'owner' | 'tenant';
+    instantUpload: boolean;
+    discloseToUploader: boolean;
+    reuseDescriptions: boolean;
+  };
   usage: {
     /** Redis TTL for usage reports. `0` disables. Enforcement never reads this cache. */
     cacheTtlSeconds: number;
@@ -419,6 +426,19 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         : {}),
       ...(e.FILEVORA_TRASH_RETENTION_DAYS !== undefined
         ? { retentionDays: e.FILEVORA_TRASH_RETENTION_DAYS }
+        : {}),
+    },
+    dedup: {
+      ...(e.FILEVORA_DEDUP_MODE ? { mode: e.FILEVORA_DEDUP_MODE } : {}),
+      ...(e.FILEVORA_DEDUP_SCOPE ? { scope: e.FILEVORA_DEDUP_SCOPE } : {}),
+      ...(e.FILEVORA_DEDUP_INSTANT_UPLOAD !== undefined
+        ? { instantUpload: e.FILEVORA_DEDUP_INSTANT_UPLOAD }
+        : {}),
+      ...(e.FILEVORA_DEDUP_DISCLOSE !== undefined
+        ? { discloseToUploader: e.FILEVORA_DEDUP_DISCLOSE }
+        : {}),
+      ...(e.FILEVORA_DEDUP_REUSE_DESCRIPTIONS !== undefined
+        ? { reuseDescriptions: e.FILEVORA_DEDUP_REUSE_DESCRIPTIONS }
         : {}),
     },
     ...(e.FILEVORA_USAGE_CACHE_TTL_SECONDS !== undefined
@@ -1101,6 +1121,13 @@ export function resolveConfig(
     trash: {
       enabled: input.trash?.enabled ?? false,
       retentionDays: input.trash?.retentionDays ?? 30,
+    },
+    dedup: {
+      mode: input.dedup?.mode ?? 'off',
+      scope: input.dedup?.scope ?? 'owner',
+      instantUpload: input.dedup?.instantUpload ?? false,
+      discloseToUploader: input.dedup?.discloseToUploader ?? false,
+      reuseDescriptions: input.dedup?.reuseDescriptions ?? true,
     },
     usage: {
       cacheTtlSeconds: input.usage?.cacheTtlSeconds ?? 30,

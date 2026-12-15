@@ -770,8 +770,10 @@ async function executeJobInner(
       original_object_key: string | null;
       preset: string | null;
       trashed_at: string | null;
+      content_id: string | null;
     }>(
-      'SELECT id, tenant_id, detected_mime, original_object_key, preset, trashed_at FROM files WHERE id = ?',
+      `SELECT id, tenant_id, detected_mime, original_object_key, preset, trashed_at, content_id
+       FROM files WHERE id = ?`,
       [data.fileId],
     );
     if (!file) throw fail('NOT_FOUND');

@@ -97,6 +97,22 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  DEDUP_NOT_ALLOWED: {
+    httpStatus: 403,
+    category: 'auth',
+    retryable: false,
+    message: 'This duplicate-handling mode is not allowed for the caller.',
+    resolution: resolution(
+      'docs/errors/DEDUP_NOT_ALLOWED.md',
+      'The upload policy forbids the resolved dedup mode (store, share, or return-existing).',
+      [
+        action(
+          'policy',
+          'Change dedup.mode, onDuplicate, or UploadPolicy.dedup / dedupForbid.',
+        ),
+      ],
+    ),
+  },
   MCP_IDENTITY_REQUIRED: {
     httpStatus: 401,
     category: 'auth',

@@ -343,6 +343,8 @@
           "AbortMultipartInput",
           "BatchFileOpResult",
           "CompleteMultipartInput",
+          "DedupMode",
+          "DedupOutcome",
           "DeleteFileOptions",
           "DeliveryResult",
           "DeliveryTarget",
@@ -1577,6 +1579,35 @@
         "type": "number"
       },
       {
+        "key": "dedup.mode",
+        "type": "string",
+        "enum": [
+          "off",
+          "share",
+          "return-existing"
+        ]
+      },
+      {
+        "key": "dedup.scope",
+        "type": "string",
+        "enum": [
+          "owner",
+          "tenant"
+        ]
+      },
+      {
+        "key": "dedup.instantUpload",
+        "type": "boolean"
+      },
+      {
+        "key": "dedup.discloseToUploader",
+        "type": "boolean"
+      },
+      {
+        "key": "dedup.reuseDescriptions",
+        "type": "boolean"
+      },
+      {
         "key": "usage.cacheTtlSeconds",
         "type": "number"
       },
@@ -1988,6 +2019,63 @@
         "option": "database.url",
         "type": "string",
         "default": null
+      },
+      {
+        "key": "FILEVORA_DEDUP_DISCLOSE",
+        "option": "dedup.discloseToUploader",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false
+      },
+      {
+        "key": "FILEVORA_DEDUP_INSTANT_UPLOAD",
+        "option": "dedup.instantUpload",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false
+      },
+      {
+        "key": "FILEVORA_DEDUP_MODE",
+        "option": "dedup.mode",
+        "type": "string",
+        "enum": [
+          "off",
+          "share",
+          "return-existing"
+        ],
+        "default": "off"
+      },
+      {
+        "key": "FILEVORA_DEDUP_REUSE_DESCRIPTIONS",
+        "option": "dedup.reuseDescriptions",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": true
+      },
+      {
+        "key": "FILEVORA_DEDUP_SCOPE",
+        "option": "dedup.scope",
+        "type": "string",
+        "enum": [
+          "owner",
+          "tenant"
+        ],
+        "default": "owner"
       },
       {
         "key": "FILEVORA_DEFAULT_PRESET",
@@ -2857,6 +2945,14 @@
         "retryable": false,
         "cause": "The host authorize callback rejected this operation.",
         "fix": "Update the application authorization rule for this principal and operation."
+      },
+      {
+        "code": "DEDUP_NOT_ALLOWED",
+        "httpStatus": 403,
+        "category": "auth",
+        "retryable": false,
+        "cause": "The upload policy forbids the resolved dedup mode (store, share, or return-existing).",
+        "fix": "Change dedup.mode, onDuplicate, or UploadPolicy.dedup / dedupForbid."
       },
       {
         "code": "MCP_IDENTITY_REQUIRED",

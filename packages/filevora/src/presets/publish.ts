@@ -3,7 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
-import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
+import { nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import {
   frameOffsetMs,
@@ -31,7 +31,7 @@ import {
   resolveHlsOptions,
 } from '../hls/options.js';
 import { claimVariantWrite } from '../processors/variant-slot.js';
-import { putReplacingSharedKey } from '../server/content-ref.js';
+import { writeContentAwareVariant } from '../server/content-variant.js';
 import {
   recordProcessingProgress,
   recordRunnerPid,
@@ -48,6 +48,7 @@ interface PresetFile {
   tenant_id: string;
   detected_mime?: string | null;
   original_object_key: string | null;
+  content_id?: string | null;
 }
 
 /** Write one preset's versions next to the original. The original stays. */
@@ -914,37 +915,15 @@ async function insertVariant(
     durationMs?: number;
   },
 ): Promise<void> {
-  const key = await putReplacingSharedKey(input.sql, input.storage, {
-    tenantId: input.file.tenant_id,
-    fileId: input.file.id,
-    key: assetObjectKey(
-      input.file.tenant_id,
-      input.file.id,
-      variant.version,
-      variant.extension,
-    ),
+  await writeContentAwareVariant(input.sql, input.storage, {
+    file: input.file,
+    presetName: input.preset.name,
+    version: variant.version,
     body: variant.body,
-    contentType: variant.mime,
+    mime: variant.mime,
     extension: variant.extension,
+    width: variant.width,
+    height: variant.height,
+    durationMs: variant.durationMs,
   });
-  await input.sql.run(
-    `INSERT INTO variants (
-      id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height,
-      duration_ms, checksum, status, created_at
-    ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'ready', ?)`,
-    [
-      createId('variant'),
-      input.file.id,
-      variant.version,
-      input.preset.name,
-      key,
-      variant.mime,
-      variant.body.byteLength,
-      variant.width ?? null,
-      variant.height ?? null,
-      variant.durationMs ?? null,
-      sha256(variant.body),
-      nowIso(),
-    ],
-  );
 }

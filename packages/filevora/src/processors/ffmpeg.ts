@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
 import { assertHlsOptions, type VideoHlsOptions } from '../hls/options.js';
-import { putReplacingSharedKey } from '../server/content-ref.js';
+import { writeContentAwareVariant } from '../server/content-variant.js';
 import { claimVariantWrite } from './variant-slot.js';
-import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
+import { nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
 import {
   recordProcessingProgress,
@@ -227,6 +227,7 @@ interface MediaFile {
   tenant_id: string;
   detected_mime: string | null;
   original_object_key: string | null;
+  content_id?: string | null;
 }
 
 /**
@@ -1062,34 +1063,17 @@ async function storeVariant(
     onlyFailed: input.onlyFailed,
   });
   if (!write) return;
-  const id = createId('variant');
-  const key = await putReplacingSharedKey(sql, storage, {
-    tenantId: file.tenant_id,
-    fileId: file.id,
-    key: assetObjectKey(file.tenant_id, file.id, input.name, input.extension),
-    body: input.body,
-    contentType: input.mime,
+  await writeContentAwareVariant(sql, storage, {
+    file,
+    presetName: input.recipeId,
+    version: input.name,
+    body: Buffer.from(input.body),
+    mime: input.mime,
     extension: input.extension,
+    width: input.width,
+    height: input.height,
+    durationMs: input.durationMs,
   });
-  await sql.run(
-    `INSERT INTO variants (
-      id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height, duration_ms, checksum, status, created_at
-    ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'ready', ?)`,
-    [
-      id,
-      file.id,
-      input.name,
-      input.recipeId,
-      key,
-      input.mime,
-      input.body.byteLength,
-      input.width ?? null,
-      input.height ?? null,
-      input.durationMs ?? null,
-      sha256(input.body),
-      nowIso(),
-    ],
-  );
 }
 
 async function runCapture(

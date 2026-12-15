@@ -32,7 +32,7 @@ import {
   HLS_MIME,
   HLS_SUBPATH_RE,
   HLS_VERSION_NAME,
-  hlsObjectKey,
+  contentHlsPackagePrefix,
   hlsPackagePrefix,
   newPackageId,
 } from './keys.js';
@@ -56,6 +56,7 @@ export interface PublishHlsInput {
     tenant_id: string;
     detected_mime: string | null;
     original_object_key: string | null;
+    content_id?: string | null;
   };
   /** Resolved options (operation over config over defaults). */
   options: HlsOptions;
@@ -246,9 +247,17 @@ async function publishPackage(
   input.onTempDir?.(root);
   const outDir = path.join(root, 'out');
   const packageId = newPackageId();
-  const prefix = hlsPackagePrefix(file.tenant_id, file.id, packageId);
-  const keyFor = (subPath: string) =>
-    hlsObjectKey(file.tenant_id, file.id, packageId, subPath);
+  const prefix = file.content_id
+    ? contentHlsPackagePrefix(file.tenant_id, file.content_id, packageId)
+    : hlsPackagePrefix(file.tenant_id, file.id, packageId);
+  const keyFor = (subPath: string) => {
+    if (!HLS_SUBPATH_RE.test(subPath)) {
+      throw fail('INVALID_RECIPE', {
+        message: 'The HLS package path is not allowed.',
+      });
+    }
+    return `${prefix}${subPath}`;
+  };
   // Aborted by the caller's signal or by the first failed segment upload.
   const encodeAbort = new AbortController();
   const forwardAbort = () => encodeAbort.abort();

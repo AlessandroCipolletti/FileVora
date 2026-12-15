@@ -147,6 +147,8 @@ import {
   finalizeContentRelease,
   putReplacingSharedKey,
 } from './content-ref.js';
+import { applyDedupAfterVerify, applyDisclosure } from './dedup.js';
+import type { RequestContext } from './request-context.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import type {
   BatchFileOpResult,
@@ -172,10 +174,10 @@ import type {
   TrashReason,
   TrashStatsReport,
   UploadPartRecord,
-  UploadPolicy,
   Upload,
   UsageReport,
   Visibility,
+  DedupMode,
 } from '../types/index.js';
 import type { FileTransformInput } from '../transform/schema.js';
 import type { DoctorReport } from '../diagnostics/doctor.js';
@@ -204,17 +206,7 @@ import {
   type TelemetrySpan,
 } from '../telemetry/index.js';
 
-export interface RequestContext {
-  principal: Principal;
-  /** Server policy owner. Ignored when absent. Never taken from the browser body. */
-  ownerId?: string;
-  /**
-   * Server-owned upload limits (mime, size, tenant/owner quota).
-   * They narrow the config limits and never widen them. Quota fields:
-   * `tenantQuotaBytes` / `ownerQuotaBytes` — `null` unlimited, `undefined` config fallback.
-   */
-  policy?: UploadPolicy;
-}
+export type { RequestContext } from './request-context.js';
 
 /** Body of `transform`. Validated at runtime with the same rules as `POST /files/:fileId/transform`. */
 export interface TransformRequest {
@@ -307,6 +299,7 @@ export interface CreateUploadInput {
   visibility?: Visibility;
   webhook?: WebhookRequest;
   describe?: boolean;
+  onDuplicate?: DedupMode;
 }
 
 interface FileRow {
@@ -861,6 +854,7 @@ export class FileService {
       describe?: boolean;
       metadata?: Record<string, string>;
       attrs?: Record<string, string>;
+      onDuplicate?: DedupMode;
     },
     ctx: RequestContext,
   ): Promise<DirectUploadGrant> {
@@ -919,7 +913,10 @@ export class FileService {
     );
     const preset = input.preset ?? this.config.defaults.preset;
     if (input.preset) assertKnownPreset(input.preset, this.config.presets);
-    const hostMeta = hostMetadataJson(input.attrs ?? input.metadata);
+    const hostMeta = hostMetadataJson({
+      ...(input.attrs ?? input.metadata ?? {}),
+      ...(input.onDuplicate ? { filevoraOnDuplicate: input.onDuplicate } : {}),
+    });
     const sql = await this.db();
     const reservedOwner = this.quotaOwnerId(ctx);
     await sql.transaction(async () => {
@@ -1057,6 +1054,7 @@ export class FileService {
     input: {
       parts?: Array<{ partNumber: number; etag: string }>;
       describe?: boolean;
+      onDuplicate?: DedupMode;
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
@@ -1101,12 +1099,15 @@ export class FileService {
     input: {
       parts?: Array<{ partNumber: number; etag: string }>;
       describe?: boolean;
+      onDuplicate?: DedupMode;
     },
     ctx: RequestContext,
     probe?: UploadProbe,
   ): Promise<FileRecord> {
     const session = await this.requireSession(sessionId, ctx.principal);
     this.tel.setAttributes({ 'filevora.file.id': session.file_id });
+    const onDuplicate =
+      input.onDuplicate ?? this.dedupOnDuplicateFromMeta(session.metadata_json);
     if (probe) {
       probe.mode = 'direct';
       probe.startedAt = Date.parse(session.created_at);
@@ -1222,6 +1223,21 @@ export class FileService {
         bytes,
       )
     ) {
+      const deduped = await this.runDedupIfConfigured(
+        {
+          fileId: session.file_id,
+          checksum,
+          bytes: bytes.byteLength,
+          detectedMime: detected,
+          tempObjectKey: objectKey,
+          onDuplicate,
+        },
+        ctx,
+      );
+      if (deduped) {
+        await this.bumpUsageCache(ctx.principal.tenantId);
+        return deduped;
+      }
       const queued = await this.enqueuePreset(session.file_id, detected, ctx);
       if (!queued) {
         await this.queueWebhook(session.file_id, ctx, 'upload.completed');
@@ -3139,6 +3155,9 @@ export class FileService {
       metadata = {
         ...metadataObject(input.metadata),
         ...(await this.checkedWebhook(input.webhook)),
+        ...(input.onDuplicate
+          ? { filevoraOnDuplicate: input.onDuplicate }
+          : {}),
       };
     } catch (error) {
       if (isFileSdkError(error)) throw error;
@@ -3261,6 +3280,7 @@ export class FileService {
       describe?: boolean;
       metadata?: Record<string, string>;
       attrs?: Record<string, string>;
+      onDuplicate?: DedupMode;
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
@@ -3307,6 +3327,9 @@ export class FileService {
         JSON.stringify({
           ...hostMetadataRecord(input.attrs ?? input.metadata),
           filevoraSource: 'remote-url',
+          ...(input.onDuplicate
+            ? { filevoraOnDuplicate: input.onDuplicate }
+            : {}),
           ...(await this.checkedWebhook(input.webhook)),
         }),
         now,
@@ -3429,16 +3452,40 @@ export class FileService {
       if (
         await this.acceptOriginal(fileId, objectKey, remote.mime, stored.bytes)
       ) {
-        const row = await (
+        const metaRow = await (
           await this.db()
-        ).get<{ preset: string | null }>(
-          'SELECT preset FROM files WHERE id = ?',
+        ).get<{ preset: string | null; metadata_json: string }>(
+          'SELECT preset, metadata_json FROM files WHERE id = ?',
           [fileId],
         );
+        const onDuplicate = this.dedupOnDuplicateFromMeta(
+          metaRow?.metadata_json ?? '{}',
+        );
+        const deduped = await this.runDedupIfConfigured(
+          {
+            fileId,
+            checksum: stored.checksum ?? '',
+            bytes: stored.bytes,
+            detectedMime: remote.mime,
+            tempObjectKey: objectKey,
+            onDuplicate,
+          },
+          ctx,
+        );
+        if (deduped) {
+          await this.bumpUsageCache(ctx.principal.tenantId);
+          recordUpload(
+            this.tel,
+            { mode: 'url', startedAt: startedAtMs },
+            ctx.principal.tenantId,
+            { bytes: stored.bytes, mime: remote.mime },
+          );
+          return;
+        }
         const willQueueAsync =
           this.config.processing.mode !== 'sync' &&
           presetQueueAction(
-            row?.preset || this.config.defaults.preset,
+            metaRow?.preset || this.config.defaults.preset,
             remote.mime,
             this.config.presets,
           ) !== 'skip';
@@ -3664,6 +3711,7 @@ export class FileService {
       this.config.safety.typeMaxBytes,
       this.config.defaults.maxFileBytes,
     );
+    const onDuplicate = this.dedupOnDuplicateFromMeta(session.metadata_json);
     if (
       await this.acceptOriginal(
         session.file_id,
@@ -3673,6 +3721,21 @@ export class FileService {
         bytes,
       )
     ) {
+      const deduped = await this.runDedupIfConfigured(
+        {
+          fileId: session.file_id,
+          checksum,
+          bytes: stored.bytes,
+          detectedMime: detected,
+          tempObjectKey: session.object_key,
+          onDuplicate,
+        },
+        ctx,
+      );
+      if (deduped) {
+        await this.bumpUsageCache(ctx.principal.tenantId);
+        return deduped;
+      }
       const queued = await this.enqueuePreset(session.file_id, detected, ctx);
       if (!queued)
         await this.queueWebhook(session.file_id, ctx, 'upload.completed');
@@ -3936,6 +3999,7 @@ export class FileService {
       storage,
       parts.map((part) => part.object_key),
     );
+    const onDuplicate = this.dedupOnDuplicateFromMeta(session.metadata_json);
     if (
       await this.acceptOriginal(
         session.file_id,
@@ -3944,6 +4008,21 @@ export class FileService {
         assembled.bytes,
       )
     ) {
+      const deduped = await this.runDedupIfConfigured(
+        {
+          fileId: session.file_id,
+          checksum: assembled.checksum,
+          bytes: assembled.bytes,
+          detectedMime: detected,
+          tempObjectKey: originalKey,
+          onDuplicate,
+        },
+        ctx,
+      );
+      if (deduped) {
+        await this.bumpUsageCache(ctx.principal.tenantId);
+        return deduped;
+      }
       const queued = await this.enqueuePreset(session.file_id, detected, ctx);
       if (!queued)
         await this.queueWebhook(session.file_id, ctx, 'upload.completed');
@@ -5703,6 +5782,7 @@ export class FileService {
       visibility?: Visibility;
       metadata?: Record<string, string>;
       attrs?: Record<string, string>;
+      onDuplicate?: DedupMode;
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
@@ -5742,7 +5822,9 @@ export class FileService {
     const fileId = createId('file');
     this.tel.setAttributes({ 'filevora.file.id': fileId });
     const filename = sanitizeFilename(input.name ?? 'note.txt');
-    const textBytes = new TextEncoder().encode(input.text).byteLength;
+    const encoded = new TextEncoder().encode(input.text);
+    const textBytes = encoded.byteLength;
+    const checksum = sha256(encoded);
     const reservedOwner = this.quotaOwnerId(ctx);
     const sql = await this.db();
     await sql.transaction(async () => {
@@ -5756,17 +5838,21 @@ export class FileService {
           id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
           original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
           pinned, created_at, updated_at, deleted_at, text_content
-        ) VALUES (?, ?, ?, ?, 'text/plain', 'text/plain', ?, NULL, NULL, ?, 'verified', 'ready', NULL, ?, 0, ?, ?, NULL, ?)`,
+        ) VALUES (?, ?, ?, ?, 'text/plain', 'text/plain', ?, ?, NULL, ?, 'verified', 'ready', NULL, ?, 0, ?, ?, NULL, ?)`,
         [
           fileId,
           ctx.principal.tenantId,
           reservedOwner,
           filename,
           textBytes,
+          checksum,
           visibility,
           JSON.stringify({
             ...hostMetadataRecord(input.attrs ?? input.metadata),
             filevoraKind: 'text',
+            ...(input.onDuplicate
+              ? { filevoraOnDuplicate: input.onDuplicate }
+              : {}),
           }),
           now,
           now,
@@ -5778,7 +5864,21 @@ export class FileService {
         fileId,
       ]);
     });
+    const deduped = await this.runDedupIfConfigured(
+      {
+        fileId,
+        checksum,
+        bytes: textBytes,
+        detectedMime: 'text/plain',
+        tempObjectKey: null,
+        onDuplicate: input.onDuplicate,
+        isText: true,
+        textContent: input.text,
+      },
+      ctx,
+    );
     await this.bumpUsageCache(ctx.principal.tenantId);
+    if (deduped) return deduped;
     return this.readFile(fileId, ctx);
   }
 
@@ -6142,6 +6242,73 @@ export class FileService {
       return 'public';
     }
     return 'private';
+  }
+
+  private dedupOnDuplicateFromMeta(raw: string): DedupMode | undefined {
+    const meta = safeMeta(raw);
+    const value = meta.filevoraOnDuplicate;
+    if (value === 'store' || value === 'share' || value === 'return-existing') {
+      return value;
+    }
+    return undefined;
+  }
+
+  private async runDedupIfConfigured(
+    input: {
+      fileId: string;
+      checksum: string;
+      bytes: number;
+      detectedMime: string;
+      tempObjectKey: string | null;
+      onDuplicate?: DedupMode;
+      isText?: boolean;
+      textContent?: string;
+    },
+    ctx: RequestContext,
+  ): Promise<FileRecord | null> {
+    const sql = await this.db();
+    const ownerRow = await sql.get<{ owner_id: string }>(
+      'SELECT owner_id FROM files WHERE id = ?',
+      [input.fileId],
+    );
+    if (!ownerRow) return null;
+    const storage = await this.driver();
+    const dedup = await applyDedupAfterVerify(
+      {
+        sql,
+        storage,
+        config: this.config,
+        ctx,
+        fileId: input.fileId,
+        tenantId: ctx.principal.tenantId,
+        ownerId: ownerRow.owner_id,
+        checksum: input.checksum,
+        bytes: input.bytes,
+        detectedMime: input.detectedMime,
+        tempObjectKey: input.tempObjectKey,
+        onDuplicate: input.onDuplicate,
+        isText: input.isText,
+        textContent: input.textContent,
+      },
+      ctx.authorize,
+    );
+    if (!dedup.handled || !dedup.fileId) return null;
+    if (dedup.enqueueProcessing) {
+      const queued = await this.enqueuePreset(
+        dedup.fileId,
+        input.detectedMime,
+        ctx,
+      );
+      if (!queued) {
+        await this.queueWebhook(dedup.fileId, ctx, 'upload.completed');
+      }
+    } else if (dedup.processingComplete) {
+      await this.queueWebhook(dedup.fileId, ctx, 'upload.completed');
+      await this.queueWebhook(dedup.fileId, ctx, 'processing.completed');
+    }
+    await this.finishDescribe(dedup.fileId);
+    const record = await this.readFile(dedup.fileId, ctx);
+    return applyDisclosure(record, dedup.disclosure);
   }
 
   private async acceptOriginal(

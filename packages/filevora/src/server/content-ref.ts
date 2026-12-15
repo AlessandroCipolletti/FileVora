@@ -534,6 +534,18 @@ export async function putReplacingSharedKey(
     });
     return input.key;
   }
+  // New content-tree slots have no object yet; copy-aside would read a missing key.
+  if (isContentTreeObjectKey(input.key)) {
+    const existing = await storage.headObject(input.key);
+    if (!existing) {
+      await storage.putObject({
+        key: input.key,
+        body: input.body,
+        contentType: input.contentType,
+      });
+      return input.key;
+    }
+  }
   const prepared = await prepareSharedReplace(sql, storage, {
     tenantId: input.tenantId,
     fileId: input.fileId,

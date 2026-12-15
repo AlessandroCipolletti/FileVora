@@ -10,7 +10,7 @@ todos:
     status: completed
   - id: step-03
     content: "dedup.mode / onDuplicate share and return-existing on all create paths"
-    status: pending
+    status: completed
   - id: step-04
     content: "Owner-only instant upload and browser computeChecksum"
     status: pending

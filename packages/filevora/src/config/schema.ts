@@ -185,6 +185,16 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    dedup: z
+      .object({
+        mode: z.enum(['off', 'share', 'return-existing']).optional(),
+        scope: z.enum(['owner', 'tenant']).optional(),
+        instantUpload: z.boolean().optional(),
+        discloseToUploader: z.boolean().optional(),
+        reuseDescriptions: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
     usage: z
       .object({
         /** Redis TTL for GET /usage. Default 30. `0` disables the cache. */
@@ -455,6 +465,11 @@ const envShape = {
   FILEVORA_CLEANUP_INTERVAL_MINUTES: byteString.optional(),
   FILEVORA_TRASH_ENABLED: boolString.optional(),
   FILEVORA_TRASH_RETENTION_DAYS: byteString.optional(),
+  FILEVORA_DEDUP_MODE: z.enum(['off', 'share', 'return-existing']).optional(),
+  FILEVORA_DEDUP_SCOPE: z.enum(['owner', 'tenant']).optional(),
+  FILEVORA_DEDUP_INSTANT_UPLOAD: boolString.optional(),
+  FILEVORA_DEDUP_DISCLOSE: boolString.optional(),
+  FILEVORA_DEDUP_REUSE_DESCRIPTIONS: boolString.optional(),
   FILEVORA_USAGE_CACHE_TTL_SECONDS: byteString.optional(),
   FILEVORA_JOB_HISTORY_DAYS: byteString.optional(),
   FILEVORA_JOB_FAILED_RETENTION_DAYS: byteString.optional(),
@@ -678,6 +693,20 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_TRASH_RETENTION_DAYS: {
     option: 'trash.retentionDays',
     default: 30,
+  },
+  FILEVORA_DEDUP_MODE: { option: 'dedup.mode', default: 'off' },
+  FILEVORA_DEDUP_SCOPE: { option: 'dedup.scope', default: 'owner' },
+  FILEVORA_DEDUP_INSTANT_UPLOAD: {
+    option: 'dedup.instantUpload',
+    default: false,
+  },
+  FILEVORA_DEDUP_DISCLOSE: {
+    option: 'dedup.discloseToUploader',
+    default: false,
+  },
+  FILEVORA_DEDUP_REUSE_DESCRIPTIONS: {
+    option: 'dedup.reuseDescriptions',
+    default: true,
   },
   FILEVORA_USAGE_CACHE_TTL_SECONDS: {
     option: 'usage.cacheTtlSeconds',

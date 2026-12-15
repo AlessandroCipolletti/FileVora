@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fail } from '../errors/error.js';
-import { assetObjectKey, createId, nowIso, sha256 } from '../ids.js';
-import { putReplacingSharedKey } from '../server/content-ref.js';
+import { nowIso } from '../ids.js';
+import { writeContentAwareVariant } from '../server/content-variant.js';
 import { claimVariantWrite } from './variant-slot.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { ExifMode } from '../safety/exif.js';
@@ -24,6 +24,7 @@ interface ImageFile {
   tenant_id: string;
   detected_mime: string | null;
   original_object_key: string | null;
+  content_id?: string | null;
 }
 
 /**
@@ -149,32 +150,16 @@ async function publishImageFromPath(
         return { body: output, info: await sharp(output).metadata() };
       },
     );
-    const id = createId('variant');
-    const key = await putReplacingSharedKey(sql, storage, {
-      tenantId: file.tenant_id,
-      fileId: file.id,
-      key: assetObjectKey(file.tenant_id, file.id, target.name, 'webp'),
+    await writeContentAwareVariant(sql, storage, {
+      file,
+      presetName: 'web-optimized',
+      version: target.name,
       body,
-      contentType: 'image/webp',
+      mime: 'image/webp',
       extension: 'webp',
+      width: info.width,
+      height: info.height,
     });
-    await sql.run(
-      `INSERT INTO variants (
-        id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height,
-        duration_ms, checksum, status, created_at
-      ) VALUES (?, ?, ?, 'web-optimized', 1, ?, 'image/webp', ?, ?, ?, NULL, ?, 'ready', ?)`,
-      [
-        id,
-        file.id,
-        target.name,
-        key,
-        body.byteLength,
-        info.width ?? null,
-        info.height ?? null,
-        sha256(body),
-        nowIso(),
-      ],
-    );
     names.push(target.name);
     if (target.name === 'optimized') await afterVariant?.('optimized');
   }

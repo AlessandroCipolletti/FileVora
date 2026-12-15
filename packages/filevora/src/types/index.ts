@@ -259,6 +259,11 @@ export interface FileRecord {
   variants: FileVariant[];
   /** Same file in the shared agent shape. */
   info?: FileInfo;
+  /** Set when dedup disclosure allows it (ADR 0039). */
+  deduplicated?: boolean;
+  dedupOutcome?: DedupOutcome;
+  /** Existing file id when `dedupOutcome` is `returned-existing` and readable. */
+  duplicateOf?: string;
 }
 
 export interface UploadPartRecord {
@@ -403,12 +408,19 @@ export interface DeliveryResult {
   info?: FileInfo;
 }
 
+export type DedupMode = 'store' | 'share' | 'return-existing';
+export type DedupOutcome = 'shared' | 'returned-existing' | 'stored';
+
 export interface UploadPolicy {
   /** Server-side owner. Ignored when it disagrees with the authenticated principal. */
   ownerId?: string;
   maxFileBytes?: number;
   allowedMimeTypes?: string[];
   preset?: string;
+  /** Forces dedup behavior for this upload. `off` means store. */
+  dedup?: 'off' | DedupMode;
+  /** Rejects the resolved dedup mode when listed. */
+  dedupForbid?: Array<'store' | 'share' | 'return-existing'>;
   /**
    * Per-tenant storage quota in bytes (originals + pending).
    * `null` = unlimited for this tenant; `undefined` = fall back to

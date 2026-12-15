@@ -16,6 +16,7 @@ export async function uploadPng(
   opts: {
     filename?: string;
     preset?: string;
+    onDuplicate?: 'store' | 'share' | 'return-existing';
   } = {},
 ) {
   const body = PNG;
@@ -25,6 +26,7 @@ export async function uploadPng(
       mimeType: 'image/png',
       bytes: body.byteLength,
       ...(opts.preset ? { preset: opts.preset } : {}),
+      ...(opts.onDuplicate ? { onDuplicate: opts.onDuplicate } : {}),
     },
     { principal },
   );

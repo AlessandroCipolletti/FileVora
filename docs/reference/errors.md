@@ -9,6 +9,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | --- | --- | --- |
 | [`CANCELLED`](../errors/CANCELLED.md) | 409 | no |
 | [`CHECKSUM_MISMATCH`](../errors/CHECKSUM_MISMATCH.md) | 422 | no |
+| [`DEDUP_NOT_ALLOWED`](../errors/DEDUP_NOT_ALLOWED.md) | 403 | no |
 | [`DELIVERY_BAD_SIGNATURE`](../errors/DELIVERY_BAD_SIGNATURE.md) | 403 | no |
 | [`DELIVERY_EXPIRED`](../errors/DELIVERY_EXPIRED.md) | 403 | no |
 | [`DELIVERY_IP_DENIED`](../errors/DELIVERY_IP_DENIED.md) | 403 | no |

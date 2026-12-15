@@ -72,6 +72,11 @@ Every server configuration environment variable maps 1:1 to a `FilesOptions` pat
 | `FILEVORA_CLEANUP_INTERVAL_MINUTES` | `retention.cleanupIntervalMinutes` | `60` | `stable` |
 | `FILEVORA_TRASH_ENABLED` | `trash.enabled` | `false` | `stable` |
 | `FILEVORA_TRASH_RETENTION_DAYS` | `trash.retentionDays` | `30` | `stable` |
+| `FILEVORA_DEDUP_MODE` | `dedup.mode` | `off` | `stable` |
+| `FILEVORA_DEDUP_SCOPE` | `dedup.scope` | `owner` | `stable` |
+| `FILEVORA_DEDUP_INSTANT_UPLOAD` | `dedup.instantUpload` | `false` | `stable` |
+| `FILEVORA_DEDUP_DISCLOSE` | `dedup.discloseToUploader` | `false` | `stable` |
+| `FILEVORA_DEDUP_REUSE_DESCRIPTIONS` | `dedup.reuseDescriptions` | `true` | `stable` |
 | `FILEVORA_USAGE_CACHE_TTL_SECONDS` | `usage.cacheTtlSeconds` | `30` | `stable` |
 | `FILEVORA_JOB_HISTORY_DAYS` | `jobs.historyDays` | `30` | `stable` |
 | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `jobs.failedRetentionDays` | `7` | `stable` |
