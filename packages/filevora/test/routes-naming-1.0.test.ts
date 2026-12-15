@@ -109,6 +109,7 @@ test('route ordering: HLS routes do not collide with /content/:token or /public/
             'openHlsPrivate',
             'openHlsPublic',
             'openOriginal',
+            'openArchiveStream',
             'openPublic',
           ].includes(prop) &&
           typeof value === 'function'
@@ -143,6 +144,9 @@ test('route ordering: HLS routes do not collide with /content/:token or /public/
     // A malformed HLS path never reaches /content/:token.
     assert.deepEqual((await route('/content/hls/short/master.m3u8')).seen, []);
     assert.deepEqual((await route(`/content/${token}`)).seen, ['openOriginal']);
+    assert.deepEqual((await route(`/content/archive/${token}`)).seen, [
+      'openArchiveStream',
+    ]);
     assert.deepEqual((await route('/public/f/hls/master.m3u8')).seen, [
       'openHlsPublic',
     ]);

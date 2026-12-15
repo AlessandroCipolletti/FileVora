@@ -76,6 +76,8 @@ export const TELEMETRY_OPERATIONS = [
   'bulk.libraryHidden',
   'bulk.reprocess',
   'bulk.read',
+  'archive.create',
+  'archive.read',
 ] as const;
 
 export type TelemetryOperation = (typeof TELEMETRY_OPERATIONS)[number];

@@ -190,8 +190,27 @@ import {
   linkBulkRunJob,
   updateBulkRunReport,
 } from '../bulk/store.js';
+import { mintArchiveGrant } from '../archive/mint.js';
+import {
+  openArchiveZipStream,
+  type OpenedArchiveStream,
+} from '../archive/stream.js';
+import {
+  createMemoryArchiveStreamLimiter,
+  createRedisArchiveStreamLimiter,
+  type ArchiveStreamLimiter,
+} from '../archive/stream-limit.js';
+import { assertArchiveOperationAuthorized } from '../archive/authorize.js';
+import {
+  getArchiveRow,
+  parseArchiveItems,
+  parseArchiveSkipped,
+} from '../archive/store.js';
 import type {
   BatchFileOpResult,
+  ArchiveCreateInput,
+  ArchiveGrant,
+  ArchiveStatusReport,
   BulkInput,
   BulkJobRef,
   BulkResult,
@@ -525,6 +544,7 @@ export class FileService {
   private remoteStops = new Set<AbortController>();
   /** In-flight URL imports; `close()` waits for them after aborting. */
   private remoteTasks = new Set<Promise<void>>();
+  private archiveStreamLimiter: ArchiveStreamLimiter | undefined;
 
   constructor(readonly config: ResolvedConfig) {}
 
@@ -606,6 +626,16 @@ export class FileService {
     if (this.config.signingSecrets.length > 0)
       return this.config.signingSecrets;
     return [this.secretFor()];
+  }
+
+  private archiveLimiter(): ArchiveStreamLimiter {
+    if (this.archiveStreamLimiter) return this.archiveStreamLimiter;
+    const max = this.config.archive.maxConcurrentPerTenant;
+    const redisUrl = this.config.queue.redisUrl;
+    this.archiveStreamLimiter = redisUrl
+      ? createRedisArchiveStreamLimiter({ url: redisUrl, maxConcurrent: max })
+      : createMemoryArchiveStreamLimiter(max);
+    return this.archiveStreamLimiter;
   }
 
   private freshSalt(): string {
@@ -767,6 +797,8 @@ export class FileService {
     this.sql = undefined;
     await this.storage?.close?.();
     this.storage = undefined;
+    await this.archiveStreamLimiter?.close();
+    this.archiveStreamLimiter = undefined;
     await closeProcessingQueue({
       env: this.config.env,
       scope: queueScope(this.config),
@@ -5176,6 +5208,75 @@ export class FileService {
       }
       const report = JSON.parse(row.report_json) as BulkResult;
       return { ...report, bulkId: row.id, operation: row.operation };
+    });
+  }
+
+  async createArchive(
+    input: ArchiveCreateInput & { baseUrl?: string },
+    ctx: RequestContext,
+  ): Promise<ArchiveGrant> {
+    return this.traced(ctx, 'archive.create', {}, async () => {
+      const baseUrl =
+        input.baseUrl ?? this.config.publicBaseUrl ?? 'http://127.0.0.1';
+      const sql = await this.db();
+      return mintArchiveGrant({
+        config: this.config,
+        sql,
+        ctx,
+        body: input,
+        listIds: (query) => this.listFileIds(query, ctx),
+        signingSecret: this.signingKeys()[0] ?? '',
+        baseUrl,
+      });
+    });
+  }
+
+  async getArchive(
+    archiveId: string,
+    ctx: RequestContext,
+  ): Promise<ArchiveStatusReport> {
+    return this.traced(
+      ctx,
+      'archive.read',
+      { 'filevora.count': 1 },
+      async () => {
+        await assertArchiveOperationAuthorized(ctx, 'archive.read');
+        const sql = await this.db();
+        const row = await getArchiveRow(sql, archiveId, ctx.principal.tenantId);
+        if (!row) throw fail('NOT_FOUND', { message: 'Archive not found.' });
+        const items = parseArchiveItems(row.items_json);
+        return {
+          archiveId: row.id,
+          status: row.status,
+          mode: row.mode,
+          filename: row.filename,
+          fileCount: items.length,
+          totalBytes: row.total_bytes,
+          skipped: parseArchiveSkipped(row.skipped_json),
+          expiresAt: row.expires_at,
+          createdAt: row.created_at,
+        };
+      },
+    );
+  }
+
+  async openArchiveStream(
+    token: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<OpenedArchiveStream> {
+    const sql = await this.db();
+    const storage = await this.driver();
+    return openArchiveZipStream({
+      token,
+      signingSecrets: this.signingKeys(),
+      sql,
+      storage,
+      limiter: this.archiveLimiter(),
+      principalFromRow: (tenantId, principalId) => ({
+        principal: { id: principalId, tenantId },
+      }),
+      touchFileAccess: (fileId) => this.touchAccess(fileId),
+      signal: options.signal,
     });
   }
 

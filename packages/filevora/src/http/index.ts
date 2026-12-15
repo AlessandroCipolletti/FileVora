@@ -1,4 +1,6 @@
+import { Readable } from 'node:stream';
 import { createRequestId, fail, isFileSdkError } from '../errors/error.js';
+import { safeDownloadName } from '../security/delivery.js';
 import type { Files, TransformRequest } from '../server/index.js';
 import { parseListSearchParams } from '../server/list-query.js';
 import { statusClass } from '../telemetry/attributes.js';
@@ -217,6 +219,31 @@ export function createFilesHandler(
         }
       }
       const content = HTTP_ROUTES.find((route) => route.name === 'content');
+      if (
+        content &&
+        request.method === content.method &&
+        pathname.startsWith('/content/archive/')
+      ) {
+        const token = decodeURIComponent(
+          pathname.slice('/content/archive/'.length),
+        );
+        if (!token || token.includes('/') || url.search) {
+          throw fail('NOT_FOUND', { requestId });
+        }
+        if (!tel.active) {
+          return await sendArchive(options.files, token, request, requestId);
+        }
+        setRoute('archive-content');
+        delivery = 'content';
+        return delivered(
+          tel,
+          'content',
+          request,
+          await served(tel, 'archive-content', 'content', null, () =>
+            sendArchive(options.files, token, request, requestId),
+          ),
+        );
+      }
       if (
         content &&
         request.method === content.method &&
@@ -1201,6 +1228,29 @@ async function dispatch(
     return json(delivery, 200, requestId);
   }
   throw fail('NOT_FOUND', { requestId });
+}
+
+async function sendArchive(
+  files: Files,
+  token: string,
+  request: Request,
+  requestId: string,
+): Promise<Response> {
+  const opened = await files.openArchiveStream(token, {
+    signal: request.signal,
+  });
+  const filename = safeDownloadName(opened.filename);
+  const encoded = encodeURIComponent(filename);
+  const headers = new Headers({
+    'content-type': 'application/zip',
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+    'content-disposition': `attachment; filename*=UTF-8''${encoded}`,
+    'content-length': String(opened.contentLength),
+    'x-request-id': requestId,
+  });
+  const body = Readable.toWeb(opened.stream) as ReadableStream;
+  return new Response(body, { status: 200, headers });
 }
 
 async function sendContent(

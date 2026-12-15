@@ -729,6 +729,39 @@ export interface ArchiveGrant {
   mode: ArchiveMode;
 }
 
+/** Per-file or per-kind version selector for archives (1.8.0). */
+export type ArchiveVersionInput =
+  string | Partial<Record<FileKind | 'default', string>>;
+
+/** Input for `files.createArchive` (1.8.0). */
+export interface ArchiveCreateInput {
+  fileIds?: string[];
+  filter?: BulkListFilter;
+  expectedCount?: number;
+  allowAll?: boolean;
+  version?: ArchiveVersionInput;
+  strictVersion?: boolean;
+  naming?: 'original' | 'id';
+  folders?: 'none' | 'kind' | 'date';
+  includeManifest?: boolean;
+  filename?: string;
+  mode?: ArchiveMode;
+  expiresInSeconds?: number;
+}
+
+/** Archive row summary from `files.getArchive` (1.8.0). */
+export interface ArchiveStatusReport {
+  archiveId: string;
+  status: ArchiveStatus;
+  mode: ArchiveMode;
+  filename: string;
+  fileCount: number;
+  totalBytes: number;
+  skipped: ArchiveSkipped[];
+  expiresAt: string;
+  createdAt: string;
+}
+
 /**
  * Optional batch authorization for bulk/archive (1.8.0). Wired on HTTP handler
  * options in a later step; declared here for SDK types.
