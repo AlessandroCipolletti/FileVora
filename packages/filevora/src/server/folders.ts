@@ -201,8 +201,9 @@ function toFolderRecord(row: FolderRow): FolderRecord {
 }
 
 /**
- * Null `parent_id` is not equal to NULL. Bind `parentId` twice so two root
- * folders cannot share a name on SQLite, Postgres, and MySQL.
+ * Null `parent_id` is not equal to NULL. A bound NULL in `(? IS NULL …)`
+ * has no type on Postgres (`42P18`), so the root and a folder parent are
+ * two statements. Two root folders still cannot share a name.
  */
 async function assertSiblingNameFree(
   sql: Sql,
@@ -211,12 +212,18 @@ async function assertSiblingNameFree(
   name: string,
   excludeId: string,
 ): Promise<void> {
+  const parentClause =
+    parentId === null ? 'parent_id IS NULL' : 'parent_id = ?';
+  const params =
+    parentId === null
+      ? [tenantId, name, excludeId]
+      : [tenantId, name, parentId, excludeId];
   const row = await sql.get<{ id: string }>(
     `SELECT id FROM filevora_folders
      WHERE tenant_id = ? AND name = ?
-       AND ((? IS NULL AND parent_id IS NULL) OR parent_id = ?)
+       AND ${parentClause}
        AND id <> ?`,
-    [tenantId, name, parentId, parentId, excludeId],
+    params,
   );
   if (row) throw fail('FOLDER_NAME_TAKEN');
 }

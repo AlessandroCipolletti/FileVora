@@ -298,7 +298,7 @@ export function parseListQuery(
   const checksum = parseChecksumFilter(input.checksum);
   const parent = parseParentToken(
     input.parent,
-    config.defaults?.folders === true,
+    config?.defaults?.folders === true,
   );
   return {
     limit,
