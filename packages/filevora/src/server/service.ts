@@ -153,6 +153,7 @@ import {
   applyInstantDedupOnCreate,
   canReadFile,
   type DedupApplyResult,
+  willSkipQuotaForReturnExistingDedup,
 } from './dedup.js';
 import {
   filterReadableFileIds,
@@ -1215,12 +1216,22 @@ export class FileService {
     const now = nowIso();
     const checksum = sha256(bytes);
     const sql = await this.db();
+    const skipQuota = await this.shouldSkipQuotaForReturnExisting(ctx, sql, {
+      fileId: session.file_id,
+      ownerId: session.owner_id,
+      checksum,
+      bytes: bytes.byteLength,
+      detectedMime: detected,
+      onDuplicate,
+    });
     await sql.transaction(async () => {
-      await this.assertQuota(ctx, bytes.byteLength, {
-        sql,
-        excludeFileId: session.file_id,
-        mode: 'direct',
-      });
+      if (!skipQuota) {
+        await this.assertQuota(ctx, bytes.byteLength, {
+          sql,
+          excludeFileId: session.file_id,
+          mode: 'direct',
+        });
+      }
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
         [detected, bytes.byteLength, checksum, objectKey, now, session.file_id],
@@ -3468,12 +3479,29 @@ export class FileService {
       );
       const now = nowIso();
       const sql = await this.db();
+      const metaRow = await sql.get<{
+        owner_id: string;
+        metadata_json: string;
+      }>('SELECT owner_id, metadata_json FROM files WHERE id = ?', [fileId]);
+      const onDuplicate = this.dedupOnDuplicateFromMeta(
+        metaRow?.metadata_json ?? '{}',
+      );
+      const skipQuota = await this.shouldSkipQuotaForReturnExisting(ctx, sql, {
+        fileId,
+        ownerId: metaRow?.owner_id ?? this.quotaOwnerId(ctx),
+        checksum: stored.checksum ?? '',
+        bytes: stored.bytes,
+        detectedMime: remote.mime,
+        onDuplicate,
+      });
       await sql.transaction(async () => {
-        await this.assertQuota(ctx, stored.bytes, {
-          sql,
-          excludeFileId: fileId,
-          mode: 'url',
-        });
+        if (!skipQuota) {
+          await this.assertQuota(ctx, stored.bytes, {
+            sql,
+            excludeFileId: fileId,
+            mode: 'url',
+          });
+        }
         await sql.run(
           `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
            updated_at = ? WHERE id = ?`,
@@ -3483,14 +3511,11 @@ export class FileService {
       if (
         await this.acceptOriginal(fileId, objectKey, remote.mime, stored.bytes)
       ) {
-        const metaRow = await (
+        const presetRow = await (
           await this.db()
-        ).get<{ preset: string | null; metadata_json: string }>(
-          'SELECT preset, metadata_json FROM files WHERE id = ?',
+        ).get<{ preset: string | null }>(
+          'SELECT preset FROM files WHERE id = ?',
           [fileId],
-        );
-        const onDuplicate = this.dedupOnDuplicateFromMeta(
-          metaRow?.metadata_json ?? '{}',
         );
         const deduped = await this.runDedupIfConfigured(
           {
@@ -3516,7 +3541,7 @@ export class FileService {
         const willQueueAsync =
           this.config.processing.mode !== 'sync' &&
           presetQueueAction(
-            metaRow?.preset || this.config.defaults.preset,
+            presetRow?.preset || this.config.defaults.preset,
             remote.mime,
             this.config.presets,
           ) !== 'skip';
@@ -3708,14 +3733,25 @@ export class FileService {
     });
     if (input.checksum && input.checksum.toLowerCase() !== checksum)
       throw fail('CHECKSUM_MISMATCH');
+    const onDuplicate = this.dedupOnDuplicateFromMeta(session.metadata_json);
     const now = nowIso();
     const sql = await this.db();
+    const skipQuota = await this.shouldSkipQuotaForReturnExisting(ctx, sql, {
+      fileId: session.file_id,
+      ownerId: session.owner_id,
+      checksum,
+      bytes: stored.bytes,
+      detectedMime: detected,
+      onDuplicate,
+    });
     await sql.transaction(async () => {
-      await this.assertQuota(ctx, stored.bytes, {
-        sql,
-        excludeFileId: session.file_id,
-        mode: 'direct',
-      });
+      if (!skipQuota) {
+        await this.assertQuota(ctx, stored.bytes, {
+          sql,
+          excludeFileId: session.file_id,
+          mode: 'direct',
+        });
+      }
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?, upload_state = 'verified', updated_at = ? WHERE id = ?`,
         [
@@ -3742,7 +3778,6 @@ export class FileService {
       this.config.safety.typeMaxBytes,
       this.config.defaults.maxFileBytes,
     );
-    const onDuplicate = this.dedupOnDuplicateFromMeta(session.metadata_json);
     if (
       await this.acceptOriginal(
         session.file_id,
@@ -3999,13 +4034,24 @@ export class FileService {
         return result;
       },
     );
+    const onDuplicate = this.dedupOnDuplicateFromMeta(session.metadata_json);
     const now = nowIso();
+    const skipQuota = await this.shouldSkipQuotaForReturnExisting(ctx, sql, {
+      fileId: session.file_id,
+      ownerId: session.owner_id,
+      checksum: assembled.checksum,
+      bytes: assembled.bytes,
+      detectedMime: detected,
+      onDuplicate,
+    });
     await sql.transaction(async () => {
-      await this.assertQuota(ctx, assembled.bytes, {
-        sql,
-        excludeFileId: session.file_id,
-        mode: 'chunked',
-      });
+      if (!skipQuota) {
+        await this.assertQuota(ctx, assembled.bytes, {
+          sql,
+          excludeFileId: session.file_id,
+          mode: 'chunked',
+        });
+      }
       await sql.run(
         `UPDATE files SET detected_mime = ?, bytes = ?, checksum = ?, original_object_key = ?,
          upload_state = 'verified', updated_at = ? WHERE id = ?`,
@@ -4030,7 +4076,6 @@ export class FileService {
       storage,
       parts.map((part) => part.object_key),
     );
-    const onDuplicate = this.dedupOnDuplicateFromMeta(session.metadata_json);
     if (
       await this.acceptOriginal(
         session.file_id,
@@ -5934,12 +5979,22 @@ export class FileService {
     const checksum = sha256(encoded);
     const reservedOwner = this.quotaOwnerId(ctx);
     const sql = await this.db();
+    const skipQuota = await this.shouldSkipQuotaForReturnExisting(ctx, sql, {
+      fileId,
+      ownerId: reservedOwner,
+      checksum,
+      bytes: textBytes,
+      detectedMime: 'text/plain',
+      onDuplicate: input.onDuplicate,
+    });
     await sql.transaction(async () => {
-      await this.assertQuota(ctx, textBytes, {
-        sql,
-        ownerId: reservedOwner,
-        mode: 'text',
-      });
+      if (!skipQuota) {
+        await this.assertQuota(ctx, textBytes, {
+          sql,
+          ownerId: reservedOwner,
+          mode: 'text',
+        });
+      }
       await sql.run(
         `INSERT INTO files (
           id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
@@ -6339,6 +6394,35 @@ export class FileService {
       }
       throw error;
     }
+  }
+
+  private async shouldSkipQuotaForReturnExisting(
+    ctx: RequestContext,
+    sql: Sql,
+    input: {
+      fileId: string;
+      ownerId: string;
+      checksum: string;
+      bytes: number;
+      detectedMime: string;
+      onDuplicate?: DedupMode;
+    },
+  ): Promise<boolean> {
+    return willSkipQuotaForReturnExistingDedup(
+      sql,
+      this.config,
+      ctx,
+      {
+        fileId: input.fileId,
+        tenantId: ctx.principal.tenantId,
+        ownerId: input.ownerId,
+        checksum: input.checksum,
+        bytes: input.bytes,
+        detectedMime: input.detectedMime,
+        onDuplicate: input.onDuplicate,
+      },
+      ctx.authorize,
+    );
   }
 
   private resolveVisibility(requested: Visibility | undefined): Visibility {

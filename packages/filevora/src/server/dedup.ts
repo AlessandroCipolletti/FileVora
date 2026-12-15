@@ -576,6 +576,38 @@ async function findReturnableFile(
   return undefined;
 }
 
+/** When true, completing this upload returns an existing file and needs no new quota. */
+export async function willSkipQuotaForReturnExistingDedup(
+  sql: Sql,
+  config: ResolvedConfig,
+  ctx: RequestContext,
+  input: {
+    fileId: string;
+    tenantId: string;
+    ownerId: string;
+    checksum: string;
+    bytes: number;
+    detectedMime: string;
+    onDuplicate?: DedupMode;
+  },
+  authorize?: AuthorizeFn,
+): Promise<boolean> {
+  const mode = resolveDedupMode(config, ctx.policy, input.onDuplicate);
+  if (mode !== 'return-existing') return false;
+  const existing = await findReturnableFile(sql, {
+    tenantId: input.tenantId,
+    ownerId: input.ownerId,
+    checksum: input.checksum.toLowerCase(),
+    bytes: input.bytes,
+    detectedMime: input.detectedMime,
+    excludeFileId: input.fileId,
+    scope: config.dedup.scope,
+    ctx,
+    authorize,
+  });
+  return Boolean(existing);
+}
+
 export type DedupTelemetryOutcome = 'shared' | 'returned-existing' | 'instant';
 
 export interface DedupApplyResult {
@@ -692,6 +724,15 @@ export async function applyDedupAfterVerify(
     input.bytes,
     input.detectedMime,
   );
+  if (!existing) {
+    const identityConflict = await input.sql.get<{ id: string }>(
+      `SELECT id FROM filevora_contents
+       WHERE tenant_id = ? AND checksum = ? AND bytes = ?
+       LIMIT 1`,
+      [input.tenantId, input.checksum, input.bytes],
+    );
+    if (identityConflict) return { handled: false };
+  }
   const reusable =
     existing &&
     (await contentReusableForScope(

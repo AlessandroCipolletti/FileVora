@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createS3Storage } from '../dist/storage/s3.js';
 import type { Files } from '../dist/server/index.js';
-import { PNG, uploadPng } from './trash-helpers.ts';
+import { isDeduplicatedCreateUpload } from '../dist/types/index.js';
+import { PNG, expectRejectsCode, uploadPng } from './trash-helpers.ts';
 import { startLocalStack } from './local-stack.ts';
 
 const tenant = 'tenant-a';
@@ -16,6 +18,8 @@ async function openService(dedup: {
   mode: 'return-existing' | 'share';
   scope?: 'owner' | 'tenant';
   discloseToUploader?: boolean;
+  instantUpload?: boolean;
+  tenantQuotaBytes?: number;
 }) {
   const dir = mkdtempSync(path.join(tmpdir(), 'filevora-dedup-return-'));
   const stack = await startLocalStack(dir, {
@@ -23,7 +27,11 @@ async function openService(dedup: {
       mode: dedup.mode,
       scope: dedup.scope ?? 'owner',
       discloseToUploader: dedup.discloseToUploader ?? false,
+      instantUpload: dedup.instantUpload,
     },
+    defaults: dedup.tenantQuotaBytes
+      ? { tenantQuotaBytes: dedup.tenantQuotaBytes }
+      : undefined,
     processing: { mode: 'sync', spawn: 'never' },
   });
   const storage = createS3Storage(stack.files.config.storage.s3);
@@ -40,6 +48,42 @@ async function closeService(opened: {
   await opened.stack.closeEmulator();
   rmSync(opened.dir, { recursive: true, force: true });
 }
+
+test('instant return-existing at tenant quota does not require a second file slot', async () => {
+  const opened = await openService({
+    mode: 'return-existing',
+    instantUpload: true,
+    tenantQuotaBytes: PNG.byteLength,
+  });
+  try {
+    const first = await uploadPng(opened.files, ownerA);
+    await expectRejectsCode(
+      opened.files.createUpload(
+        {
+          filename: 'blocked.png',
+          mimeType: 'image/png',
+          bytes: PNG.byteLength,
+        },
+        { principal: ownerA },
+      ),
+      'QUOTA_EXCEEDED',
+    );
+    const instant = await opened.files.createUpload(
+      {
+        filename: 'again.png',
+        mimeType: 'image/png',
+        bytes: PNG.byteLength,
+        checksum: createHash('sha256').update(PNG).digest('hex'),
+        onDuplicate: 'return-existing',
+      },
+      { principal: ownerA },
+    );
+    assert.ok(isDeduplicatedCreateUpload(instant));
+    assert.equal(instant.file.id, first.id);
+  } finally {
+    await closeService(opened);
+  }
+});
 
 test('return-existing gives the same file id for the same owner', async () => {
   const opened = await openService({ mode: 'return-existing' });

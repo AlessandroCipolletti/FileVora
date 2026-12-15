@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Dedup:** Same checksum and bytes with a different detected MIME no longer trips a unique constraint on `filevora_contents`; the upload stores without sharing (`content_id` null), per ADR 0039.
+- **Dedup:** `return-existing` completion skips quota when an existing readable file will be returned (instant upload already did; chunked, direct, URL, and text paths now match).
+
+### Added
+
+- Tests covering cross-tenant isolation, MIME identity, description reuse on share, and tenant-quota instant `return-existing` (`dedup-privacy.test.ts`, `dedup-descriptions.test.ts`).
+
 ## 1.7.0 - 2026-12-15
 
 ### Added
