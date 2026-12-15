@@ -3906,6 +3906,11 @@ export class FileService {
           originalKey: session.object_key ?? '',
         });
       }
+      await this.runVerifiedUploadPlaceholder(session.file_id, {
+        detectedMime: detected,
+        bytes: stored.bytes,
+        originalKey: session.object_key ?? '',
+      });
       const queued = await this.enqueuePreset(session.file_id, detected, ctx);
       if (!queued)
         await this.queueWebhook(session.file_id, ctx, 'upload.completed');
@@ -4210,6 +4215,11 @@ export class FileService {
           originalKey,
         });
       }
+      await this.runVerifiedUploadPlaceholder(session.file_id, {
+        detectedMime: detected,
+        bytes: assembled.bytes,
+        originalKey,
+      });
       const queued = await this.enqueuePreset(session.file_id, detected, ctx);
       if (!queued)
         await this.queueWebhook(session.file_id, ctx, 'upload.completed');
@@ -7205,6 +7215,49 @@ export class FileService {
     return this.readFileAfterVerifiedUpload(fileId, ctx, inline);
   }
 
+  private async runVerifiedUploadPlaceholder(
+    fileId: string,
+    inline: {
+      detectedMime: string;
+      bytes: number;
+      originalKey: string;
+    },
+  ): Promise<Placeholder | null | undefined> {
+    if (!this.config.placeholders.enabled) return undefined;
+    const sql = await this.db();
+    const row = await sql.get<{
+      id: string;
+      tenant_id: string;
+      detected_mime: string | null;
+      original_object_key: string | null;
+      content_id: string | null;
+    }>(
+      `SELECT id, tenant_id, detected_mime, original_object_key, content_id
+       FROM files WHERE id = ?`,
+      [fileId],
+    );
+    if (!row) return undefined;
+    const placeholder = await tryInlineImagePlaceholder({
+      sql,
+      storage: await this.driver(),
+      config: this.config,
+      file: {
+        id: row.id,
+        tenant_id: row.tenant_id,
+        detected_mime: inline.detectedMime,
+        original_object_key: row.original_object_key ?? inline.originalKey,
+        content_id: row.content_id,
+      },
+      bytes: inline.bytes,
+    }).catch(() => null);
+    if (placeholder && row.content_id) {
+      void recordProgressPlaceholder(fileId, placeholder).catch(
+        () => undefined,
+      );
+    }
+    return placeholder;
+  }
+
   private async readFileAfterVerifiedUpload(
     fileId: string,
     ctx: RequestContext,
@@ -7214,41 +7267,9 @@ export class FileService {
       originalKey: string;
     },
   ): Promise<FileRecord> {
-    let placeholder: Placeholder | null | undefined;
-    if (inline && this.config.placeholders.enabled) {
-      const sql = await this.db();
-      const row = await sql.get<{
-        id: string;
-        tenant_id: string;
-        detected_mime: string | null;
-        original_object_key: string | null;
-        content_id: string | null;
-      }>(
-        `SELECT id, tenant_id, detected_mime, original_object_key, content_id
-         FROM files WHERE id = ?`,
-        [fileId],
-      );
-      if (row) {
-        placeholder = await tryInlineImagePlaceholder({
-          sql,
-          storage: await this.driver(),
-          config: this.config,
-          file: {
-            id: row.id,
-            tenant_id: row.tenant_id,
-            detected_mime: inline.detectedMime,
-            original_object_key: row.original_object_key ?? inline.originalKey,
-            content_id: row.content_id,
-          },
-          bytes: inline.bytes,
-        }).catch(() => null);
-        if (placeholder && row.content_id) {
-          void recordProgressPlaceholder(fileId, placeholder).catch(
-            () => undefined,
-          );
-        }
-      }
-    }
+    const placeholder = inline
+      ? await this.runVerifiedUploadPlaceholder(fileId, inline)
+      : undefined;
     const record = await this.readFile(fileId, ctx);
     return placeholder !== undefined ? toRecord(record, placeholder) : record;
   }

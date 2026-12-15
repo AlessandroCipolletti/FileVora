@@ -424,15 +424,22 @@ export async function recordProcessingProgress(
   }
 }
 
-/** Cache placeholder on the progress key without changing ratio (best-effort). */
+/** Cache placeholder on the progress key without changing ratio or ETA (best-effort). */
 export async function recordProgressPlaceholder(
   fileId: string,
   placeholder: Placeholder | null,
 ): Promise<void> {
-  const current = await readProcessingProgress(fileId);
-  await recordProcessingProgress(fileId, current.ratio ?? 0, Date.now(), {
-    placeholder,
-  });
+  const url = process.env.REDIS_URL;
+  if (!url) return;
+  const client = new Redis(url, { maxRetriesPerRequest: null });
+  try {
+    await client.hset(progressKey(fileId), {
+      placeholder:
+        placeholder === null ? '' : serializePlaceholder(placeholder),
+    });
+  } finally {
+    await client.quit();
+  }
 }
 
 export async function readProcessingProgress(fileId: string): Promise<{
