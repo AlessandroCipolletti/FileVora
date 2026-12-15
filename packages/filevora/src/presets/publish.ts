@@ -40,6 +40,8 @@ import { isHlsOperation } from '../transform/schema.js';
 import type { ExifMode } from '../safety/exif.js';
 import { materialize } from '../storage/stage.js';
 import { traceStep } from '../telemetry/index.js';
+import type { ResolvedConfig } from '../config/load.js';
+import { ensureContentPlaceholder } from '../placeholders/step.js';
 import type { StorageDriver } from '../types/index.js';
 import type { NamedPreset, PresetOutput } from './catalog.js';
 
@@ -73,6 +75,7 @@ export async function publishNamedPreset(input: {
   tempDir?: string;
   /** `config.processing.videoMaxDurationSeconds`, for `video.hls` outputs. No limit when absent. */
   maxDurationSeconds?: number;
+  placeholders?: Pick<ResolvedConfig, 'placeholders' | 'processing'>;
 }): Promise<string[]> {
   if (!input.file.original_object_key) throw fail('NOT_FOUND');
   // The HLS publisher downloads the original into its own job directory.
@@ -81,6 +84,20 @@ export async function publishNamedPreset(input: {
     ? undefined
     : await materialize(input.storage, input.file.original_object_key);
   const staged = { ...input, source: local?.path ?? '' };
+  if (input.placeholders && local?.path) {
+    await ensureContentPlaceholder({
+      sql: input.sql,
+      storage: input.storage,
+      config: input.placeholders,
+      file: {
+        ...input.file,
+        detected_mime: input.file.detected_mime ?? null,
+      },
+      paths: { ffmpeg: input.ffmpeg, ffprobe: input.ffprobe },
+      timeoutMs: input.timeoutMs,
+      localPath: local.path,
+    }).catch(() => undefined);
+  }
   const names: string[] = [];
   const started = Date.now();
   const total = Math.max(1, input.preset.outputs.length);

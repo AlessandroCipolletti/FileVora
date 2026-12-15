@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fail } from '../errors/error.js';
 import { nowIso } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
+import type { ResolvedConfig } from '../config/load.js';
+import { ensureContentPlaceholder } from '../placeholders/step.js';
 import type { StorageDriver } from '../types/index.js';
 import { materialize } from '../storage/stage.js';
 import { traceStep } from '../telemetry/index.js';
@@ -38,9 +40,20 @@ export async function publishMediaLibrary(
   paths: { ffmpeg: string; ffprobe: string },
   limits: { timeoutMs: number; maxPixels: number },
   onlyFailed = true,
+  placeholder?: Pick<ResolvedConfig, 'placeholders' | 'processing'>,
 ): Promise<string[]> {
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const mime = file.detected_mime ?? '';
+  if (placeholder && (mime.startsWith('image/') || mime.startsWith('video/'))) {
+    await ensureContentPlaceholder({
+      sql,
+      storage,
+      config: placeholder,
+      file,
+      paths,
+      timeoutMs: limits.timeoutMs,
+    }).catch(() => undefined);
+  }
   if (mime.startsWith('image/')) {
     return publishImages(sql, storage, file, limits.maxPixels, onlyFailed);
   }

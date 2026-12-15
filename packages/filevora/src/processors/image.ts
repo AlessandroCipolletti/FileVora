@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { fail } from '../errors/error.js';
 import { nowIso } from '../ids.js';
 import { writeContentAwareVariant } from '../server/content-variant.js';
@@ -9,7 +6,12 @@ import type { Sql } from '../metadata/sqlite.js';
 import type { ExifMode } from '../safety/exif.js';
 import { materialize } from '../storage/stage.js';
 import { traceStep } from '../telemetry/index.js';
+import type { ResolvedConfig } from '../config/load.js';
+import { ensureContentPlaceholder } from '../placeholders/step.js';
+import { loadSharp, pngFromHeic } from './sharp-shared.js';
 import type { StorageDriver } from '../types/index.js';
+
+export { loadSharp, pngFromHeic } from './sharp-shared.js';
 
 function imageTargets(thumbnailWidth: number) {
   return [
@@ -40,6 +42,7 @@ export async function publishImagePreset(
   thumbnailWidth = 480,
   afterVariant?: (name: string) => Promise<void>,
   onlyFailed = true,
+  placeholder?: Pick<ResolvedConfig, 'placeholders' | 'processing'>,
 ): Promise<string[]> {
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const sharp = await loadSharp();
@@ -47,6 +50,15 @@ export async function publishImagePreset(
   const prepared = await pngFromHeic(sharp, local.path);
   const input = prepared.path;
   try {
+    if (placeholder) {
+      await ensureContentPlaceholder({
+        sql,
+        storage,
+        config: placeholder,
+        file,
+        localPath: input,
+      }).catch(() => undefined);
+    }
     return await publishImageFromPath(
       sql,
       storage,
@@ -63,39 +75,6 @@ export async function publishImagePreset(
     prepared.cleanup();
     await local.cleanup();
   }
-}
-
-/** HEIC/HEIF becomes PNG before the image ladder. Other files are unchanged. */
-export async function pngFromHeic(
-  sharp: Awaited<ReturnType<typeof loadSharp>>,
-  input: string,
-): Promise<{ path: string; cleanup: () => void }> {
-  let format: string | undefined;
-  try {
-    format = (await sharp(input).metadata()).format;
-  } catch {
-    return { path: input, cleanup: () => undefined };
-  }
-  if (format !== 'heif') return { path: input, cleanup: () => undefined };
-  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-heic-'));
-  const png = path.join(dir, 'source.png');
-  try {
-    await traceStep('sharp', 'filevora.processing.sharp', {}, () =>
-      sharp(input).rotate().png().toFile(png),
-    );
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    throw fail('PROCESSOR_UNAVAILABLE', {
-      message:
-        error instanceof Error
-          ? error.message
-          : 'HEIC/HEIF conversion needs Sharp built with HEIF support.',
-    });
-  }
-  return {
-    path: png,
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
-  };
 }
 
 async function publishImageFromPath(
@@ -168,16 +147,4 @@ async function publishImageFromPath(
     [nowIso(), file.id],
   );
   return names;
-}
-
-export async function loadSharp() {
-  try {
-    const imported = await import('sharp');
-    return imported.default;
-  } catch {
-    throw fail('PROCESSOR_UNAVAILABLE', {
-      message:
-        'Image processing needs the optional sharp package. Install it with npm install sharp.',
-    });
-  }
 }

@@ -68,6 +68,7 @@ import {
 import { mergePdfBuffers, splitPdfBuffer } from '../processors/pdf-tools.js';
 import { openStorage, readAll } from '../storage/stage.js';
 import type { StorageDriver } from '../types/index.js';
+import { ensureContentPlaceholder } from '../placeholders/step.js';
 import { heartbeatSupervisor } from './supervisor.js';
 
 const RETENTION_SCHEDULER = 'filevora-retention';
@@ -1115,6 +1116,14 @@ async function executeJobInner(
         return { variants: ['_original'], processingState: 'ready' };
       }
       if (data.type === 'preset') {
+        await ensureContentPlaceholder({
+          sql,
+          storage,
+          config,
+          file,
+          paths,
+          timeoutMs: limits.timeoutMs,
+        }).catch(() => undefined);
         const requested =
           typeof data.payload.preset === 'string'
             ? data.payload.preset
@@ -1153,6 +1162,7 @@ async function executeJobInner(
               maxPixels: config.processing.imageMaxPixels,
             },
             onlyFailed,
+            config,
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
@@ -1185,6 +1195,7 @@ async function executeJobInner(
             hls: config.hls,
             maxDurationSeconds: limits.maxDurationSeconds,
             tempDir: config.processing.tempDir,
+            placeholders: config,
           });
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
@@ -1217,6 +1228,7 @@ async function executeJobInner(
               ).catch(() => undefined);
             },
             onlyFailed,
+            config,
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
