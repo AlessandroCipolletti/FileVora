@@ -369,6 +369,7 @@ test('handler requires policy, the worker accepts an explicit Redis URL, and the
 test('browser bundle of the client entry does not contain Node built-ins', async () => {
   const forbidden =
     /from ["']node:|require\(["']node:|node:fs|node:sqlite|node:child_process|from ["']sharp|from ["']@aws-sdk|from ["']pg["']/;
+  const placeholderDecoders = /blurHashToRGBA|thumbHashToRGBA|rgbaToPngDataURL/;
   for (const entry of ['src/client/index.ts', 'dist/client/index.js']) {
     const result = await esbuild.build({
       absWorkingDir: packageRoot,
@@ -382,6 +383,7 @@ test('browser bundle of the client entry does not contain Node built-ins', async
     const text = result.outputFiles[0]?.text ?? '';
     assert.equal(text.length > 0, true, entry);
     assert.doesNotMatch(text, forbidden, entry);
+    assert.doesNotMatch(text, placeholderDecoders, entry);
   }
 });
 

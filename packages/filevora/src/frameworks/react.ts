@@ -1,12 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { UploadProgress, UploadState } from '../client/upload-client.js';
 import type { ProcessingUpdate } from '../client/progress-stream.js';
+import {
+  placeholderStyle,
+  placeholderTextColor,
+  placeholderToDataURL,
+} from '../client/placeholders/index.js';
 import type {
   BulkResult,
   BulkRunState,
   GetUsageOptions,
   UsageReport,
 } from '../types/index.js';
+import type { Placeholder } from '../placeholders/types.js';
 
 interface UploadLike {
   upload(
@@ -214,4 +220,47 @@ export function useBulkOperation(
   }, [client, bulkId, enabled, intervalMs]);
 
   return { result, loading, error };
+}
+
+export type PlaceholderView = {
+  src: string | null;
+  backgroundColor: string;
+  aspectRatio: number | null;
+  textColor: string;
+};
+
+const EMPTY_PLACEHOLDER_VIEW: PlaceholderView = {
+  src: null,
+  backgroundColor: '#e5e5e5',
+  aspectRatio: null,
+  textColor: '#000000',
+};
+
+/**
+ * Decode placeholder metadata for layout and a blurred preview `src`.
+ * Renders nothing — wire the fields into your own markup.
+ */
+export function usePlaceholder(
+  placeholder: Placeholder | null | undefined,
+): PlaceholderView {
+  return useMemo(() => {
+    if (!placeholder) return EMPTY_PLACEHOLDER_VIEW;
+    try {
+      const { backgroundColor, aspectRatio } = placeholderStyle(placeholder);
+      return {
+        src: placeholderToDataURL(placeholder),
+        backgroundColor,
+        aspectRatio,
+        textColor: placeholderTextColor(placeholder),
+      };
+    } catch {
+      const { backgroundColor, aspectRatio } = placeholderStyle(placeholder);
+      return {
+        src: null,
+        backgroundColor,
+        aspectRatio,
+        textColor: placeholderTextColor(placeholder),
+      };
+    }
+  }, [placeholder]);
 }

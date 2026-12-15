@@ -59,6 +59,13 @@
       "require": "./dist/client/index.js",
       "default": "./dist/client/index.js"
     },
+    "./client/placeholders": {
+      "types": "./dist/client/placeholders/index.d.ts",
+      "browser": "./dist/client/placeholders/index.js",
+      "import": "./dist/client/placeholders/index.js",
+      "require": "./dist/client/placeholders/index.js",
+      "default": "./dist/client/placeholders/index.js"
+    },
     "./http": {
       "types": "./dist/http/index.d.ts",
       "import": "./dist/http/index.js",

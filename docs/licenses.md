@@ -20,4 +20,6 @@ ThumbHash encoding in `packages/filevora/src/placeholders/thumbhash.ts` is porte
 
 BlurHash encoding in `packages/filevora/src/placeholders/blurhash.ts` is ported from [Wolt BlurHash TypeScript](https://github.com/woltapp/blurhash/tree/master/TypeScript) (MIT).
 
+ThumbHash and BlurHash **decoding** for `filevora/client/placeholders` lives in `packages/filevora/src/client/placeholders/` (same MIT sources). Minimal PNG data URLs follow the ThumbHash reference `rgbaToDataURL`.
+
 The `thumbhash` and `blurhash` npm packages are devDependencies only; tests decode with them to verify the ports. They are not required at runtime.
