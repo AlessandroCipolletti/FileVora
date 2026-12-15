@@ -1,4 +1,5 @@
 import { fail } from '../../errors/error.js';
+import type { ArchiveCreateInput } from '../../types/index.js';
 import { deliverySummaryText } from '../project.js';
 import type {
   McpDataContext,
@@ -133,6 +134,63 @@ export const deliveryHandlers: Record<string, McpDataToolHandler> = {
         expiresAt: signed.expiresAt,
         ttlSeconds: ttl,
         capped,
+      },
+    };
+  },
+  create_archive_url: async (args, ctx): Promise<McpToolResult> => {
+    const fileIds = args.fileIds;
+    if (!Array.isArray(fileIds)) {
+      throw fail('INVALID_CONFIG', {
+        message: 'fileIds must be a non-empty array.',
+      });
+    }
+    const ids = [
+      ...new Set(
+        fileIds.filter(
+          (id): id is string => typeof id === 'string' && Boolean(id),
+        ),
+      ),
+    ];
+    if (ids.length === 0) {
+      throw fail('INVALID_CONFIG', {
+        message: 'fileIds must be a non-empty array.',
+      });
+    }
+    const maxFiles = ctx.files.config.archive.maxFiles;
+    if (ids.length > maxFiles) {
+      throw fail('ARCHIVE_TOO_LARGE', {
+        message: `create_archive_url accepts at most ${maxFiles} file ids.`,
+      });
+    }
+    const { ttl, capped } = ttlFor(args, ctx);
+    const baseUrl = deliveryBase(ctx);
+    const body: ArchiveCreateInput = {
+      fileIds: ids,
+      expiresInSeconds: ttl,
+      ...(stringArg(args, 'filename')
+        ? { filename: stringArg(args, 'filename') }
+        : {}),
+      ...(args.includeManifest === true ? { includeManifest: true } : {}),
+    };
+    const grant = await ctx.files.createArchive(
+      { ...body, baseUrl },
+      ctx.request,
+    );
+    return {
+      content: [
+        { type: 'text', text: deliverySummaryText(grant.url, grant.expiresAt) },
+      ],
+      structuredContent: {
+        archiveId: grant.archiveId,
+        url: grant.url,
+        expiresAt: grant.expiresAt,
+        filename: grant.filename,
+        fileCount: grant.fileCount,
+        totalBytes: grant.totalBytes,
+        ttlSeconds: ttl,
+        capped,
+        skipped: grant.skipped,
+        mode: grant.mode,
       },
     };
   },

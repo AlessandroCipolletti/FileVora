@@ -641,6 +641,110 @@ export async function runCli(
         await files.close();
       }
     }
+    if (command === 'bulk') {
+      const tenant = readOption(args, '--tenant');
+      const idsRaw = readOption(args, '--ids');
+      if (!sub || !tenant || !idsRaw) {
+        out.stderr(
+          'bulk requires <operation>, --tenant <id>, and --ids <id,id,...>.\n',
+        );
+        return 2;
+      }
+      const operation = bulkCliOperation(sub);
+      if (!operation) {
+        out.stderr(
+          'Unknown bulk operation. Use trash, restore, purge, tags, attrs, visibility, favorite, library-hidden, or reprocess.\n',
+        );
+        return 2;
+      }
+      const fileIds = idsRaw
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean);
+      if (fileIds.length === 0) {
+        out.stderr('bulk --ids must list at least one file id.\n');
+        return 2;
+      }
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        const result = await files.bulk(
+          { operation, fileIds, mode: 'auto' },
+          { principal: { id: 'cli', tenantId: tenant } },
+        );
+        out.stdout(`${JSON.stringify(result, null, json ? 2 : 0)}\n`);
+      } finally {
+        await files.close();
+      }
+      return 0;
+    }
+    if (command === 'archive') {
+      const tenant = readOption(args, '--tenant');
+      const { createFiles } = await import('../server/index.js');
+      const files = createFiles(
+        {
+          ...(env.FILEVORA_ENV === 'production' ||
+          env.FILEVORA_ENV === 'development' ||
+          env.FILEVORA_ENV === 'test'
+            ? { env: env.FILEVORA_ENV }
+            : { env: 'test' as const }),
+        },
+        env,
+      );
+      try {
+        if (sub === 'create') {
+          const idsRaw = readOption(args, '--ids');
+          if (!tenant || !idsRaw) {
+            out.stderr(
+              'archive create requires --tenant <id> and --ids <id,id,...>.\n',
+            );
+            return 2;
+          }
+          const fileIds = idsRaw
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean);
+          const filename = readOption(args, '--filename');
+          const grant = await files.createArchive(
+            {
+              fileIds,
+              ...(filename ? { filename } : {}),
+            },
+            { principal: { id: 'cli', tenantId: tenant } },
+          );
+          out.stdout(`${JSON.stringify(grant, null, json ? 2 : 0)}\n`);
+          return 0;
+        }
+        if (sub === 'status') {
+          const archiveId =
+            args[2] && !args[2].startsWith('--') ? args[2] : undefined;
+          if (!tenant || !archiveId) {
+            out.stderr(
+              'archive status requires <archiveId> and --tenant <id>.\n',
+            );
+            return 2;
+          }
+          const report = await files.getArchive(archiveId, {
+            principal: { id: 'cli', tenantId: tenant },
+          });
+          out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+          return 0;
+        }
+        out.stderr('Unknown archive command. Use create or status.\n');
+        return 2;
+      } finally {
+        await files.close();
+      }
+    }
     if (command === 'migrate') {
       const { migrateHost } = await import('../metadata/migrate-host.js');
       const config = resolveConfig({}, env);
@@ -801,6 +905,36 @@ function workerRunFromArgs(
     ...(jobs !== undefined ? { limit: Number(jobs) } : {}),
     ...(idle !== undefined ? { maxIdleMs: Number(idle) } : {}),
   };
+}
+
+function bulkCliOperation(
+  name: string,
+):
+  | 'trash'
+  | 'restore'
+  | 'purge'
+  | 'tags'
+  | 'attrs'
+  | 'visibility'
+  | 'favorite'
+  | 'libraryHidden'
+  | 'reprocess'
+  | null {
+  switch (name) {
+    case 'trash':
+    case 'restore':
+    case 'purge':
+    case 'tags':
+    case 'attrs':
+    case 'visibility':
+    case 'favorite':
+    case 'reprocess':
+      return name;
+    case 'library-hidden':
+      return 'libraryHidden';
+    default:
+      return null;
+  }
 }
 
 function flagValue(args: string[], flag: string): string | undefined {

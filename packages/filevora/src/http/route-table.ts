@@ -1,4 +1,51 @@
-import type { FileOperation } from '../types/index.js';
+import type { BulkOperation, FileOperation } from '../types/index.js';
+
+const BULK_HTTP_OPS: ReadonlyArray<{
+  segment: string;
+  name: string;
+  operation: BulkOperation;
+}> = [
+  { segment: 'trash', name: 'bulk-trash', operation: 'trash' },
+  { segment: 'restore', name: 'bulk-restore', operation: 'restore' },
+  { segment: 'purge', name: 'bulk-purge', operation: 'purge' },
+  { segment: 'tags', name: 'bulk-tags', operation: 'tags' },
+  { segment: 'attrs', name: 'bulk-attrs', operation: 'attrs' },
+  { segment: 'visibility', name: 'bulk-visibility', operation: 'visibility' },
+  { segment: 'favorite', name: 'bulk-favorite', operation: 'favorite' },
+  {
+    segment: 'library-hidden',
+    name: 'bulk-library-hidden',
+    operation: 'libraryHidden',
+  },
+  { segment: 'reprocess', name: 'bulk-reprocess', operation: 'reprocess' },
+];
+
+function bulkHttpRoutes(): HttpRouteSpec[] {
+  return BULK_HTTP_OPS.map(({ segment, name, operation }) => ({
+    method: 'POST' as const,
+    path: `/files/bulk/${segment}`,
+    name,
+    operation: `bulk.${operation}` as FileOperation,
+    auth: 'principal' as const,
+    request: {
+      body: {
+        fileIds: 'string[]?',
+        filter: 'BulkListFilter?',
+        expectedCount: 'number?',
+        allowAll: 'boolean?',
+        mode: 'auto|sync|async?',
+        atomic: 'boolean?',
+        idempotencyKey: 'string?',
+        confirm: 'string? (purge: permanently-delete)',
+        params: 'Record<string, unknown>?',
+      },
+    },
+    response: {
+      status: '200 | 202',
+      body: 'BulkResult | BulkJobRef',
+    },
+  }));
+}
 
 export interface HttpRouteSpec {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -408,6 +455,58 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
       body: '{ items: { score, file: FileRecord }[], nextCursor, meta: { model, dimensions, minScore, maxResults, candidatesScored, capped } }',
     },
   },
+  ...bulkHttpRoutes(),
+  {
+    method: 'POST',
+    path: '/files/archive',
+    name: 'create-archive',
+    operation: 'archive.create',
+    auth: 'principal',
+    request: {
+      body: {
+        fileIds: 'string[]?',
+        filter: 'BulkListFilter?',
+        expectedCount: 'number?',
+        allowAll: 'boolean?',
+        version: 'ArchiveVersionInput?',
+        strictVersion: 'boolean?',
+        naming: 'original | id?',
+        folders: 'none | kind | date?',
+        includeManifest: 'boolean?',
+        filename: 'string?',
+        mode: 'stream | prepared?',
+        expiresInSeconds: 'number?',
+      },
+    },
+    response: { status: 201, body: 'ArchiveGrant' },
+  },
+  {
+    method: 'GET',
+    path: '/bulk/:bulkId',
+    name: 'get-bulk',
+    operation: 'bulk.read',
+    auth: 'principal',
+    request: { params: { bulkId: 'string' } },
+    response: { status: 200, body: 'BulkResult' },
+  },
+  {
+    method: 'GET',
+    path: '/archives/:archiveId',
+    name: 'get-archive',
+    operation: 'archive.read',
+    auth: 'principal',
+    request: { params: { archiveId: 'string' } },
+    response: { status: 200, body: 'ArchiveStatusReport' },
+  },
+  {
+    method: 'POST',
+    path: '/archives/:archiveId/cancel',
+    name: 'cancel-archive',
+    operation: 'archive.cancel',
+    auth: 'principal',
+    request: { params: { archiveId: 'string' } },
+    response: { status: 200, body: 'ArchiveStatusReport' },
+  },
   {
     method: 'GET',
     path: '/files/:fileId/duplicates',
@@ -726,6 +825,15 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
   },
   {
     method: 'GET',
+    path: '/content/archive/:token',
+    name: 'archive-content',
+    operation: 'delivery.sign',
+    auth: 'token',
+    request: { params: { token: 'string' } },
+    response: { status: 200, body: 'application/zip bytes' },
+  },
+  {
+    method: 'GET',
     path: '/content/:token',
     name: 'content',
     operation: 'delivery.sign',
@@ -741,7 +849,18 @@ export interface MatchedRoute {
   uploadId?: string;
   fileId?: string;
   jobId?: string;
+  bulkId?: string;
+  archiveId?: string;
   partNumber?: number;
+}
+
+const BULK_ROUTE_OP = new Map(
+  BULK_HTTP_OPS.map((item) => [item.name, item.operation] as const),
+);
+
+/** Bulk operation for a matched bulk-* route name (1.8.0). */
+export function bulkRouteOperation(routeName: string): BulkOperation | null {
+  return BULK_ROUTE_OP.get(routeName) ?? null;
 }
 
 export function matchRoute(
@@ -759,6 +878,8 @@ export function matchRoute(
     if (params.uploadId) route.uploadId = params.uploadId;
     if (params.fileId) route.fileId = params.fileId;
     if (params.jobId) route.jobId = params.jobId;
+    if (params.bulkId) route.bulkId = params.bulkId;
+    if (params.archiveId) route.archiveId = params.archiveId;
     if (params.partNumber) route.partNumber = Number(params.partNumber);
     return route;
   }

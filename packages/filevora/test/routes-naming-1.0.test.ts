@@ -47,6 +47,28 @@ test('route ordering: /jobs/retry does not collide with /jobs/:jobId', () => {
   );
 });
 
+test('route ordering: bulk and archive static paths do not collide with /files/:fileId', () => {
+  assert.equal(matchRoute('POST', '/files/bulk/trash')?.name, 'bulk-trash');
+  assert.equal(
+    matchRoute('POST', '/files/bulk/library-hidden')?.name,
+    'bulk-library-hidden',
+  );
+  assert.equal(matchRoute('POST', '/files/archive')?.name, 'create-archive');
+  assert.equal(
+    matchRoute('POST', '/files/archive')?.operation,
+    'archive.create',
+  );
+  assert.equal(matchRoute('GET', '/bulk/blk_abc')?.name, 'get-bulk');
+  assert.equal(matchRoute('GET', '/bulk/blk_abc')?.bulkId, 'blk_abc');
+  assert.equal(matchRoute('GET', '/archives/arc_abc')?.name, 'get-archive');
+  assert.equal(matchRoute('GET', '/archives/arc_abc')?.archiveId, 'arc_abc');
+  assert.equal(
+    matchRoute('POST', '/archives/arc_abc/cancel')?.name,
+    'cancel-archive',
+  );
+  assert.equal(matchRoute('POST', '/files/file_abc/trash')?.name, 'trash');
+});
+
 test('route ordering: static trash paths do not collide with /files/:fileId', () => {
   assert.equal(matchRoute('POST', '/files/trash')?.name, 'trash-many');
   assert.equal(matchRoute('POST', '/files/trash')?.operation, 'file.trash');

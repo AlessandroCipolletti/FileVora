@@ -12,10 +12,23 @@ import {
   type TelemetryDeliveryKind,
   type TelemetrySpan,
 } from '../telemetry/index.js';
-import { HTTP_ROUTES, matchRoute, type MatchedRoute } from './route-table.js';
+import { withFilesBulkAuth } from '../bulk/authorize.js';
+import {
+  bulkRouteOperation,
+  HTTP_ROUTES,
+  matchRoute,
+  type MatchedRoute,
+} from './route-table.js';
 import {
   isDeduplicatedCreateUpload,
+  type ArchiveCreateInput,
   type AuthorizeMany,
+  type BulkExecutionMode,
+  type BulkInput,
+  type BulkJobRef,
+  type BulkResult,
+  type BulkListFilter,
+  type BulkOperation,
   type FileOperation,
   type FileRecord,
   type HlsDeliveryResult,
@@ -452,24 +465,31 @@ async function dispatch(
   tel: Telemetry,
 ): Promise<Response> {
   const policy = await options.policy({ principal, request });
-  const ctx = {
-    principal,
-    policy,
-    authorize: async (input: {
-      principal: Principal;
-      operation: FileOperation;
-      fileId?: string;
-      file?: FileRecord | null;
-    }) =>
-      options.authorize({
-        principal: input.principal,
-        operation: input.operation,
-        request,
-        file:
-          input.file ??
-          (input.fileId ? ({ id: input.fileId } as FileRecord) : null),
-      }),
-  };
+  const ctx = withFilesBulkAuth(
+    {
+      principal,
+      policy,
+      authorize: async (input: {
+        principal: Principal;
+        operation: FileOperation;
+        fileId?: string;
+        file?: FileRecord | null;
+      }) =>
+        options.authorize({
+          principal: input.principal,
+          operation: input.operation,
+          request,
+          file:
+            input.file ??
+            (input.fileId ? ({ id: input.fileId } as FileRecord) : null),
+        }),
+      ...(options.authorizeMany
+        ? { authorizeMany: options.authorizeMany }
+        : {}),
+    },
+    options,
+    request,
+  );
   if (route.name === 'cleanup') {
     if (options.allowRetentionCleanup !== true) {
       throw fail('FORBIDDEN', {
@@ -1227,7 +1247,165 @@ async function dispatch(
     );
     return json(delivery, 200, requestId);
   }
+  const bulkOperation = bulkRouteOperation(route.name);
+  if (bulkOperation) {
+    const record = asRecord(await readJson(request));
+    const input = parseBulkInput(record, bulkOperation, requestId);
+    const result = await options.files.bulk(input, ctx);
+    return json(result, bulkHttpStatus(result), requestId);
+  }
+  if (route.name === 'get-bulk' && route.bulkId) {
+    return json(await options.files.getBulk(route.bulkId, ctx), 200, requestId);
+  }
+  if (route.name === 'create-archive') {
+    const record = asRecord(await readJson(request));
+    const grant = await options.files.createArchive(
+      {
+        ...parseArchiveInput(record),
+        baseUrl: `${origin}${basePath}`,
+      },
+      ctx,
+    );
+    return json(grant, 201, requestId);
+  }
+  if (route.name === 'get-archive' && route.archiveId) {
+    return json(
+      await options.files.getArchive(route.archiveId, ctx),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'cancel-archive' && route.archiveId) {
+    return json(
+      await options.files.cancelArchive(route.archiveId, ctx),
+      200,
+      requestId,
+    );
+  }
   throw fail('NOT_FOUND', { requestId });
+}
+
+function bulkHttpStatus(result: BulkResult | BulkJobRef): number {
+  return isBulkJobRef(result) ? 202 : 200;
+}
+
+function isBulkJobRef(value: unknown): value is BulkJobRef {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'jobId' in value &&
+    'bulkId' in value &&
+    !('items' in value)
+  );
+}
+
+function parseBulkInput(
+  record: Record<string, unknown>,
+  operation: BulkOperation,
+  requestId: string,
+): BulkInput {
+  const fileIds = stringArrayField(record, 'fileIds');
+  const filter = listFilterField(record.filter);
+  if (fileIds && filter) {
+    throw fail('INVALID_CONFIG', {
+      message: 'Bulk requests take fileIds or filter, not both.',
+      requestId,
+    });
+  }
+  const mode = bulkModeField(record.mode, requestId);
+  return {
+    operation,
+    ...(fileIds ? { fileIds } : {}),
+    ...(filter ? { filter } : {}),
+    ...(numberField(record, 'expectedCount') !== undefined
+      ? { expectedCount: numberField(record, 'expectedCount') }
+      : {}),
+    ...(record.allowAll === true ? { allowAll: true } : {}),
+    ...(mode ? { mode } : {}),
+    ...(record.atomic === true ? { atomic: true } : {}),
+    ...(stringField(record, 'idempotencyKey')
+      ? { idempotencyKey: stringField(record, 'idempotencyKey') }
+      : {}),
+    ...(stringField(record, 'confirm')
+      ? { confirm: stringField(record, 'confirm') }
+      : {}),
+    ...(record.params &&
+    typeof record.params === 'object' &&
+    !Array.isArray(record.params)
+      ? { params: { ...(record.params as Record<string, unknown>) } }
+      : {}),
+  };
+}
+
+function parseArchiveInput(
+  record: Record<string, unknown>,
+): ArchiveCreateInput {
+  const fileIds = stringArrayField(record, 'fileIds');
+  const filter = listFilterField(record.filter);
+  const version = record.version;
+  const naming =
+    record.naming === 'original' || record.naming === 'id'
+      ? record.naming
+      : undefined;
+  const folders =
+    record.folders === 'none' ||
+    record.folders === 'kind' ||
+    record.folders === 'date'
+      ? record.folders
+      : undefined;
+  const mode =
+    record.mode === 'stream' || record.mode === 'prepared'
+      ? record.mode
+      : undefined;
+  return {
+    ...(fileIds ? { fileIds } : {}),
+    ...(filter ? { filter } : {}),
+    ...(numberField(record, 'expectedCount') !== undefined
+      ? { expectedCount: numberField(record, 'expectedCount') }
+      : {}),
+    ...(record.allowAll === true ? { allowAll: true } : {}),
+    ...(version !== undefined
+      ? { version: version as ArchiveCreateInput['version'] }
+      : {}),
+    ...(record.strictVersion === true ? { strictVersion: true } : {}),
+    ...(naming ? { naming } : {}),
+    ...(folders ? { folders } : {}),
+    ...(record.includeManifest === true ? { includeManifest: true } : {}),
+    ...(stringField(record, 'filename')
+      ? { filename: stringField(record, 'filename') }
+      : {}),
+    ...(mode ? { mode } : {}),
+    ...(numberField(record, 'expiresInSeconds') !== undefined
+      ? { expiresInSeconds: numberField(record, 'expiresInSeconds') }
+      : {}),
+  };
+}
+
+function bulkModeField(
+  value: unknown,
+  requestId: string,
+): BulkExecutionMode | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'auto' || value === 'sync' || value === 'async') return value;
+  throw fail('INVALID_CONFIG', {
+    message: 'Bulk mode must be auto, sync, or async.',
+    requestId,
+  });
+}
+
+function stringArrayField(
+  record: Record<string, unknown>,
+  key: string,
+): string[] | undefined {
+  const value = record[key];
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function listFilterField(value: unknown): BulkListFilter | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return undefined;
+  return value as BulkListFilter;
 }
 
 async function sendArchive(

@@ -21,6 +21,13 @@ export type {
 export { createUploadClient } from './upload-client.js';
 export { Sha256, sha256HexFromBlob } from './sha256.js';
 export type {
+  ArchiveCreateInput,
+  ArchiveGrant,
+  ArchiveStatusReport,
+  BulkInput,
+  BulkItemResult,
+  BulkJobRef,
+  BulkResult,
   GetUsageOptions,
   SemanticSearchFilesInput,
   SemanticSearchFilesPage,

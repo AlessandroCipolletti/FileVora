@@ -1,6 +1,12 @@
 import { ERROR_CODES, type ErrorCode } from '../errors/catalog.js';
 import { FileSdkError, fail } from '../errors/error.js';
 import type {
+  ArchiveCreateInput,
+  ArchiveGrant,
+  ArchiveStatusReport,
+  BulkInput,
+  BulkJobRef,
+  BulkResult,
   DedupMode,
   GetUsageOptions,
   SemanticSearchFilesInput,
@@ -740,6 +746,97 @@ export function createUploadClient(options: UploadClientOptions) {
   }
 
   /** `GET /usage` — tenant (or owner) storage usage and quota. */
+  async function getBulk(bulkId: string): Promise<BulkResult> {
+    return (await request(
+      doFetch,
+      `${endpoint}/bulk/${encodeURIComponent(bulkId)}`,
+      {
+        method: 'GET',
+        headers: await headers(options.headers),
+      },
+    )) as unknown as BulkResult;
+  }
+
+  async function bulk(input: BulkInput): Promise<BulkResult | BulkJobRef> {
+    const segment =
+      input.operation === 'libraryHidden' ? 'library-hidden' : input.operation;
+    const { operation: _op, ...body } = input;
+    return (await request(doFetch, `${endpoint}/files/bulk/${segment}`, {
+      method: 'POST',
+      headers: {
+        ...(await headers(options.headers)),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })) as unknown as BulkResult | BulkJobRef;
+  }
+
+  async function createArchive(
+    body: ArchiveCreateInput,
+  ): Promise<ArchiveGrant> {
+    return (await request(doFetch, `${endpoint}/files/archive`, {
+      method: 'POST',
+      headers: {
+        ...(await headers(options.headers)),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })) as unknown as ArchiveGrant;
+  }
+
+  async function getArchive(archiveId: string): Promise<ArchiveStatusReport> {
+    return (await request(
+      doFetch,
+      `${endpoint}/archives/${encodeURIComponent(archiveId)}`,
+      {
+        method: 'GET',
+        headers: await headers(options.headers),
+      },
+    )) as unknown as ArchiveStatusReport;
+  }
+
+  /**
+   * Mint a ZIP archive URL and start a browser download (no in-memory ZIP fetch).
+   */
+  async function downloadArchive(
+    body: ArchiveCreateInput,
+    clickOptions?: { target?: '_blank' | '_self' },
+  ): Promise<ArchiveGrant> {
+    const grant = await createArchive(body);
+    type Anchor = {
+      href: string;
+      download: string;
+      rel: string;
+      target: string;
+      style: { display: string };
+      click: () => void;
+      remove: () => void;
+    };
+    const doc = (
+      globalThis as {
+        document?: {
+          createElement: (tag: string) => Anchor;
+          body: { append: (node: Anchor) => void };
+        };
+      }
+    ).document;
+    if (!doc) {
+      throw fail('INVALID_CONFIG', {
+        message: 'downloadArchive requires a browser document.',
+      });
+    }
+    const anchor = doc.createElement('a');
+    anchor.href = grant.url;
+    anchor.download = grant.filename;
+    anchor.rel = 'noopener';
+    anchor.target = clickOptions?.target ?? '_self';
+    anchor.style.display = 'none';
+    doc.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    return grant;
+  }
+
   async function getUsage(opts: GetUsageOptions = {}): Promise<UsageReport> {
     const params = new URLSearchParams();
     if (opts.ownerId) params.set('ownerId', opts.ownerId);
@@ -777,6 +874,11 @@ export function createUploadClient(options: UploadClientOptions) {
     trash,
     restore,
     purge,
+    getBulk,
+    bulk,
+    createArchive,
+    getArchive,
+    downloadArchive,
     getUsage,
     fromUrl,
     transform,

@@ -11,6 +11,7 @@ import {
   tracedMcpCall,
 } from './guard.js';
 import type { McpLease } from './limits.js';
+import { bulkHandlers } from './tools/bulk.js';
 import { deliveryHandlers } from './tools/delivery.js';
 import { diagnosticHandlers } from './tools/diagnostics.js';
 import { readHandlers } from './tools/read.js';
@@ -39,6 +40,7 @@ const DIAG_HANDLERS: Readonly<Record<string, McpToolHandler>> =
 const DATA_HANDLERS: Readonly<Record<string, McpDataToolHandler>> = {
   ...readHandlers,
   ...writeHandlers,
+  ...bulkHandlers,
   ...deliveryHandlers,
   ...uploadLocalHandlers,
 };
@@ -284,6 +286,9 @@ async function runTool(
             ? { ownerId: identity.ownerId }
             : {}),
           ...(policy ? { policy } : {}),
+          ...(runtime.authorizeMany
+            ? { authorizeMany: runtime.authorizeMany }
+            : {}),
         },
         authorizeExtra: (operation) =>
           authorizeOrThrow(runtime, identity, operation, name, ctx.signal),

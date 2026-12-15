@@ -40,6 +40,19 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `GET` | `/files` | `file.list` | `principal` | `stable` |
 | `GET` | `/files/duplicates` | `dedup.report` | `principal` | `stable` |
 | `POST` | `/files/semantic-search` | `file.list` | `principal` | `experimental` |
+| `POST` | `/files/bulk/trash` | `bulk.trash` | `principal` | `stable` |
+| `POST` | `/files/bulk/restore` | `bulk.restore` | `principal` | `stable` |
+| `POST` | `/files/bulk/purge` | `bulk.purge` | `principal` | `stable` |
+| `POST` | `/files/bulk/tags` | `bulk.tags` | `principal` | `stable` |
+| `POST` | `/files/bulk/attrs` | `bulk.attrs` | `principal` | `stable` |
+| `POST` | `/files/bulk/visibility` | `bulk.visibility` | `principal` | `stable` |
+| `POST` | `/files/bulk/favorite` | `bulk.favorite` | `principal` | `stable` |
+| `POST` | `/files/bulk/library-hidden` | `bulk.libraryHidden` | `principal` | `stable` |
+| `POST` | `/files/bulk/reprocess` | `bulk.reprocess` | `principal` | `stable` |
+| `POST` | `/files/archive` | `archive.create` | `principal` | `stable` |
+| `GET` | `/bulk/:bulkId` | `bulk.read` | `principal` | `stable` |
+| `GET` | `/archives/:archiveId` | `archive.read` | `principal` | `stable` |
+| `POST` | `/archives/:archiveId/cancel` | `archive.cancel` | `principal` | `stable` |
 | `GET` | `/files/:fileId/duplicates` | `file.read` | `principal` | `stable` |
 | `GET` | `/files/:fileId` | `file.read` | `principal` | `stable` |
 | `DELETE` | `/files/:fileId` | `file.delete` | `principal` | `stable` |
@@ -67,6 +80,7 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `GET` | `/content/hls/:token/:hlsPath` | `delivery.sign` | `token` | `experimental` |
 | `GET` | `/public/:fileId/hls/:hlsPath` | `delivery.sign` | `token` | `experimental` |
 | `GET` | `/public/:fileId/:version` | `delivery.sign` | `token` | `stable` |
+| `GET` | `/content/archive/:token` | `delivery.sign` | `token` | `stable` |
 | `GET` | `/content/:token` | `delivery.sign` | `token` | `stable` |
 | `GET` | `/health` | `health` | `none` | `stable` |
 <!-- routes:end -->

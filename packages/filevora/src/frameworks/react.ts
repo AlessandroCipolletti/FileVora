@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { UploadProgress, UploadState } from '../client/upload-client.js';
 import type { ProcessingUpdate } from '../client/progress-stream.js';
-import type { GetUsageOptions, UsageReport } from '../types/index.js';
+import type {
+  BulkResult,
+  BulkRunState,
+  GetUsageOptions,
+  UsageReport,
+} from '../types/index.js';
 
 interface UploadLike {
   upload(
@@ -31,6 +36,16 @@ interface UploadLike {
 interface UsageClient {
   getUsage(opts?: GetUsageOptions): Promise<UsageReport>;
 }
+
+interface BulkStatusClient {
+  getBulk(bulkId: string): Promise<BulkResult>;
+}
+
+const TERMINAL_BULK: ReadonlySet<BulkRunState> = new Set([
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
 
 /** State for an upload. Renders nothing. The app draws the UI. */
 export function useUpload(client: UploadLike) {
@@ -150,4 +165,53 @@ export function useUsage(client: UsageClient, options: GetUsageOptions = {}) {
   }
 
   return { usage, loading, error, refresh };
+}
+
+/**
+ * Poll `GET /bulk/:id` until the run reaches a terminal state. Renders nothing.
+ */
+export function useBulkOperation(
+  client: BulkStatusClient,
+  bulkId: string | null,
+  options: { intervalMs?: number; enabled?: boolean } = {},
+) {
+  const intervalMs = options.intervalMs ?? 1500;
+  const enabled = options.enabled !== false;
+  const [result, setResult] = useState<BulkResult | null>(null);
+  const [loading, setLoading] = useState(Boolean(bulkId && enabled));
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!bulkId || !enabled) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const report = await client.getBulk(bulkId);
+        if (cancelled) return;
+        setResult(report);
+        setError(null);
+        setLoading(!TERMINAL_BULK.has(report.state));
+        if (!TERMINAL_BULK.has(report.state)) {
+          timer = setTimeout(poll, intervalMs);
+        }
+      } catch (reason: unknown) {
+        if (!cancelled) {
+          setError(reason);
+          setLoading(false);
+        }
+      }
+    };
+    setLoading(true);
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [client, bulkId, enabled, intervalMs]);
+
+  return { result, loading, error };
 }

@@ -728,6 +728,9 @@ export function createFilesMcpHandler(
         identity: { principal: frozen, source: 'http-authenticate' },
         scopes,
         authorize: (input) => options.authorize({ ...input, request }),
+        ...(options.authorizeMany
+          ? { authorizeMany: options.authorizeMany }
+          : {}),
         policy: (input) =>
           options.policy({ principal: input.principal, request }),
         ...(deliveryOption !== undefined

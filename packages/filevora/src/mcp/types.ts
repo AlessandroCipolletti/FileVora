@@ -1,7 +1,12 @@
 import type { ResolvedConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import type { Files } from '../server/index.js';
-import type { FileOperation, Principal, UploadPolicy } from '../types/index.js';
+import type {
+  AuthorizeMany,
+  FileOperation,
+  Principal,
+  UploadPolicy,
+} from '../types/index.js';
 import type { McpScope, McpTransportKind } from './catalog.js';
 import type { McpIdentity } from './identity.js';
 import type { McpLimiter, ResolvedMcpLimits } from './limits.js';
@@ -65,6 +70,8 @@ export interface McpRuntime {
   scopes: readonly McpScope[];
   /** Decides every `data` tool call (stdio default: allow; scopes gate). */
   authorize: McpAuthorize;
+  /** Optional batch per-file authorization for bulk/archive (1.8.0). */
+  authorizeMany?: AuthorizeMany;
   /** Optional upload policy for `RequestContext.policy`. */
   policy?: McpPolicy;
   /**
@@ -116,6 +123,7 @@ export interface McpDataContext extends McpCallContext {
     principal: Principal;
     ownerId?: string;
     policy?: UploadPolicy;
+    authorizeMany?: AuthorizeMany;
   };
   /** Runs an extra `authorize` check (e.g. `usage.read.owner`); throws `FORBIDDEN` on deny. */
   authorizeExtra: (operation: FileOperation) => Promise<void>;
