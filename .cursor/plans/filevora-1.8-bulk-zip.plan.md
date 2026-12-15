@@ -19,7 +19,7 @@ todos:
     status: completed
   - id: step-06
     content: "Archive mint, token, stream route, revalidation, limits"
-    status: pending
+    status: completed
   - id: step-07
     content: "Archive prepare mode job + cleanup TTL"
     status: pending
