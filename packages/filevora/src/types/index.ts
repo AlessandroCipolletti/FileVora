@@ -89,7 +89,8 @@ export type FileOperation =
   | 'usage.read'
   | 'usage.read.owner'
   | 'metadata.export'
-  | 'metadata.import';
+  | 'metadata.import'
+  | 'dedup.report';
 
 export interface FileVariant {
   id: string;
@@ -606,6 +607,25 @@ export interface TrashStatsReport {
   }>;
   totalFiles: number;
   totalBytes: number;
+}
+
+/** Options for `files.duplicateReport` / `GET /files/duplicates`. */
+export interface DuplicateReportOptions {
+  ownerId?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** One duplicate group in a tenant duplicate report. */
+export interface DuplicateReportGroup {
+  checksum: string;
+  bytes: number;
+  detectedMime: string;
+  fileCount: number;
+  logicalBytes: number;
+  savedBytes: number;
+  /** Live file ids in this group that the caller may read. */
+  fileIds: string[];
 }
 
 /** Options for `files.getUsage` / `GET /usage`. */

@@ -78,6 +78,21 @@ test('route ordering: static trash paths do not collide with /files/:fileId', ()
   assert.equal(matchRoute('GET', '/files')?.name, 'list');
 });
 
+test('route ordering: GET /files/duplicates matches the report, not :fileId', () => {
+  assert.equal(
+    matchRoute('GET', '/files/duplicates')?.name,
+    'duplicate-report',
+  );
+  assert.equal(
+    matchRoute('GET', '/files/duplicates')?.operation,
+    'dedup.report',
+  );
+  const perFile = matchRoute('GET', '/files/file_abc/duplicates');
+  assert.equal(perFile?.name, 'find-duplicates');
+  assert.equal(perFile?.fileId, 'file_abc');
+  assert.equal(perFile?.operation, 'file.read');
+});
+
 test('route ordering: HLS routes do not collide with /content/:token or /public/:fileId/:version', async () => {
   // Token routes are matched by the handler, not matchRoute.
   assert.equal(matchRoute('GET', '/content/hls/x/master.m3u8'), null);

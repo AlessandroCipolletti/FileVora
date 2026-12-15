@@ -1,4 +1,5 @@
 import { fail } from '../errors/error.js';
+import { parseChecksumFilter } from './dedup-find.js';
 import type { TrashedListFilter } from '../types/index.js';
 import { trashVisibilityPredicate } from './live-file.js';
 
@@ -78,6 +79,8 @@ export interface ListQueryInput {
   includeHidden?: boolean;
   /** Trash visibility; default `exclude` when omitted. */
   trashed?: TrashedListFilter | string;
+  /** Exact SHA-256 hex of stored original bytes. */
+  checksum?: string;
   sort?: string;
   order?: string;
 }
@@ -116,6 +119,7 @@ export interface ParsedListQuery {
   favorited: boolean;
   includeHidden: boolean;
   trashed: TrashedListFilter;
+  checksum?: string;
   sort: SortField;
   order: SortOrder;
 }
@@ -272,6 +276,7 @@ export function parseListQuery(
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw queryError('limit must be an integer from 1 to 100.');
   }
+  const checksum = parseChecksumFilter(input.checksum);
   return {
     limit,
     cursor: input.cursor ? decodeCursor(input.cursor) : null,
@@ -303,6 +308,7 @@ export function parseListQuery(
     favorited: input.favorited === true,
     includeHidden: input.includeHidden === true,
     trashed,
+    ...(checksum ? { checksum } : {}),
     sort: sort as SortField,
     order: order as SortOrder,
   };
@@ -399,6 +405,9 @@ export function parseListSearchParams(params: URLSearchParams): ListQueryInput {
       : {}),
     ...(params.get('sort') ? { sort: params.get('sort') ?? undefined } : {}),
     ...(params.get('order') ? { order: params.get('order') ?? undefined } : {}),
+    ...(params.get('checksum')
+      ? { checksum: params.get('checksum') ?? undefined }
+      : {}),
   };
 }
 
@@ -513,6 +522,10 @@ export function storedFilterWhere(
       "(description_status IS NULL OR description_status != 'done' OR description_long IS NULL OR description_long = '')",
     );
   }
+  if (query.checksum) {
+    where.push('checksum = ?');
+    params.push(query.checksum);
+  }
   return { where, params };
 }
 
@@ -555,6 +568,7 @@ export interface ListRow {
   text_content?: string | null;
   trashed_at?: string | null;
   deleted_at?: string | null;
+  checksum?: string | null;
 }
 
 export interface ListVariant {
@@ -613,6 +627,7 @@ export function rowMatches(
   }
   if (query.visibility && row.visibility !== query.visibility) return false;
   if (query.preset && row.preset !== query.preset) return false;
+  if (query.checksum && row.checksum !== query.checksum) return false;
   const ready = variants.filter((variant) => variant.status === 'ready');
   if (
     query.durationMin !== undefined &&

@@ -4,13 +4,13 @@ overview: "findDuplicates, tenant duplicate report, and list checksum filter. Wo
 todos:
   - id: sdk
     content: "files.findDuplicates, files.duplicateReport, list checksum filter"
-    status: pending
+    status: completed
   - id: http
     content: "GET /files/:fileId/duplicates, GET /files/duplicates, GET /files?checksum= plus route-order test"
-    status: pending
+    status: completed
   - id: auth
     content: "file.read per returned file; dedup.report for the tenant report"
-    status: pending
+    status: completed
 isProject: true
 ---
 

@@ -418,7 +418,21 @@ async function dispatch(
   tel: Telemetry,
 ): Promise<Response> {
   const policy = await options.policy({ principal, request });
-  const ctx = { principal, policy };
+  const ctx = {
+    principal,
+    policy,
+    authorize: async (input: {
+      principal: Principal;
+      operation: FileOperation;
+      fileId: string;
+    }) =>
+      options.authorize({
+        principal: input.principal,
+        operation: input.operation,
+        request,
+        file: { id: input.fileId } as FileRecord,
+      }),
+  };
   if (route.name === 'cleanup') {
     if (options.allowRetentionCleanup !== true) {
       throw fail('FORBIDDEN', {
@@ -707,6 +721,36 @@ async function dispatch(
       ctx,
     );
     return json(page, 200, requestId);
+  }
+  if (route.name === 'duplicate-report') {
+    const params = new URL(request.url).searchParams;
+    const num = (name: string): number | undefined => {
+      const value = params.get(name);
+      if (value === null || value === '') return undefined;
+      if (!/^\d+$/.test(value))
+        throw fail('LIST_QUERY_INVALID', {
+          message: `${name} must be a non-negative integer.`,
+          requestId,
+        });
+      return Number(value);
+    };
+    const page = await options.files.duplicateReport(ctx, {
+      ...(params.get('ownerId')?.trim()
+        ? { ownerId: params.get('ownerId')!.trim() }
+        : {}),
+      ...(params.get('limit') ? { limit: num('limit') } : {}),
+      ...(params.get('cursor')
+        ? { cursor: params.get('cursor') ?? undefined }
+        : {}),
+    });
+    return json(page, 200, requestId);
+  }
+  if (route.name === 'find-duplicates' && route.fileId) {
+    return json(
+      { files: await options.files.findDuplicates(route.fileId, ctx) },
+      200,
+      requestId,
+    );
   }
   if (route.name === 'semanticSearch') {
     return json(

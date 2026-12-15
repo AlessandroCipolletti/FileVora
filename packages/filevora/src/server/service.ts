@@ -152,12 +152,21 @@ import {
   applyDisclosure,
   applyInstantDedupOnCreate,
 } from './dedup.js';
+import {
+  filterReadableFileIds,
+  findLiveDuplicateRows,
+  listGroupFileRows,
+  parseDuplicateReportQuery,
+  queryDuplicateGroups,
+} from './dedup-find.js';
 import type { RequestContext } from './request-context.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import type {
   BatchFileOpResult,
   DeleteFileOptions,
   DeliveryResult,
+  DuplicateReportGroup,
+  DuplicateReportOptions,
   EmptyTrashOptions,
   EmptyTrashReport,
   FileRecord,
@@ -4200,6 +4209,76 @@ export class FileService {
     ctx: RequestContext,
   ): Promise<Page<FileRecord>> {
     return this.traced(ctx, 'file.list', {}, () => this.listPage(query, ctx));
+  }
+
+  /** Live tenant duplicates of one file (ADR 0039). Works when dedup.mode is off. */
+  async findDuplicates(
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<FileRecord[]> {
+    return this.traced(
+      ctx,
+      'file.read',
+      () => ({ 'filevora.file.id': fileId }),
+      () => this.findDuplicatesPage(fileId, ctx),
+    );
+  }
+
+  private async findDuplicatesPage(
+    fileId: string,
+    ctx: RequestContext,
+  ): Promise<FileRecord[]> {
+    const record = await this.readFile(fileId, ctx);
+    const checksum = record.checksum;
+    if (!checksum) return [];
+    const detectedMime = record.detectedMime ?? '';
+    const sql = await this.db();
+    const rows = await findLiveDuplicateRows(sql, {
+      tenantId: ctx.principal.tenantId,
+      excludeFileId: fileId,
+      checksum,
+      bytes: record.bytes,
+      detectedMime,
+    });
+    const readable = await filterReadableFileIds(ctx, rows);
+    const files: FileRecord[] = [];
+    for (const id of readable) {
+      files.push(await this.readFile(id, ctx));
+    }
+    return files;
+  }
+
+  /** Tenant duplicate groups (requires dedup.report). */
+  async duplicateReport(
+    ctx: RequestContext,
+    options: DuplicateReportOptions = {},
+  ): Promise<Page<DuplicateReportGroup>> {
+    return this.traced(ctx, 'dedup.report', {}, () =>
+      this.duplicateReportPage(ctx, options),
+    );
+  }
+
+  private async duplicateReportPage(
+    ctx: RequestContext,
+    options: DuplicateReportOptions,
+  ): Promise<Page<DuplicateReportGroup>> {
+    const parsed = parseDuplicateReportQuery(options);
+    const sql = await this.db();
+    const { groups, nextCursor } = await queryDuplicateGroups(
+      sql,
+      ctx.principal.tenantId,
+      parsed,
+    );
+    for (const group of groups) {
+      const rows = await listGroupFileRows(
+        sql,
+        ctx.principal.tenantId,
+        group,
+        parsed.ownerId,
+      );
+      group.fileIds = await filterReadableFileIds(ctx, rows);
+    }
+    return { items: groups, nextCursor };
   }
 
   private async listPage(

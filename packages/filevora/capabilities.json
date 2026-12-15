@@ -350,6 +350,8 @@
           "DeleteFileOptions",
           "DeliveryResult",
           "DeliveryTarget",
+          "DuplicateReportGroup",
+          "DuplicateReportOptions",
           "EmptyTrashOptions",
           "EmptyTrashReport",
           "EventPage",
@@ -851,12 +853,30 @@
             "trashed": "exclude|include|only?",
             "sort": "created|updated|size|filename|trashedAt?",
             "order": "asc|desc?",
-            "tag": "string?"
+            "tag": "string?",
+            "checksum": "string? (64-char SHA-256 hex)"
           }
         },
         "response": {
           "status": 200,
           "body": "Page<FileRecord>"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/files/duplicates",
+        "operation": "dedup.report",
+        "auth": "principal",
+        "request": {
+          "query": {
+            "ownerId": "string?",
+            "limit": "number?",
+            "cursor": "string?"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "Page<DuplicateReportGroup>"
         }
       },
       {
@@ -896,6 +916,21 @@
         "response": {
           "status": 200,
           "body": "{ items: { score, file: FileRecord }[], nextCursor, meta: { model, dimensions, minScore, maxResults, candidatesScored, capped } }"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/files/:fileId/duplicates",
+        "operation": "file.read",
+        "auth": "principal",
+        "request": {
+          "params": {
+            "fileId": "string"
+          }
+        },
+        "response": {
+          "status": 200,
+          "body": "{ files: FileRecord[] }"
         }
       },
       {
@@ -3800,6 +3835,32 @@
           "name": "filevora.delivery.revoke",
           "kind": "internal",
           "description": "Operation span for `delivery.revoke` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.dedup.report",
+          "kind": "internal",
+          "description": "Operation span for `dedup.report` (HTTP route or direct SDK call).",
           "attributes": [
             "filevora.operation",
             "filevora.route",

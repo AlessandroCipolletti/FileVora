@@ -54,6 +54,7 @@ export const TELEMETRY_OPERATIONS = [
   'file.import',
   'delivery.sign',
   'delivery.revoke',
+  'dedup.report',
   'process.request',
   'job.read',
   'jobs.read',

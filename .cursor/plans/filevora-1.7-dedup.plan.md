@@ -16,7 +16,7 @@ todos:
     status: completed
   - id: step-05
     content: "findDuplicates, duplicate report, list checksum filter, HTTP routes"
-    status: pending
+    status: completed
   - id: step-06
     content: "dedup scan, backfill, doctor integrity"
     status: pending

@@ -343,9 +343,28 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
         sort: 'created|updated|size|filename|trashedAt?',
         order: 'asc|desc?',
         tag: 'string?',
+        checksum: 'string? (64-char SHA-256 hex)',
       },
     },
     response: { status: 200, body: 'Page<FileRecord>' },
+  },
+  {
+    method: 'GET',
+    path: '/files/duplicates',
+    name: 'duplicate-report',
+    operation: 'dedup.report',
+    auth: 'principal',
+    request: {
+      query: {
+        ownerId: 'string?',
+        limit: 'number?',
+        cursor: 'string?',
+      },
+    },
+    response: {
+      status: 200,
+      body: 'Page<DuplicateReportGroup>',
+    },
   },
   {
     method: 'POST',
@@ -386,6 +405,15 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
       status: 200,
       body: '{ items: { score, file: FileRecord }[], nextCursor, meta: { model, dimensions, minScore, maxResults, candidatesScored, capped } }',
     },
+  },
+  {
+    method: 'GET',
+    path: '/files/:fileId/duplicates',
+    name: 'find-duplicates',
+    operation: 'file.read',
+    auth: 'principal',
+    request: { params: { fileId: 'string' } },
+    response: { status: 200, body: '{ files: FileRecord[] }' },
   },
   {
     method: 'GET',
