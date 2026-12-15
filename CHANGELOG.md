@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.9.0 - 2026-12-15
+
 ### Added
 
 - **Placeholders.** Optional `placeholder` on `FileRecord` for image, video, and PDF (page 1 when a render already exists): ThumbHash (default), optional BlurHash, dominant color with `isDark` and `textColor`, optional palette (off by default), and display `width` / `height` / `aspectRatio`. Computed as the first processing step (or inline at upload verification for images ≤ `placeholders.inlineMaxBytes`); encoder failures leave `placeholder` null and never fail the file. Stored as `placeholder_json` on the content row (shared under dedup). Design: [ADR 0041](adr/0041-image-video-placeholders.md), [docs/placeholders.md](docs/placeholders.md).
