@@ -6,6 +6,7 @@ import type { ProgressDescription } from './description.js';
 export const PROGRESS_EVENT_FIELDS = {
   schemaVersion: '1',
   fileId: 'string',
+  parentId: 'string | null?',
   jobId: 'string | null',
   phase: 'upload | download | processing',
   state: 'string',
@@ -45,6 +46,11 @@ export interface ProgressVersion {
 export interface ProgressEvent {
   schemaVersion: 1;
   fileId: string;
+  /**
+   * Folder parent. Null at the root. Set when the snapshot is built from a
+   * file row. Additive in 1.10; `schemaVersion` stays 1.
+   */
+  parentId?: string | null;
   jobId: string | null;
   phase: 'upload' | 'download' | 'processing';
   state: string;

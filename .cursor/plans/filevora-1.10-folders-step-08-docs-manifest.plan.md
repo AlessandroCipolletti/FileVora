@@ -4,16 +4,16 @@ overview: "Doctor, optional parentId on webhook and progress, agent docs, capabi
 todos:
   - id: doctor
     content: "Doctor check passes when folders are off"
-    status: pending
+    status: completed
   - id: envelopes
     content: "Optional parentId on webhook and progress without a schemaVersion bump"
-    status: pending
+    status: completed
   - id: docs
     content: "Agent page, list docs, llms.txt, skill, access-control operations"
-    status: pending
+    status: completed
   - id: manifest
     content: "capabilities.hand.json tested plus foundations allowlist, then pnpm manifest"
-    status: pending
+    status: completed
 isProject: true
 ---
 

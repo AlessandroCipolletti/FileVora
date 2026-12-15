@@ -14,7 +14,7 @@ Events:
 - `file.restored` when a file leaves trash.
 - `file.purged` when a trashed file is permanently deleted (purge, empty trash, or the automatic sweep). Body may include `trashReason` and `purgeAfter`.
 
-Ignore unknown event types. New event names are additive in minor releases.
+Ignore unknown event types. New event names are additive in minor releases. `folder.created`, `folder.renamed`, `folder.moved`, `folder.trashed`, `folder.restored`, `folder.deleted`, `file.moved`, and `file.renamed` are event-log names. Their payloads carry ids only. Unknown names stay safe to ignore. See [docs/events.md](../events.md#folders-110).
 
 The JSON body (`WebhookBody`, validated by `schemas/webhook-body.schema.json`) extends the terminal `ProgressEvent` (`schemaVersion: 1`, `fileId`, `phase`, `state`, `percentage`, `terminal`, and `versions` with URLs) with:
 
@@ -22,6 +22,7 @@ The JSON body (`WebhookBody`, validated by `schemas/webhook-body.schema.json`) e
 - `eventId`: unique id (`evt_...`) generated once per event for idempotent consumers across retries
 - `event`: event type, matching the `X-Filevora-Event` header
 - `timestamp`: ISO-8601 UTC timestamp when the event was created
+- `parentId`: optional folder id on file events, or `null` at the root. `schemaVersion` stays `1`.
 - `trashReason` / `purgeAfter`: optional on trash lifecycle events
 
 An asset that asked for a description also has `description: { status, terminal, errorCode? }`. `errorCode` is the constant `DESCRIPTION_FAILED`, never the provider message.

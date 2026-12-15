@@ -205,6 +205,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   bulk: ['bulkOperations'],
   archives: ['zipArchives'],
   placeholders: ['placeholders'],
+  folders: ['folders'],
 };
 
 /** Tested features that describe the package's own behavior, not a capability an agent chooses. Keep this short. */

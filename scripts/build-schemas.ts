@@ -1430,6 +1430,11 @@ function progressEventProperties(): Record<string, unknown> {
   return {
     schemaVersion: { const: 1 },
     fileId: { type: 'string', minLength: 1 },
+    parentId: {
+      description:
+        'Folder parent id (1.10). Null when the file is at the root. Additive; schemaVersion stays 1.',
+      type: ['string', 'null'],
+    },
     jobId: { type: ['string', 'null'] },
     phase: { type: 'string', enum: ['upload', 'download', 'processing'] },
     state: { type: 'string', minLength: 1 },

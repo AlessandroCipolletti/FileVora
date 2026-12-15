@@ -102,6 +102,12 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 - Segments answer `302` to a presigned storage URL (`hls.segmentDelivery: 'redirect'`, default) or stream with `Range` support (`'proxy'`). `/content/:token` never serves the `hls` version.
 - Headers, token rules, and error codes: [docs/hls.md](../hls.md#delivery).
 
+## Folder filters
+
+- `GET /files` with no `parent` query is the full tenant list. An absent `parent` does not mean the root.
+- `parent=root` lists files at the root. A folder id lists files in that folder.
+- The browser read of one folder is `GET /folders/contents`. Guide: [docs/agents/folders.md](../agents/folders.md).
+
 ## Trash query notes
 
 - `DELETE /files/:fileId?permanent=true` forces permanent delete (legal erasure) even when `trash.enabled` is true. Default DELETE stays permanent while `trash.enabled` is false.

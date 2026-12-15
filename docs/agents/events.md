@@ -20,6 +20,8 @@ Rows written during an MCP tool call (experimental MCP data tools) carry `payloa
 
 Events are always written (webhook or not). When webhooks are configured, delivery is driven from the outbox; failures show up as `webhook` jobs. Retention: `FILEVORA_EVENTS_RETENTION_DAYS` (default 7). `filevora doctor` reports log size and oldest age.
 
+Folder names (`folder.created`, `folder.renamed`, `folder.moved`, `folder.trashed`, `folder.restored`, `folder.deleted`) and `file.moved` / `file.renamed` are event-log only. Payloads are ids. Unknown names stay safe to ignore. See [docs/events.md](../events.md#folders-110).
+
 ## Do not
 
 - Store signed URLs from webhooks as a substitute for the event log

@@ -481,6 +481,7 @@ test('capabilities manifest matches the schema and does not mark untested featur
     'bulkOperations',
     'zipArchives',
     'placeholders',
+    'folders',
   ]);
   const experimentalNow = new Set([
     'aiDiagnostics',

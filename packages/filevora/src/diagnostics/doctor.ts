@@ -353,6 +353,7 @@ export async function runDoctor(
   if (config) checks.push(signingSecretCheck(config));
   if (config) {
     checks.push(...(await trashChecks(config)));
+    checks.push(foldersCheck(config));
   }
   if (config) {
     checks.push(...(await jobsAndEventsChecks(config, env)));
@@ -1145,6 +1146,36 @@ async function trashChecks(config: ResolvedConfig): Promise<DoctorCheck[]> {
   }
 
   return checks;
+}
+
+/**
+ * Config-only. Does not open the database. Passes when the feature is off
+ * and when it is on, so the default config stays green.
+ */
+function foldersCheck(config: ResolvedConfig): DoctorCheck {
+  if (!config.defaults.folders) {
+    return described({
+      id: 'folders',
+      status: 'pass',
+      required: false,
+      message: 'Folders are off. Folder routes return FOLDERS_DISABLED.',
+      code: 'OK',
+      explanation:
+        'FILEVORA_FOLDERS defaults to false. A parent on create, or a folder route, returns FOLDERS_DISABLED and writes nothing. File ids and GET /files keep working.',
+      fix: 'Set FILEVORA_FOLDERS=true when the host wants a folder tree. Run filevora migrate first.',
+    });
+  }
+  return described({
+    id: 'folders',
+    status: 'pass',
+    required: false,
+    message:
+      'Folders are on. filevora migrate has to have created filevora_folders. Existing files stay at the root until moved.',
+    code: 'OK',
+    explanation:
+      'parent_id null is the root. Turning the flag on does not move existing files.',
+    fix: 'Run filevora migrate if filevora_folders is missing. Move a file with PATCH /files/:fileId/parent.',
+  });
 }
 
 async function webhookCheck(config: ResolvedConfig): Promise<DoctorCheck> {

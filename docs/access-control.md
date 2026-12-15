@@ -99,6 +99,10 @@ Trash, restore, purge, and empty-trash use dedicated authorize operations: `file
 
 `POST /trash/empty` is tenant-wide and destructive. Unlike retention cleanup, there is no `allowRetentionCleanup`-style handler flag — gate it only in `authorize` (`operation === 'trash.empty'`). Optional body `ownerId` narrows the purge to one owner; `dryRun: true` counts without deleting.
 
+## Folder routes
+
+Folder and file-tree calls use `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`. An `authorize` callback that returns `true` is unchanged: those calls are allowed. An allowlist that omits one of these names returns `403 FORBIDDEN` for that call. Details: [docs/agents/folders.md](agents/folders.md).
+
 ## Content dedup routes
 
 `GET /files/duplicates` calls `duplicateReport` and uses authorize operation **`dedup.report`**. Deny it for normal users if the tenant-wide duplicate inventory should be operator-only. `GET /files/:fileId/duplicates` reuses **`file.read`** and returns only files the principal may read.

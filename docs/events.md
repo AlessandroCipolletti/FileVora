@@ -86,6 +86,23 @@ The event log is the audit trail (ADR option a). `audit()` writes internal types
 
 Per-file `file.trashed` / `audit.*` events are unchanged. When the mutation ran inside a bulk execution, `audit` payloads include `details.bulkId`. Guides: [bulk.md](bulk.md), [archives.md](archives.md).
 
+## Folders (1.10)
+
+Event log only. These names are not webhook events (`WEBHOOK_EVENT_NAMES` is unchanged). Payloads carry ids only: no signed URLs, no object keys, no counts. Unknown names stay safe to store and to ignore.
+
+| Type | Payload | `file_id` column |
+| --- | --- | --- |
+| `folder.created` | `{ folderId, parentId }` | null |
+| `folder.renamed` | `{ folderId }` | null |
+| `folder.moved` | `{ folderId, parentId }` | null |
+| `folder.trashed` | `{ folderId }` | null |
+| `folder.restored` | `{ folderId }` | null |
+| `folder.deleted` | `{ folderId }` | null |
+| `file.moved` | `{ fileId }` | the file id |
+| `file.renamed` | `{ fileId }` | the file id |
+
+`parentId` is present when a parent id is the point of the event (`folder.created`, `folder.moved`). Progress events and webhook bodies for existing file events may also include optional `parentId` (the file's folder, or `null` at the root). `schemaVersion` stays `1`. Guide: [docs/agents/folders.md](agents/folders.md).
+
 ## Sample consumer loop
 
 ```ts

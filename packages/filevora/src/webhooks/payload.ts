@@ -91,10 +91,11 @@ export async function webhookProgress(
     description_status?: string | null;
     trashed_at?: string | null;
     deleted_at?: string | null;
+    parent_id?: string | null;
   }>(
     `SELECT upload_state, processing_state, detected_mime, declared_mime, bytes, checksum,
             metadata_json, original_name, original_object_key, visibility, url_salt,
-            description_status, trashed_at, deleted_at
+            description_status, trashed_at, deleted_at, parent_id
      FROM files WHERE id = ?`,
     [fileId],
   );
@@ -102,6 +103,7 @@ export async function webhookProgress(
     return {
       schemaVersion: 1,
       fileId,
+      parentId: null,
       jobId: null,
       phase: 'processing',
       state: 'failed',
@@ -121,6 +123,7 @@ export async function webhookProgress(
   const event: ProgressEvent = {
     schemaVersion: 1,
     fileId,
+    parentId: row.parent_id ?? null,
     jobId: meta.filevoraJobId ?? null,
     phase: 'processing',
     state: row.processing_state,

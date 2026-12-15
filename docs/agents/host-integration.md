@@ -53,7 +53,7 @@ const handler = createFilesHandler({
 
 In-process calls use the same rules. Pass `{ principal: { id, tenantId } }` as the last argument. Failures throw `FileSdkError`. Read `error.code`. Do not show `error.message` as the only contract. The catalog lists the cause and the fix for each code.
 
-Run `npx filevora migrate` after you set `FILEVORA_DATABASE_URL`. It creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Encode jobs need a worker: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
+Run `npx filevora migrate` after you set `FILEVORA_DATABASE_URL`. It creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`, and `filevora_folders`. Encode jobs need a worker: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
 
 ## One shape
 
@@ -115,6 +115,14 @@ Use trash for accidental-delete recovery. Do not invent a second soft-delete tab
 
 Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
 
+## Folders
+
+Leave `FILEVORA_FOLDERS` off unless the host wants a folder tree. It defaults to false. Run `filevora migrate` before turning it on. Existing files stay at the root until moved. A file id still finds the same object. `GET /files` with no `parent` is the full tenant list. The browser read is `listFolderContents` / `GET /folders/contents`. `displayName` is the public name; `originalName` stays the ingest name. `DELETE /folders/:folderId` reattaches child files and folders to the deleted folder's parent and ignores `trash.enabled`.
+
+An `authorize` callback that returns `true` is unchanged. An allowlist adds `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`. There are no MCP tools and no UI component.
+
+Details: [docs/agents/folders.md](folders.md) · [ADR 0042](../../adr/0042-folders.md).
+
 ## Content deduplication
 
 Exact-byte reuse is **off by default** (`FILEVORA_DEDUP_MODE=off`). Opt in with `dedup.mode: 'share' | 'return-existing'` or per-upload `onDuplicate`. Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product choice.
@@ -155,3 +163,4 @@ Details: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage
 - Do not store a signed URL and reuse it after revoke or expiry. Call `signUrl` or `history()` again.
 - Do not mark a capability `tested` in this repo unless a test asserts it.
 - Do not use trash for legal erasure; use permanent delete or purge.
+- Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree, and do not build a folder UI from this SDK. Call `listFolderContents`.

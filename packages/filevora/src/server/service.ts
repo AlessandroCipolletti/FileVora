@@ -3087,7 +3087,12 @@ export class FileService {
     const errorCode =
       record.metadata.filevoraImportError ??
       record.metadata.filevoraSafetyError;
-    const base = { schemaVersion: 1 as const, fileId: record.id, jobId };
+    const base = {
+      schemaVersion: 1 as const,
+      fileId: record.id,
+      parentId: record.parentId ?? null,
+      jobId,
+    };
     const description = descriptionProgress({
       status: record.description?.status,
       processingState: record.processingState,

@@ -1,6 +1,8 @@
 # List and filter assets
 
-`GET /files` is the only list. Its `q` filter uses `LIKE` on the description columns and builds no full-text index. For meaning-based search use `POST /files/semantic-search`, described in [semantic search](search.md).
+`GET /files` is the library list. Its `q` filter uses `LIKE` on the description columns and builds no full-text index. For meaning-based search use `POST /files/semantic-search`, described in [semantic search](search.md).
+
+Omitting `parent` keeps the full tenant list, including files inside folders. `parent=root` lists files at the root. A folder id lists files in that folder. The browser read of one folder is `GET /folders/contents` ([folders](agents/folders.md)).
 
 The default page is 20 assets, newest first (`sort=created&order=desc`), with `id` as the tiebreaker. `limit` is 1 to 100. `cursor` is opaque. Send it back as `cursor` to read the next page. The same sort and filters must stay on that request.
 
@@ -34,6 +36,7 @@ Repeat a parameter or send a comma list.
 | `preset` | Exact preset name. |
 | `trashed` | `exclude` (default), `include`, or `only`. Trash view: `trashed=only` with `sort=trashedAt`. |
 | `checksum` | Exact SHA-256 hex (64 characters) on the asset row. Useful with [content dedup](dedup.md). |
+| `parent` | Absent: the full tenant list. `root`: files at the root. Otherwise a folder id. |
 | `sort`, `order` | `created`, `updated`, `size`, `filename`, `trashedAt` and `asc` or `desc`. |
 
 A tag may name its category: `kind:speech`, `language:italian`, `emotion:joyful`. That wins over `tagCategory`.

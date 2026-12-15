@@ -19,6 +19,7 @@ Each check has `id`, `status` (`pass`, `fail`, or `warn`), `code`, `explanation`
 | `webhook` | Checks that a configured URL has a secret and passes the URL-import SSRF rules. |
 | `signing` | Warns `DOCTOR_SIGNING_SECRET` when visibility is private and `FILEVORA_SIGNING_SECRET` is unset. |
 | `trash` | Reports whether trash is enabled and the retention days. |
+| `folders` | Always passes. When `FILEVORA_FOLDERS` is false, folder routes return `FOLDERS_DISABLED`. When it is true, `filevora migrate` has to have created `filevora_folders`, and existing files stay at the root until moved. Does not open the database. |
 | `trash-cleanup` | Warns `DOCTOR_TRASH_CLEANUP` when trash is enabled but this process will not auto-run the cleanup loop (distributed / no autosspawn). |
 | `trash-expired-backlog` | Counts expired trash waiting for purge; warns `DOCTOR_TRASH_EXPIRED_BACKLOG` when the backlog is large or stale. |
 | `jobs-failed-24h` | Counts `filevora_jobs` with `state=failed` in the last 24 hours; warns `DOCTOR_JOBS_FAILED_24H` when the count is high. |
