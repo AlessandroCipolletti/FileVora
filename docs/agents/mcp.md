@@ -14,7 +14,7 @@
 | --- | --- |
 | Look up the manifest, a config key, an error code | `manifest_lookup` (none) |
 | Check the server's configuration, health, a list query, or Gemini readiness | `validate_config`, `doctor`, `validate_list_query`, `descriptions_status` (none, stdio only) |
-| List, get, or search files | `list_files`, `get_file`, `semantic_search_files` (read) |
+| List, get, search, or find duplicate files | `list_files`, `get_file`, `find_duplicates`, `semantic_search_files` (read) |
 | Storage usage, jobs, events, HLS package details | `get_usage`, `list_jobs`, `get_job`, `list_events`, `get_hls_info` (read) |
 | Create a text file, import from a URL, upload from the upload root | `create_text_file`, `import_from_url`, `upload_local_file` (write; the last stdio with `--upload-root` only) |
 | Tags, attrs, visibility | `set_tags`, `set_attrs`, `set_visibility` (write) |

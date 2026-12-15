@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { Redis } from 'ioredis';
 
-const PREFIX = 'filevora:usage:';
+const PREFIX = 'filevora:usage:v2:';
 
 let client: Redis | null | undefined;
 

@@ -51,6 +51,52 @@ function quotaBlock(
   };
 }
 
+/** Verified originals only (same row set as `storage.originalBytes`). */
+function verifiedOriginalClauses(
+  tenantId: string,
+  ownerId?: string,
+): { where: string[]; params: unknown[] } {
+  const where = [
+    'tenant_id = ?',
+    NOT_TOMBSTONE_PREDICATE,
+    `upload_state = 'verified'`,
+  ];
+  const params: unknown[] = [tenantId];
+  if (ownerId) {
+    where.push('owner_id = ?');
+    params.push(ownerId);
+  }
+  return { where, params };
+}
+
+/**
+ * Distinct `filevora_contents.bytes` referenced by verified originals, plus
+ * `files.bytes` where `content_id` is null — each content row counted once.
+ */
+async function sumPhysicalOriginalBytes(
+  sql: Sql,
+  tenantId: string,
+  ownerId?: string,
+): Promise<number> {
+  const { where, params } = verifiedOriginalClauses(tenantId, ownerId);
+  const predicate = where.join(' AND ');
+  const nullRow = await sql.get<{ bytes: number }>(
+    `SELECT COALESCE(SUM(bytes), 0) AS bytes FROM files
+     WHERE ${predicate} AND content_id IS NULL`,
+    params,
+  );
+  const contentRow = await sql.get<{ bytes: number }>(
+    `SELECT COALESCE(SUM(c.bytes), 0) AS bytes
+     FROM filevora_contents c
+     INNER JOIN (
+       SELECT DISTINCT content_id AS id FROM files
+       WHERE ${predicate} AND content_id IS NOT NULL
+     ) refs ON refs.id = c.id`,
+    params,
+  );
+  return Number(nullRow?.bytes ?? 0) + Number(contentRow?.bytes ?? 0);
+}
+
 async function sumBytes(
   sql: Sql,
   where: string[],
@@ -220,6 +266,12 @@ export async function computeUsageReport(
 
   const originalBytes = originals.bytes;
   const pendingBytes = pending.bytes;
+  const physicalOriginalBytes = await sumPhysicalOriginalBytes(
+    sql,
+    input.tenantId,
+    input.ownerId,
+  );
+  const dedupSavedBytes = Math.max(0, originalBytes - physicalOriginalBytes);
 
   return {
     schemaVersion: 1,
@@ -233,6 +285,8 @@ export async function computeUsageReport(
     byType,
     storage: {
       originalBytes,
+      physicalOriginalBytes,
+      dedupSavedBytes,
       versionBytes,
       pendingBytes,
       totalBytes: originalBytes + versionBytes + pendingBytes,

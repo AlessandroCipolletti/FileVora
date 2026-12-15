@@ -1518,6 +1518,8 @@ export function buildUsageReportSchema(): Record<string, unknown> {
         type: 'object',
         required: [
           'originalBytes',
+          'physicalOriginalBytes',
+          'dedupSavedBytes',
           'versionBytes',
           'pendingBytes',
           'totalBytes',
@@ -1525,6 +1527,8 @@ export function buildUsageReportSchema(): Record<string, unknown> {
         additionalProperties: false,
         properties: {
           originalBytes: { type: 'integer', minimum: 0 },
+          physicalOriginalBytes: { type: 'integer', minimum: 0 },
+          dedupSavedBytes: { type: 'integer', minimum: 0 },
           versionBytes: { type: 'integer', minimum: 0 },
           pendingBytes: { type: 'integer', minimum: 0 },
           totalBytes: { type: 'integer', minimum: 0 },

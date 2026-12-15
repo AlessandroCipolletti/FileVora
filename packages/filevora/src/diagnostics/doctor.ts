@@ -733,7 +733,7 @@ function usageChecks(
       status: 'pass',
       required: false,
       message: cacheOn
-        ? `Usage cache uses Redis under filevora:usage: (TTL ${ttl}s).`
+        ? `Usage cache uses Redis under filevora:usage:v2: (TTL ${ttl}s).`
         : ttl === 0
           ? 'Usage cache is disabled (usage.cacheTtlSeconds=0).'
           : 'Usage cache is off until REDIS_URL is set.',

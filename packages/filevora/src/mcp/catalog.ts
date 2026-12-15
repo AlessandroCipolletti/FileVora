@@ -629,6 +629,39 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
     outputSchema: FILE_RESULT,
   },
   {
+    name: 'find_duplicates',
+    title: 'Find duplicate files',
+    description: `List other live files in the configured tenant with the same checksum, size, and MIME type as the given file (GET /files/:fileId/duplicates / files.findDuplicates). Needs scope read. Returns only files this principal can read. This is a read query, not an upload and not instant deduplication. ${READ_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'read',
+    operation: 'file.read',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: READ_ONLY,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+      },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: FILE_SUMMARY },
+        meta: {
+          type: 'object',
+          properties: { untrustedContent: { const: true } },
+          required: ['untrustedContent'],
+          additionalProperties: false,
+        },
+      },
+      required: ['items', 'meta'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'semantic_search_files',
     title: 'Semantic file search',
     description: `[Experimental] Semantic search over the configured tenant's described files in natural language, any language. Excluded from the 1.0 semver stability promise. Needs scope read and FILEVORA_GEMINI_API_KEY on the server; the query is sent to Google Gemini. Returns { items: [{ score, file: FileSummary }], nextCursor, meta }. maxResults caps the total across pages and limit is the page size; the server caps both at mcp.maxResults. Keep the arguments unchanged when passing cursor. Use list_files for exact tag, date, or text filters. ${READ_NEVER} ${UNTRUSTED_NOTE}`,

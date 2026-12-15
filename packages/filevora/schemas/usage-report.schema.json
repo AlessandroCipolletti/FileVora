@@ -285,6 +285,8 @@
       "type": "object",
       "required": [
         "originalBytes",
+        "physicalOriginalBytes",
+        "dedupSavedBytes",
         "versionBytes",
         "pendingBytes",
         "totalBytes"
@@ -292,6 +294,14 @@
       "additionalProperties": false,
       "properties": {
         "originalBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "physicalOriginalBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dedupSavedBytes": {
           "type": "integer",
           "minimum": 0
         },

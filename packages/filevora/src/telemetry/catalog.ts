@@ -86,6 +86,7 @@ const OPERATION_ATTRIBUTES = [
   'filevora.events.wait_ms',
   'filevora.events.count',
   'filevora.usage.cache_hit',
+  'filevora.dedup.outcome',
   'filevora.delivery.cache_hit',
   'filevora.delivery.kind',
   'filevora.error.code',
@@ -526,6 +527,29 @@ const TELEMETRY_METRIC_LIST = [
     attributes: ['filevora.upload.mode', 'filevora.quota.source'],
   },
   {
+    name: 'filevora.dedup.hits',
+    instrument: 'counter',
+    unit: '{hit}',
+    description: 'Content deduplication hits when bytes were not stored again.',
+    attributes: [
+      'filevora.dedup.mode',
+      'filevora.dedup.scope',
+      'filevora.dedup.outcome',
+    ],
+  },
+  {
+    name: 'filevora.dedup.saved_bytes',
+    instrument: 'counter',
+    unit: 'By',
+    description:
+      'Original bytes not written to object storage because existing content was reused.',
+    attributes: [
+      'filevora.dedup.mode',
+      'filevora.dedup.scope',
+      'filevora.dedup.outcome',
+    ],
+  },
+  {
     name: 'filevora.trash.operations',
     instrument: 'counter',
     unit: '{operation}',
@@ -855,6 +879,31 @@ const TELEMETRY_ATTRIBUTE_LIST = [
     spans: true,
     metrics: false,
     description: 'Whether the usage report came from the Redis cache.',
+  },
+  {
+    key: 'filevora.dedup.mode',
+    type: 'string',
+    spans: false,
+    metrics: true,
+    values: ['off', 'share', 'return-existing'],
+    description: 'Resolved dedup mode for the hit.',
+  },
+  {
+    key: 'filevora.dedup.scope',
+    type: 'string',
+    spans: false,
+    metrics: true,
+    values: ['owner', 'tenant'],
+    description: 'Dedup lookup scope from configuration.',
+  },
+  {
+    key: 'filevora.dedup.outcome',
+    type: 'string',
+    spans: true,
+    metrics: true,
+    values: ['shared', 'returned-existing', 'stored', 'instant'],
+    description:
+      'Dedup result: shared content, returned existing file, first store, or instant upload.',
   },
   {
     key: 'filevora.count',

@@ -21,8 +21,9 @@ Read storage used against a plan limit. Full guide: [docs/usage-and-quotas.md](.
 | Trashed originals | Yes until purge / empty trash |
 | Derived versions / variants | No — only in `storage.versionBytes` |
 | HLS packages (experimental version `hls`) | No — the whole package counts in `storage.versionBytes`; roughly doubles a video's stored bytes |
+| Shared duplicate originals (dedup) | Yes — each file counts full logical `bytes` in quota and `storage.originalBytes` |
 
-`quota.usedBytes` is what enforcement uses. `storage.totalBytes` is the physical footprint (originals + versions + pending).
+`quota.usedBytes` is what enforcement uses. `storage.physicalOriginalBytes` and `storage.dedupSavedBytes` report how much object storage dedup spared (additive; not used for enforcement). `storage.totalBytes` is the physical footprint (originals + versions + pending).
 
 | Field | Meaning |
 | --- | --- |

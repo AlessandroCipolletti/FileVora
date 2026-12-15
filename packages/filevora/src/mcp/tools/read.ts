@@ -218,6 +218,19 @@ export const readHandlers: Record<string, McpDataToolHandler> = {
     });
     return result('file', { file: projectFileDetail(record) });
   },
+  find_duplicates: async (args, { files, request }) => {
+    const fileId = stringArg(args, 'fileId')!;
+    const dupes = await files.findDuplicates(fileId, request);
+    return result(
+      'duplicates',
+      {
+        items: dupes.map(projectFileSummary),
+        meta: { untrustedContent: true },
+      },
+      dupes.length,
+      false,
+    );
+  },
   semantic_search_files: async (args, ctx) => {
     const limit = pageLimit(args, ctx, 20);
     const page = await ctx.files.semanticSearch(

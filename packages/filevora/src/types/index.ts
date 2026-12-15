@@ -691,6 +691,10 @@ export interface UsageReport {
   byType: UsageByType;
   storage: {
     originalBytes: number;
+    /** Distinct content bytes plus originals without `content_id` (no double-count). */
+    physicalOriginalBytes: number;
+    /** `originalBytes` minus `physicalOriginalBytes`, floored at 0. */
+    dedupSavedBytes: number;
     versionBytes: number;
     pendingBytes: number;
     totalBytes: number;

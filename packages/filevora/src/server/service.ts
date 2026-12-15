@@ -152,6 +152,7 @@ import {
   applyDisclosure,
   applyInstantDedupOnCreate,
   canReadFile,
+  type DedupApplyResult,
 } from './dedup.js';
 import {
   filterReadableFileIds,
@@ -219,6 +220,7 @@ import {
   type Telemetry,
   type TelemetrySpan,
 } from '../telemetry/index.js';
+import { recordDedupHit } from '../telemetry/dedup.js';
 
 export type { RequestContext } from './request-context.js';
 
@@ -4888,7 +4890,7 @@ export class FileService {
 
   /**
    * Tenant (or owner) usage report. Reads an optional Redis cache under
-   * `filevora:usage:` when `usage.cacheTtlSeconds` > 0. Pass `fresh: true`
+   * `filevora:usage:v2:` when `usage.cacheTtlSeconds` > 0. Pass `fresh: true`
    * to bypass. Quota enforcement never uses this cache.
    */
   async getUsage(
@@ -6386,19 +6388,8 @@ export class FileService {
         }),
     });
     if (!dedup?.handled || !dedup.fileId) return null;
-    if (dedup.enqueueProcessing) {
-      const queued = await this.enqueuePreset(
-        dedup.fileId,
-        args.mimeType,
-        args.ctx,
-      );
-      if (!queued) {
-        await this.queueWebhook(dedup.fileId, args.ctx, 'upload.completed');
-      }
-    } else if (dedup.processingComplete) {
-      await this.queueWebhook(dedup.fileId, args.ctx, 'upload.completed');
-      await this.queueWebhook(dedup.fileId, args.ctx, 'processing.completed');
-    }
+    this.recordDedupTelemetry(args.ctx, dedup);
+    await this.emitDedupWebhooks(dedup.fileId, args.ctx, dedup, args.mimeType);
     if (args.wanted) await this.markDescribe(dedup.fileId);
     const record = await this.readFile(dedup.fileId, args.ctx);
     await this.bumpUsageCache(args.ctx.principal.tenantId);
@@ -6470,19 +6461,8 @@ export class FileService {
       ctx.authorize,
     );
     if (!dedup.handled || !dedup.fileId) return null;
-    if (dedup.enqueueProcessing) {
-      const queued = await this.enqueuePreset(
-        dedup.fileId,
-        input.detectedMime,
-        ctx,
-      );
-      if (!queued) {
-        await this.queueWebhook(dedup.fileId, ctx, 'upload.completed');
-      }
-    } else if (dedup.processingComplete) {
-      await this.queueWebhook(dedup.fileId, ctx, 'upload.completed');
-      await this.queueWebhook(dedup.fileId, ctx, 'processing.completed');
-    }
+    this.recordDedupTelemetry(ctx, dedup);
+    await this.emitDedupWebhooks(dedup.fileId, ctx, dedup, input.detectedMime);
     await this.finishDescribe(dedup.fileId);
     const record = await this.readFile(dedup.fileId, ctx);
     return applyDisclosure(record, dedup.disclosure);
@@ -6751,6 +6731,7 @@ export class FileService {
     fileId: string,
     ctx: RequestContext,
     event: WebhookEventName,
+    payloadExtras?: Record<string, unknown>,
   ): Promise<void> {
     const sql = await this.db();
     const { notifyAssetEvent } = await import('../webhooks/notify.js');
@@ -6759,9 +6740,45 @@ export class FileService {
       this.config,
       { fileId, tenantId: ctx.principal.tenantId },
       event,
-      { actor: ctx.principal.id },
+      {
+        actor: ctx.principal.id,
+        ...(payloadExtras ? { payloadExtras } : {}),
+      },
     );
     if (this.config.processing.mode !== 'sync') this.ensureWorker();
+  }
+
+  private recordDedupTelemetry(
+    ctx: RequestContext,
+    dedup: DedupApplyResult,
+  ): void {
+    const hit = dedup.dedupTelemetry;
+    if (!hit) return;
+    recordDedupHit(
+      this.tel,
+      this.config,
+      hit.outcome,
+      hit.savedBytes,
+      ctx.principal.tenantId,
+    );
+  }
+
+  private async emitDedupWebhooks(
+    fileId: string,
+    ctx: RequestContext,
+    dedup: DedupApplyResult,
+    mime: string,
+  ): Promise<void> {
+    const extras = dedup.eventDeduplicated ? { deduplicated: true } : undefined;
+    if (dedup.enqueueProcessing) {
+      const queued = await this.enqueuePreset(fileId, mime, ctx);
+      if (!queued) {
+        await this.queueWebhook(fileId, ctx, 'upload.completed', extras);
+      }
+    } else if (dedup.processingComplete) {
+      await this.queueWebhook(fileId, ctx, 'upload.completed', extras);
+      await this.queueWebhook(fileId, ctx, 'processing.completed', extras);
+    }
   }
 
   /**

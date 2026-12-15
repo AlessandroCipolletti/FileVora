@@ -36,7 +36,7 @@ import {
 import { uploadPng } from './usage-helpers.ts';
 
 /**
- * 1.6.0 step 03a: the eight `data` read tools (scope `read`) with
+ * 1.6.0 step 03a: the `data` read tools (scope `read`) with
  * `outputSchema`, `structuredContent` projections, a fixed text summary,
  * pagination capped by `mcp.maxResults`, `authorize` with the HTTP operation,
  * and tenant isolation. Needs `REDIS_URL` (in-process `startLocalStack`).
@@ -51,6 +51,7 @@ const PRINCIPAL = { id: 'mcp', tenantId: TENANT_ONE };
 const READ_TOOLS = [
   'list_files',
   'get_file',
+  'find_duplicates',
   'semantic_search_files',
   'get_usage',
   'list_jobs',
@@ -63,6 +64,7 @@ const READ_TOOLS = [
 const READ_CALLS: Record<string, Record<string, unknown>> = {
   list_files: {},
   get_file: { fileId: 'file_missing' },
+  find_duplicates: { fileId: 'file_missing' },
   semantic_search_files: { query: 'dogs' },
   get_usage: {},
   list_jobs: {},

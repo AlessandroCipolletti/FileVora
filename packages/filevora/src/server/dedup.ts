@@ -452,6 +452,7 @@ function missingVersionNames(
   return names.filter((name) => !existingNames.has(name));
 }
 
+/** Synthetic succeeded job when variants were reused (`reason: deduplicated`). */
 async function insertSucceededDedupJob(
   sql: Sql,
   input: {
@@ -575,6 +576,8 @@ async function findReturnableFile(
   return undefined;
 }
 
+export type DedupTelemetryOutcome = 'shared' | 'returned-existing' | 'instant';
+
 export interface DedupApplyResult {
   handled: boolean;
   /** File to return when handled. */
@@ -584,6 +587,21 @@ export interface DedupApplyResult {
   processingComplete?: boolean;
   /** When true, caller should enqueue preset for missing versions only. */
   enqueueProcessing?: boolean;
+  /** Include `deduplicated: true` on upload/processing webhook payloads. */
+  eventDeduplicated?: boolean;
+  dedupTelemetry?: { outcome: DedupTelemetryOutcome; savedBytes: number };
+}
+
+function withDedupHit(
+  result: DedupApplyResult,
+  bytes: number,
+  outcome: DedupTelemetryOutcome,
+): DedupApplyResult {
+  return {
+    ...result,
+    eventDeduplicated: true,
+    dedupTelemetry: { outcome, savedBytes: bytes },
+  };
 }
 
 export async function abandonPendingUpload(
@@ -644,19 +662,23 @@ export async function applyDedupAfterVerify(
         input.fileId,
         input.tempObjectKey,
       );
-      return {
-        handled: true,
-        fileId: existing.id,
-        disclosure: buildDedupDisclosure({
-          config: input.config,
-          ctx: input.ctx,
-          outcome: 'returned-existing',
-          existingOwnerId: existing.owner_id,
-          existingFileId: existing.id,
-          canReadExisting: existing.canRead,
-        }),
-        processingComplete: true,
-      };
+      return withDedupHit(
+        {
+          handled: true,
+          fileId: existing.id,
+          disclosure: buildDedupDisclosure({
+            config: input.config,
+            ctx: input.ctx,
+            outcome: 'returned-existing',
+            existingOwnerId: existing.owner_id,
+            existingFileId: existing.id,
+            canReadExisting: existing.canRead,
+          }),
+          processingComplete: true,
+        },
+        input.bytes,
+        'returned-existing',
+      );
     }
   }
 
@@ -853,7 +875,7 @@ export async function applyDedupAfterVerify(
       tenantId: input.tenantId,
       requestedBy: input.ctx.principal.id,
     });
-    return {
+    const complete: DedupApplyResult = {
       handled: true,
       fileId: input.fileId,
       disclosure: attachedToExisting
@@ -868,6 +890,9 @@ export async function applyDedupAfterVerify(
         : {},
       processingComplete: true,
     };
+    return attachedToExisting
+      ? withDedupHit(complete, input.bytes, 'shared')
+      : complete;
   }
 
   if (queueAction === 'skip') {
@@ -877,7 +902,7 @@ export async function applyDedupAfterVerify(
     );
   }
 
-  return {
+  const pending: DedupApplyResult = {
     handled: true,
     fileId: input.fileId,
     disclosure: attachedToExisting
@@ -892,6 +917,9 @@ export async function applyDedupAfterVerify(
       : {},
     enqueueProcessing: queueAction !== 'skip' && missing.length > 0,
   };
+  return attachedToExisting
+    ? withDedupHit(pending, input.bytes, 'shared')
+    : pending;
 }
 
 export function applyDisclosure(
@@ -1106,7 +1134,34 @@ async function instantShareNewFile(
       tenantId,
       requestedBy: input.ctx.principal.id,
     });
-    return {
+    return withDedupHit(
+      {
+        handled: true,
+        fileId,
+        disclosure: buildDedupDisclosure({
+          config: input.config,
+          ctx: input.ctx,
+          outcome: 'shared',
+          existingOwnerId: disclosurePeer.owner_id,
+          existingFileId: disclosurePeer.id,
+          canReadExisting: canReadPeer,
+        }),
+        processingComplete: true,
+      },
+      input.bytes,
+      'instant',
+    );
+  }
+
+  if (queueAction === 'skip') {
+    await input.sql.run(
+      `UPDATE files SET processing_state = 'none', updated_at = ? WHERE id = ?`,
+      [nowIso(), fileId],
+    );
+  }
+
+  return withDedupHit(
+    {
       handled: true,
       fileId,
       disclosure: buildDedupDisclosure({
@@ -1117,30 +1172,11 @@ async function instantShareNewFile(
         existingFileId: disclosurePeer.id,
         canReadExisting: canReadPeer,
       }),
-      processingComplete: true,
-    };
-  }
-
-  if (queueAction === 'skip') {
-    await input.sql.run(
-      `UPDATE files SET processing_state = 'none', updated_at = ? WHERE id = ?`,
-      [nowIso(), fileId],
-    );
-  }
-
-  return {
-    handled: true,
-    fileId,
-    disclosure: buildDedupDisclosure({
-      config: input.config,
-      ctx: input.ctx,
-      outcome: 'shared',
-      existingOwnerId: disclosurePeer.owner_id,
-      existingFileId: disclosurePeer.id,
-      canReadExisting: canReadPeer,
-    }),
-    enqueueProcessing: queueAction !== 'skip' && missing.length > 0,
-  };
+      enqueueProcessing: queueAction !== 'skip' && missing.length > 0,
+    },
+    input.bytes,
+    'instant',
+  );
 }
 
 /**
@@ -1173,19 +1209,23 @@ export async function applyInstantDedupOnCreate(
   if (!match) return null;
 
   if (mode === 'return-existing') {
-    return {
-      handled: true,
-      fileId: match.id,
-      disclosure: buildDedupDisclosure({
-        config: input.config,
-        ctx: input.ctx,
-        outcome: 'returned-existing',
-        existingOwnerId: match.owner_id,
-        existingFileId: match.id,
-        canReadExisting: true,
-      }),
-      processingComplete: true,
-    };
+    return withDedupHit(
+      {
+        handled: true,
+        fileId: match.id,
+        disclosure: buildDedupDisclosure({
+          config: input.config,
+          ctx: input.ctx,
+          outcome: 'returned-existing',
+          existingOwnerId: match.owner_id,
+          existingFileId: match.id,
+          canReadExisting: true,
+        }),
+        processingComplete: true,
+      },
+      input.bytes,
+      'returned-existing',
+    );
   }
 
   return instantShareNewFile(input, match);

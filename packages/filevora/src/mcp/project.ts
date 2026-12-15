@@ -413,11 +413,20 @@ export function projectHlsInfo(info: HlsInfo): Record<string, unknown> {
 }
 
 export type McpSummaryKind =
-  'files' | 'file' | 'jobs' | 'job' | 'events' | 'usage' | 'search' | 'hls';
+  | 'files'
+  | 'file'
+  | 'duplicates'
+  | 'jobs'
+  | 'job'
+  | 'events'
+  | 'usage'
+  | 'search'
+  | 'hls';
 
 const NOUN: Record<McpSummaryKind, [string, string]> = {
   files: ['file', 'files'],
   file: ['file', 'files'],
+  duplicates: ['duplicate file', 'duplicate files'],
   search: ['matching file', 'matching files'],
   jobs: ['job', 'jobs'],
   job: ['job', 'jobs'],
@@ -430,6 +439,7 @@ const NOUN: Record<McpSummaryKind, [string, string]> = {
 const UNTRUSTED_KINDS = new Set<McpSummaryKind>([
   'files',
   'file',
+  'duplicates',
   'search',
   'jobs',
   'job',

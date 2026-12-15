@@ -22,7 +22,7 @@ todos:
     status: completed
   - id: step-07
     content: "Usage physical bytes, events, telemetry, MCP find_duplicates"
-    status: pending
+    status: completed
   - id: step-08
     content: "Docs, skill, manifest, OpenAPI, security cross-links"
     status: pending

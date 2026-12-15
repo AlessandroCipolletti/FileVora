@@ -4,16 +4,16 @@ overview: "Logical quota unchanged. Usage reports physical original bytes and de
 todos:
   - id: usage
     content: "physicalOriginalBytes and dedupSavedBytes; quota still counts every file"
-    status: pending
+    status: completed
   - id: events
     content: "upload.completed and processing.completed include deduplicated true; no checksum in payloads"
-    status: pending
+    status: completed
   - id: telemetry
     content: "filevora.dedup.hits, filevora.dedup.saved_bytes, span outcome; no checksum attribute"
-    status: pending
+    status: completed
   - id: mcp
     content: "find_duplicates read tool; import and text honor dedup; no instant-upload tool"
-    status: pending
+    status: completed
 isProject: true
 ---
 
