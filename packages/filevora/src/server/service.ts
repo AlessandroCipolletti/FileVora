@@ -174,6 +174,13 @@ import {
   queryDuplicateGroups,
 } from './dedup-find.js';
 import type { RequestContext } from './request-context.js';
+import {
+  createFolder as createFolderOp,
+  listFolders as listFoldersOp,
+  moveFolder as moveFolderOp,
+  renameFolder as renameFolderOp,
+  type ListFoldersInput,
+} from './folders.js';
 import { concatStored, readAll } from '../storage/stage.js';
 import {
   assertBulkAtomicAllowed,
@@ -251,6 +258,7 @@ import type {
   EmptyTrashReport,
   FileRecord,
   FileVariant,
+  FolderRecord,
   GetFileOptions,
   GetUsageOptions,
   HlsDeliveryResult,
@@ -7937,6 +7945,36 @@ export class FileService {
       expiresAt: row.expires_at,
       receivedParts: parts.map(mapPart),
     };
+  }
+
+  async createFolder(
+    input: { name: string; parentId?: string | null },
+    ctx: RequestContext,
+  ): Promise<FolderRecord> {
+    return createFolderOp(this.config, () => this.db(), input, ctx);
+  }
+
+  async listFolders(
+    input: ListFoldersInput,
+    ctx: RequestContext,
+  ): Promise<Page<FolderRecord>> {
+    return listFoldersOp(this.config, () => this.db(), input, ctx);
+  }
+
+  async renameFolder(
+    id: string,
+    input: { name: string },
+    ctx: RequestContext,
+  ): Promise<FolderRecord> {
+    return renameFolderOp(this.config, () => this.db(), id, input, ctx);
+  }
+
+  async moveFolder(
+    id: string,
+    input: { parentId: string | null },
+    ctx: RequestContext,
+  ): Promise<FolderRecord> {
+    return moveFolderOp(this.config, () => this.db(), id, input, ctx);
   }
 
   private async audit(

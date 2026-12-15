@@ -218,7 +218,7 @@ Do not weaken existing tests. Run new tests on SQLite and, where the suite alrea
 ## Status
 
 - [x] Step 01
-- [ ] Step 02
+- [x] Step 02
 - [ ] Step 03
 - [ ] Step 04
 - [ ] Step 05

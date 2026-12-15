@@ -4,19 +4,19 @@ overview: "Files methods for create, list, rename, and move. Name rules, parent 
 todos:
   - id: names
     content: "Shared folder and file name validators"
-    status: pending
+    status: completed
   - id: lock
     content: "Parent advisory lock distinct from quota"
-    status: pending
+    status: completed
   - id: crud
     content: "createFolder, listFolders, renameFolder, moveFolder"
-    status: pending
+    status: completed
   - id: events
     content: "folder.created, folder.renamed, folder.moved in the event log"
-    status: pending
+    status: completed
   - id: tests
     content: "Cycle, cross-tenant, sibling names, depth, feature off"
-    status: pending
+    status: completed
 isProject: true
 ---
 
