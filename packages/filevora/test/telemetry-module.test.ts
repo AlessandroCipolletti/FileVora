@@ -1448,6 +1448,7 @@ describe('catalog', () => {
       ['archive.count', 'counter', '{file}', ['outcome']],
       ['archive.bytes', 'counter', 'By', ['outcome']],
       ['archive.duration', 'histogram', 's', ['outcome'], long],
+      ['placeholder.duration', 'histogram', 's', ['outcome'], long],
       ['events.written', 'counter', '{event}', ['event.type']],
       [
         'mcp.tool.calls',
@@ -1491,7 +1492,7 @@ describe('catalog', () => {
     assert.equal(new Set(spanNames).size, spanNames.length);
     const metricNames = TELEMETRY_METRICS.map((metric) => metric.name);
     assert.equal(new Set(metricNames).size, metricNames.length);
-    assert.equal(metricNames.length, 25);
+    assert.equal(metricNames.length, 26);
     const keys = TELEMETRY_ATTRIBUTES.map((attr) => attr.key);
     assert.equal(new Set(keys).size, keys.length);
     const known = new Map(TELEMETRY_ATTRIBUTES.map((attr) => [attr.key, attr]));
