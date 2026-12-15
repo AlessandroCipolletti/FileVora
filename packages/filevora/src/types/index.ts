@@ -90,7 +90,20 @@ export type FileOperation =
   | 'usage.read.owner'
   | 'metadata.export'
   | 'metadata.import'
-  | 'dedup.report';
+  | 'dedup.report'
+  | 'bulk.trash'
+  | 'bulk.restore'
+  | 'bulk.purge'
+  | 'bulk.tags'
+  | 'bulk.attrs'
+  | 'bulk.visibility'
+  | 'bulk.favorite'
+  | 'bulk.libraryHidden'
+  | 'bulk.reprocess'
+  | 'bulk.read'
+  | 'archive.create'
+  | 'archive.read'
+  | 'archive.cancel';
 
 export interface FileVariant {
   id: string;
@@ -573,6 +586,159 @@ export interface BatchFileOpResult {
   ok: boolean;
   errorCode?: string;
 }
+
+/** Bulk API operation (1.8.0). Maps to per-item service methods in ADR 0040. */
+export type BulkOperation =
+  | 'trash'
+  | 'restore'
+  | 'purge'
+  | 'tags'
+  | 'attrs'
+  | 'visibility'
+  | 'favorite'
+  | 'libraryHidden'
+  | 'reprocess';
+
+/** Execution mode for `files.bulk` (1.8.0). */
+export type BulkExecutionMode = 'auto' | 'sync' | 'async';
+
+/** Durable bulk run state stored in `filevora_bulk_runs` (1.8.0). */
+export type BulkRunState =
+  'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+/**
+ * List-query filter for bulk/archive selection. Structurally the same as
+ * `ListQueryInput` from `filevora/server` / GET /files query parameters.
+ */
+export interface BulkListFilter {
+  limit?: number;
+  cursor?: string;
+  kind?: string;
+  type?: string | string[];
+  types?: string | string[];
+  createdFrom?: string;
+  createdTo?: string;
+  createdAfter?: string;
+  updatedFrom?: string;
+  updatedTo?: string;
+  tag?: string | string[];
+  tags?: string | string[];
+  tagsAll?: string | string[];
+  tagCategory?: string;
+  q?: string;
+  mime?: string;
+  filename?: string;
+  sizeMin?: number;
+  sizeMax?: number;
+  durationMin?: number;
+  durationMax?: number;
+  widthMin?: number;
+  heightMin?: number;
+  status?: string;
+  processingStatus?: string;
+  descriptionStatus?: string;
+  visibility?: string;
+  preset?: string;
+  hasDescription?: boolean;
+  favorited?: boolean;
+  includeHidden?: boolean;
+  trashed?: TrashedListFilter | string;
+  checksum?: string;
+  sort?: string;
+  order?: string;
+}
+
+/** Input for `files.bulk` (1.8.0). */
+export interface BulkInput {
+  operation: BulkOperation;
+  mode?: BulkExecutionMode;
+  fileIds?: string[];
+  filter?: BulkListFilter;
+  /** Required for filter selections unless `allowAll: true`. */
+  expectedCount?: number;
+  allowAll?: boolean;
+  /** Opt-in DB-only atomic apply (tags, attrs, favorite, libraryHidden). */
+  atomic?: boolean;
+  idempotencyKey?: string;
+  /** Purge requires `confirm: 'permanently-delete'`. */
+  confirm?: string;
+  params?: Record<string, unknown>;
+}
+
+/** Per-file outcome for bulk APIs (1.8.0). */
+export interface BulkItemResult {
+  fileId: string;
+  ok: boolean;
+  changed?: boolean;
+  errorCode?: string;
+}
+
+/** Completed sync bulk or final async report summary (1.8.0). */
+export interface BulkResult {
+  bulkId: string;
+  operation: BulkOperation;
+  mode: 'sync' | 'async';
+  state: BulkRunState;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  items: BulkItemResult[];
+  startedAt: string;
+  finishedAt?: string;
+}
+
+/** Reference returned when bulk work continues asynchronously (1.8.0). */
+export interface BulkJobRef {
+  bulkId: string;
+  jobId: string;
+}
+
+/** Resolved row in a ZIP archive (1.8.0). */
+export interface ArchiveItem {
+  fileId: string;
+  version: string;
+  storageKey: string;
+  bytes: number;
+  entryName: string;
+}
+
+/** File excluded from an archive at mint or stream time (1.8.0). */
+export interface ArchiveSkipped {
+  fileId: string;
+  reason: string;
+  errorCode?: string;
+}
+
+/** Archive delivery mode (1.8.0). */
+export type ArchiveMode = 'stream' | 'prepared';
+
+/** Archive row status (1.8.0). */
+export type ArchiveStatus =
+  'active' | 'preparing' | 'ready' | 'failed' | 'cancelled' | 'expired';
+
+/** Short-lived signed archive URL from `files.createArchive` (1.8.0). */
+export interface ArchiveGrant {
+  archiveId: string;
+  url: string;
+  expiresAt: string;
+  filename: string;
+  fileCount: number;
+  totalBytes: number;
+  skipped: ArchiveSkipped[];
+  mode: ArchiveMode;
+}
+
+/**
+ * Optional batch authorization for bulk/archive (1.8.0). Wired on HTTP handler
+ * options in a later step; declared here for SDK types.
+ */
+export type AuthorizeMany = (input: {
+  principal: Principal;
+  operation: FileOperation;
+  files: FileRecord[];
+  request?: Request;
+}) => Promise<Record<string, boolean>>;
 
 /** Report from `files.emptyTrash`. */
 export interface EmptyTrashReport {

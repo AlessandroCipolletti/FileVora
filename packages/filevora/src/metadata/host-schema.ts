@@ -35,6 +35,7 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
  * Upload session fields live on the asset row so no other tables are touched.
  * 1.3.0 adds filevora_jobs and filevora_events (adr/0035).
  * 1.7.0 adds filevora_contents and filevora_content_versions (adr/0039).
+ * 1.8.0 adds filevora_bulk_runs and filevora_archives (adr/0040).
  */
 export function hostStatements(dialect: HostDialect): string[] {
   const id = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
@@ -210,6 +211,41 @@ CREATE TABLE IF NOT EXISTS filevora_content_versions (
   metadata_json ${blob} NULL,
   created_at ${blob} NOT NULL DEFAULT ''
 )`.trim();
+  // 1.8.0 bulk runs and ZIP archives (adr/0040).
+  const bulkRuns = `
+CREATE TABLE IF NOT EXISTS filevora_bulk_runs (
+  id ${id} PRIMARY KEY,
+  tenant_id ${label} NOT NULL,
+  principal_id ${label} NOT NULL,
+  operation ${label} NOT NULL,
+  mode ${label} NOT NULL,
+  state ${label} NOT NULL,
+  selection_json ${blob} NOT NULL DEFAULT '{}',
+  params_json ${blob} NOT NULL DEFAULT '{}',
+  report_json ${blob},
+  job_id ${id},
+  idempotency_key ${label},
+  created_at ${blob} NOT NULL DEFAULT '',
+  updated_at ${blob} NOT NULL DEFAULT '',
+  finished_at ${blob}
+)`.trim();
+  const archives = `
+CREATE TABLE IF NOT EXISTS filevora_archives (
+  id ${id} PRIMARY KEY,
+  tenant_id ${label} NOT NULL,
+  principal_id ${label} NOT NULL,
+  status ${label} NOT NULL,
+  mode ${label} NOT NULL,
+  items_json ${blob} NOT NULL DEFAULT '[]',
+  skipped_json ${blob} NOT NULL DEFAULT '[]',
+  total_bytes ${int} NOT NULL DEFAULT 0,
+  filename ${blob} NOT NULL DEFAULT 'archive.zip',
+  manifest_included ${int} NOT NULL DEFAULT 0,
+  prepared_key ${blob},
+  expires_at ${blob} NOT NULL DEFAULT '',
+  created_at ${blob} NOT NULL DEFAULT '',
+  updated_at ${blob} NOT NULL DEFAULT ''
+)`.trim();
   const table = (statement: string) =>
     dialect === 'mysql'
       ? statement.replace(/DEFAULT '([^']*)'/g, "DEFAULT ('$1')")
@@ -228,6 +264,8 @@ CREATE TABLE IF NOT EXISTS filevora_content_versions (
     table(events),
     table(contents),
     table(contentVersions),
+    table(bulkRuns),
+    table(archives),
     index(
       dialect === 'mysql'
         ? 'CREATE INDEX filevora_assets_tenant_created ON filevora_assets (tenant_id, created_at(64), id)'
@@ -319,6 +357,16 @@ CREATE TABLE IF NOT EXISTS filevora_content_versions (
     ),
     index(
       'CREATE UNIQUE INDEX IF NOT EXISTS filevora_content_versions_recipe ON filevora_content_versions (content_id, name, recipe_id, recipe_version)',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE UNIQUE INDEX filevora_bulk_runs_idem ON filevora_bulk_runs (tenant_id, idempotency_key)'
+        : 'CREATE UNIQUE INDEX IF NOT EXISTS filevora_bulk_runs_idem ON filevora_bulk_runs (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL',
+    ),
+    index(
+      dialect === 'mysql'
+        ? 'CREATE INDEX filevora_archives_tenant_status ON filevora_archives (tenant_id, status(32), expires_at(64))'
+        : 'CREATE INDEX IF NOT EXISTS filevora_archives_tenant_status ON filevora_archives (tenant_id, status, expires_at)',
     ),
   ];
 }

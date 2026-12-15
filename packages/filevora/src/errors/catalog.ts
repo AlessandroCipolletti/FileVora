@@ -186,6 +186,80 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  ARCHIVE_TOO_LARGE: {
+    httpStatus: 413,
+    category: 'quota',
+    retryable: false,
+    message:
+      'The archive exceeds archive.maxFiles or archive.maxBytes for this tenant.',
+    resolution: resolution(
+      'docs/errors/ARCHIVE_TOO_LARGE.md',
+      'createArchive refused the selection because it is larger than configured archive limits.',
+      [
+        action(
+          'narrow_selection',
+          'Reduce the file list or filter, or split into multiple archives.',
+        ),
+        action(
+          'raise_limit',
+          'Raise FILEVORA_ARCHIVE_MAX_FILES or FILEVORA_ARCHIVE_MAX_BYTES if policy allows.',
+        ),
+      ],
+    ),
+  },
+  BULK_ATOMIC_REFUSED: {
+    httpStatus: 409,
+    category: 'config',
+    retryable: false,
+    message: 'atomic bulk mode is only supported for metadata-only operations.',
+    resolution: resolution(
+      'docs/errors/BULK_ATOMIC_REFUSED.md',
+      'atomic: true was requested for an operation that touches storage or processing.',
+      [
+        action(
+          'disable_atomic',
+          'Omit atomic or use tags, attrs, favorite, or libraryHidden only.',
+        ),
+      ],
+    ),
+  },
+  BULK_SELECTION_CHANGED: {
+    httpStatus: 409,
+    category: 'config',
+    retryable: false,
+    message:
+      'The filter snapshot no longer matches expectedCount. No files were changed.',
+    resolution: resolution(
+      'docs/errors/BULK_SELECTION_CHANGED.md',
+      'Bulk filter selections require an exact expectedCount guard before mutation.',
+      [
+        action(
+          'refresh_count',
+          'Re-list the files, update expectedCount, and retry the bulk request.',
+        ),
+      ],
+    ),
+  },
+  BULK_TOO_LARGE: {
+    httpStatus: 413,
+    category: 'quota',
+    retryable: false,
+    message: 'The bulk selection exceeds bulk.maxItems for this server.',
+    resolution: resolution(
+      'docs/errors/BULK_TOO_LARGE.md',
+      'The resolved id list is longer than bulk.maxItems.',
+      [
+        action(
+          'narrow_selection',
+          'Use a smaller id list or tighter filter, or run multiple bulk jobs.',
+        ),
+        action(
+          'raise_limit',
+          'Raise FILEVORA_BULK_MAX_ITEMS if policy allows.',
+        ),
+      ],
+    ),
+  },
   FILE_TOO_LARGE: {
     httpStatus: 413,
     category: 'upload',

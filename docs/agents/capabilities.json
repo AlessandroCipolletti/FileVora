@@ -347,7 +347,21 @@
         "module": "filevora/types",
         "symbols": [
           "AbortMultipartInput",
+          "ArchiveGrant",
+          "ArchiveItem",
+          "ArchiveMode",
+          "ArchiveSkipped",
+          "ArchiveStatus",
+          "AuthorizeMany",
           "BatchFileOpResult",
+          "BulkExecutionMode",
+          "BulkInput",
+          "BulkItemResult",
+          "BulkJobRef",
+          "BulkListFilter",
+          "BulkOperation",
+          "BulkResult",
+          "BulkRunState",
           "CompleteMultipartInput",
           "DedupMode",
           "DedupOutcome",
@@ -1652,6 +1666,38 @@
         "type": "boolean"
       },
       {
+        "key": "bulk.maxSyncItems",
+        "type": "number"
+      },
+      {
+        "key": "bulk.maxItems",
+        "type": "number"
+      },
+      {
+        "key": "bulk.concurrency",
+        "type": "number"
+      },
+      {
+        "key": "archive.maxFiles",
+        "type": "number"
+      },
+      {
+        "key": "archive.maxBytes",
+        "type": "number"
+      },
+      {
+        "key": "archive.maxConcurrentPerTenant",
+        "type": "number"
+      },
+      {
+        "key": "archive.urlTtlSeconds",
+        "type": "number"
+      },
+      {
+        "key": "archive.preparedTtlHours",
+        "type": "number"
+      },
+      {
         "key": "usage.cacheTtlSeconds",
         "type": "number"
       },
@@ -2011,6 +2057,36 @@
         "default": false
       },
       {
+        "key": "FILEVORA_ARCHIVE_MAX_BYTES",
+        "option": "archive.maxBytes",
+        "type": "string",
+        "default": 10737418240
+      },
+      {
+        "key": "FILEVORA_ARCHIVE_MAX_CONCURRENT",
+        "option": "archive.maxConcurrentPerTenant",
+        "type": "string",
+        "default": 2
+      },
+      {
+        "key": "FILEVORA_ARCHIVE_MAX_FILES",
+        "option": "archive.maxFiles",
+        "type": "string",
+        "default": 1000
+      },
+      {
+        "key": "FILEVORA_ARCHIVE_PREPARED_TTL_HOURS",
+        "option": "archive.preparedTtlHours",
+        "type": "string",
+        "default": 24
+      },
+      {
+        "key": "FILEVORA_ARCHIVE_URL_TTL_SECONDS",
+        "option": "archive.urlTtlSeconds",
+        "type": "string",
+        "default": 900
+      },
+      {
         "key": "FILEVORA_AUTO_MIGRATE",
         "option": "database.autoMigrate",
         "type": "string",
@@ -2021,6 +2097,24 @@
           "0"
         ],
         "default": true
+      },
+      {
+        "key": "FILEVORA_BULK_CONCURRENCY",
+        "option": "bulk.concurrency",
+        "type": "string",
+        "default": 8
+      },
+      {
+        "key": "FILEVORA_BULK_MAX_ITEMS",
+        "option": "bulk.maxItems",
+        "type": "string",
+        "default": 10000
+      },
+      {
+        "key": "FILEVORA_BULK_MAX_SYNC_ITEMS",
+        "option": "bulk.maxSyncItems",
+        "type": "string",
+        "default": 100
       },
       {
         "key": "FILEVORA_CLAMAV_HOST",
@@ -3029,6 +3123,38 @@
         "retryable": true,
         "cause": "An MCP client exceeded FILEVORA_MCP_RATE_LIMIT_PER_MINUTE or FILEVORA_MCP_MAX_CONCURRENT_OPERATIONS for its principal (HTTP, shared across all instances through Redis) or process (stdio), or the limit store was unavailable with FILEVORA_MCP_LIMITS_ON_REDIS_ERROR=deny.",
         "fix": "Wait retryAfterSeconds, then retry; reduce tool-call loops."
+      },
+      {
+        "code": "ARCHIVE_TOO_LARGE",
+        "httpStatus": 413,
+        "category": "quota",
+        "retryable": false,
+        "cause": "createArchive refused the selection because it is larger than configured archive limits.",
+        "fix": "Reduce the file list or filter, or split into multiple archives."
+      },
+      {
+        "code": "BULK_ATOMIC_REFUSED",
+        "httpStatus": 409,
+        "category": "config",
+        "retryable": false,
+        "cause": "atomic: true was requested for an operation that touches storage or processing.",
+        "fix": "Omit atomic or use tags, attrs, favorite, or libraryHidden only."
+      },
+      {
+        "code": "BULK_SELECTION_CHANGED",
+        "httpStatus": 409,
+        "category": "config",
+        "retryable": false,
+        "cause": "Bulk filter selections require an exact expectedCount guard before mutation.",
+        "fix": "Re-list the files, update expectedCount, and retry the bulk request."
+      },
+      {
+        "code": "BULK_TOO_LARGE",
+        "httpStatus": 413,
+        "category": "quota",
+        "retryable": false,
+        "cause": "The resolved id list is longer than bulk.maxItems.",
+        "fix": "Use a smaller id list or tighter filter, or run multiple bulk jobs."
       },
       {
         "code": "FILE_TOO_LARGE",

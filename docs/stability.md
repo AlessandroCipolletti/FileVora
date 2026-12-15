@@ -78,6 +78,14 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `dedup.instantUpload` | `FILEVORA_DEDUP_INSTANT_UPLOAD` | `false` | Skipping upload bytes requires an explicit opt-in; matches same owner only ([ADR 0039](../adr/0039-content-dedup.md)). |
 | `dedup.discloseToUploader` | `FILEVORA_DEDUP_DISCLOSE` | `false` | Cross-owner dedup responses omit another file's id unless disclosure is enabled and the caller may `file.read` that file. |
 | `dedup.reuseDescriptions` | `FILEVORA_DEDUP_REUSE_DESCRIPTIONS` | `true` | Reuse copied description rows on `share` when model and settings match; `false` forces regeneration. |
+| `bulk.maxSyncItems` | `FILEVORA_BULK_MAX_SYNC_ITEMS` | `100` | Small bulk selections stay on the request thread until the host raises the sync cap (max 500) ([ADR 0040](../adr/0040-bulk-operations-and-zip-archives.md)). |
+| `bulk.maxItems` | `FILEVORA_BULK_MAX_ITEMS` | `10000` | Hard cap on bulk selection size; larger lists are refused. |
+| `bulk.concurrency` | `FILEVORA_BULK_CONCURRENCY` | `8` | Bounded parallelism for storage-touching bulk work. |
+| `archive.maxFiles` | `FILEVORA_ARCHIVE_MAX_FILES` | `1000` | ZIP mint refuses more files per archive unless the host raises the limit. |
+| `archive.maxBytes` | `FILEVORA_ARCHIVE_MAX_BYTES` | `10737418240` | ZIP mint refuses archives above 10 GiB total unless raised. |
+| `archive.maxConcurrentPerTenant` | `FILEVORA_ARCHIVE_MAX_CONCURRENT` | `2` | Limits simultaneous archive streams per tenant (Redis counter). |
+| `archive.urlTtlSeconds` | `FILEVORA_ARCHIVE_URL_TTL_SECONDS` | `900` | Short-lived signed archive URLs (max 86400). |
+| `archive.preparedTtlHours` | `FILEVORA_ARCHIVE_PREPARED_TTL_HOURS` | `24` | Prepared-mode object lifetime before cleanup. |
 | `usage.cacheTtlSeconds` | `FILEVORA_USAGE_CACHE_TTL_SECONDS` | `30` | Short Redis cache for `GET /usage` under `filevora:usage:`; `0` disables. Quota enforcement never reads this cache ([ADR 0034](../adr/0034-tenant-usage-and-quotas.md)). |
 | `jobs.historyDays` | `FILEVORA_JOB_HISTORY_DAYS` | `30` | Prunes finished `filevora_jobs` rows after this many days ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |
 | `jobs.failedRetentionDays` | `FILEVORA_JOB_FAILED_RETENTION_DAYS` | `7` | Removes failed jobs from BullMQ after this many days; the DB keeps history ([ADR 0035](../adr/0035-jobs-and-event-log.md)). |

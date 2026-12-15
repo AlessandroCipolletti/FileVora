@@ -833,6 +833,26 @@ export function buildConfigSchema(): Record<string, unknown> {
           reuseDescriptions: { type: 'boolean' },
         },
       },
+      bulk: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          maxSyncItems: { type: 'integer', minimum: 1, maximum: 500 },
+          maxItems: { type: 'integer', minimum: 1, maximum: 100000 },
+          concurrency: { type: 'integer', minimum: 1, maximum: 64 },
+        },
+      },
+      archive: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          maxFiles: { type: 'integer', minimum: 1, maximum: 10000 },
+          maxBytes: { type: 'integer', minimum: 1 },
+          maxConcurrentPerTenant: { type: 'integer', minimum: 1, maximum: 32 },
+          urlTtlSeconds: { type: 'integer', minimum: 30, maximum: 86400 },
+          preparedTtlHours: { type: 'integer', minimum: 1, maximum: 168 },
+        },
+      },
       usage: {
         type: 'object',
         additionalProperties: false,

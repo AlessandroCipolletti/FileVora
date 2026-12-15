@@ -195,6 +195,27 @@ export const filesOptionsSchema = z
       })
       .strict()
       .optional(),
+    bulk: z
+      .object({
+        /** Max items for synchronous bulk execution. Default 100, max 500. */
+        maxSyncItems: z.number().int().min(1).max(500).optional(),
+        /** Max selection size; larger requests are refused. Default 10000. */
+        maxItems: z.number().int().min(1).max(100_000).optional(),
+        /** Concurrent per-item work in bulk engine. Default 8. */
+        concurrency: z.number().int().min(1).max(64).optional(),
+      })
+      .strict()
+      .optional(),
+    archive: z
+      .object({
+        maxFiles: z.number().int().min(1).max(10_000).optional(),
+        maxBytes: z.number().int().min(1).optional(),
+        maxConcurrentPerTenant: z.number().int().min(1).max(32).optional(),
+        urlTtlSeconds: z.number().int().min(30).max(86_400).optional(),
+        preparedTtlHours: z.number().int().min(1).max(168).optional(),
+      })
+      .strict()
+      .optional(),
     usage: z
       .object({
         /** Redis TTL for GET /usage. Default 30. `0` disables the cache. */
@@ -470,6 +491,14 @@ const envShape = {
   FILEVORA_DEDUP_INSTANT_UPLOAD: boolString.optional(),
   FILEVORA_DEDUP_DISCLOSE: boolString.optional(),
   FILEVORA_DEDUP_REUSE_DESCRIPTIONS: boolString.optional(),
+  FILEVORA_BULK_MAX_SYNC_ITEMS: byteString.optional(),
+  FILEVORA_BULK_MAX_ITEMS: byteString.optional(),
+  FILEVORA_BULK_CONCURRENCY: byteString.optional(),
+  FILEVORA_ARCHIVE_MAX_FILES: byteString.optional(),
+  FILEVORA_ARCHIVE_MAX_BYTES: byteString.optional(),
+  FILEVORA_ARCHIVE_MAX_CONCURRENT: byteString.optional(),
+  FILEVORA_ARCHIVE_URL_TTL_SECONDS: byteString.optional(),
+  FILEVORA_ARCHIVE_PREPARED_TTL_HOURS: byteString.optional(),
   FILEVORA_USAGE_CACHE_TTL_SECONDS: byteString.optional(),
   FILEVORA_JOB_HISTORY_DAYS: byteString.optional(),
   FILEVORA_JOB_FAILED_RETENTION_DAYS: byteString.optional(),
@@ -707,6 +736,38 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_DEDUP_REUSE_DESCRIPTIONS: {
     option: 'dedup.reuseDescriptions',
     default: true,
+  },
+  FILEVORA_BULK_MAX_SYNC_ITEMS: {
+    option: 'bulk.maxSyncItems',
+    default: 100,
+  },
+  FILEVORA_BULK_MAX_ITEMS: {
+    option: 'bulk.maxItems',
+    default: 10_000,
+  },
+  FILEVORA_BULK_CONCURRENCY: {
+    option: 'bulk.concurrency',
+    default: 8,
+  },
+  FILEVORA_ARCHIVE_MAX_FILES: {
+    option: 'archive.maxFiles',
+    default: 1000,
+  },
+  FILEVORA_ARCHIVE_MAX_BYTES: {
+    option: 'archive.maxBytes',
+    default: 10_737_418_240,
+  },
+  FILEVORA_ARCHIVE_MAX_CONCURRENT: {
+    option: 'archive.maxConcurrentPerTenant',
+    default: 2,
+  },
+  FILEVORA_ARCHIVE_URL_TTL_SECONDS: {
+    option: 'archive.urlTtlSeconds',
+    default: 900,
+  },
+  FILEVORA_ARCHIVE_PREPARED_TTL_HOURS: {
+    option: 'archive.preparedTtlHours',
+    default: 24,
   },
   FILEVORA_USAGE_CACHE_TTL_SECONDS: {
     option: 'usage.cacheTtlSeconds',

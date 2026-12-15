@@ -122,6 +122,14 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_DEDUP_INSTANT_UPLOAD: 'false',
   FILEVORA_DEDUP_DISCLOSE: 'false',
   FILEVORA_DEDUP_REUSE_DESCRIPTIONS: 'true',
+  FILEVORA_BULK_MAX_SYNC_ITEMS: '100',
+  FILEVORA_BULK_MAX_ITEMS: '10000',
+  FILEVORA_BULK_CONCURRENCY: '8',
+  FILEVORA_ARCHIVE_MAX_FILES: '1000',
+  FILEVORA_ARCHIVE_MAX_BYTES: '10737418240',
+  FILEVORA_ARCHIVE_MAX_CONCURRENT: '2',
+  FILEVORA_ARCHIVE_URL_TTL_SECONDS: '900',
+  FILEVORA_ARCHIVE_PREPARED_TTL_HOURS: '24',
   FILEVORA_THUMBNAIL_WIDTH: '320',
   FILEVORA_PRESETS:
     '{"square-100":{"family":"image","operations":[{"op":"image.resize","width":100,"height":100}]}}',
@@ -198,6 +206,29 @@ test('trash config defaults when unset', () => {
   );
   assert.equal(resolved.trash.enabled, false);
   assert.equal(resolved.trash.retentionDays, 30);
+});
+
+test('bulk and archive config defaults when unset', () => {
+  const resolved = resolveConfig(
+    {
+      database: { url: 'sqlite://./bulk-archive-defaults.sqlite' },
+      queue: { redisUrl: 'redis://127.0.0.1:6379' },
+      storage: { s3: { bucket: 'bulk-archive-defaults', region: 'us-east-1' } },
+    },
+    {},
+  );
+  assert.deepEqual(resolved.bulk, {
+    maxSyncItems: 100,
+    maxItems: 10_000,
+    concurrency: 8,
+  });
+  assert.deepEqual(resolved.archive, {
+    maxFiles: 1000,
+    maxBytes: 10_737_418_240,
+    maxConcurrentPerTenant: 2,
+    urlTtlSeconds: 900,
+    preparedTtlHours: 24,
+  });
 });
 
 test('usage cache TTL defaults to 30 when unset', () => {

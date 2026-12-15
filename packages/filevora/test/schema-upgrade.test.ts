@@ -448,6 +448,67 @@ async function assertContentDedupSchema(
   }
 }
 
+/** 1.8.0 bulk runs and archives tables (ADR 0040). */
+async function assertBulkArchiveSchema(
+  sql: Sql,
+  dialect: HostDialect,
+): Promise<void> {
+  for (const table of ['filevora_bulk_runs', 'filevora_archives'] as const) {
+    if (dialect === 'sqlite') {
+      const row = await sql.get<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`,
+        [table],
+      );
+      assert.ok(row, `missing SQLite table ${table}`);
+    } else if (dialect === 'postgres') {
+      const row = await sql.get<{ tablename: string }>(
+        `SELECT tablename FROM pg_tables
+         WHERE schemaname = current_schema() AND tablename = ?`,
+        [table],
+      );
+      assert.ok(row, `missing PostgreSQL table ${table}`);
+    } else {
+      const row = await sql.get<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = DATABASE() AND table_name = ?
+         LIMIT 1`,
+        [table],
+      );
+      assert.ok(row, `missing MySQL table ${table}`);
+    }
+  }
+
+  const idemIndex = 'filevora_bulk_runs_idem';
+  const archiveIndex = 'filevora_archives_tenant_status';
+  for (const [indexName, tableName] of [
+    [idemIndex, 'filevora_bulk_runs'],
+    [archiveIndex, 'filevora_archives'],
+  ] as const) {
+    if (dialect === 'sqlite') {
+      const row = await sql.get<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`,
+        [indexName],
+      );
+      assert.ok(row, `missing SQLite index ${indexName}`);
+    } else if (dialect === 'postgres') {
+      const row = await sql.get<{ indexname: string }>(
+        `SELECT indexname FROM pg_indexes
+         WHERE schemaname = current_schema() AND indexname = ?`,
+        [indexName],
+      );
+      assert.ok(row, `missing PostgreSQL index ${indexName}`);
+    } else {
+      const row = await sql.get<{ index_name: string }>(
+        `SELECT index_name FROM information_schema.statistics
+         WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?
+         LIMIT 1`,
+        [tableName, indexName],
+      );
+      assert.ok(row, `missing MySQL index ${indexName}`);
+    }
+  }
+}
+
 /** 1.4.0 nullable `filevora_asset_versions.metadata_json` (experimental HLS details). */
 async function assertVersionMetadataColumn(sql: Sql): Promise<void> {
   const versionId = 'ver_05x_photo_01_thumb';
@@ -672,6 +733,7 @@ async function verifyUpgrade(options: {
     await assertJobsEventsTables(trashSql, dialect);
     await assertVersionMetadataColumn(trashSql);
     await assertContentDedupSchema(trashSql, dialect);
+    await assertBulkArchiveSchema(trashSql, dialect);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
     await trashSql.run(
@@ -749,6 +811,7 @@ async function verifyUpgrade(options: {
     const afterTrash = await assertGraceMigratedToTrash(afterSql);
     assert.deepEqual(afterTrash, trashSnapshot);
     await assertContentDedupSchema(afterSql, dialect);
+    await assertBulkArchiveSchema(afterSql, dialect);
   } finally {
     await afterSql.close();
   }

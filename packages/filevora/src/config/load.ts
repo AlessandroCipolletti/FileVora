@@ -144,6 +144,18 @@ export interface ResolvedConfig {
     discloseToUploader: boolean;
     reuseDescriptions: boolean;
   };
+  bulk: {
+    maxSyncItems: number;
+    maxItems: number;
+    concurrency: number;
+  };
+  archive: {
+    maxFiles: number;
+    maxBytes: number;
+    maxConcurrentPerTenant: number;
+    urlTtlSeconds: number;
+    preparedTtlHours: number;
+  };
   usage: {
     /** Redis TTL for usage reports. `0` disables. Enforcement never reads this cache. */
     cacheTtlSeconds: number;
@@ -441,6 +453,48 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
         ? { reuseDescriptions: e.FILEVORA_DEDUP_REUSE_DESCRIPTIONS }
         : {}),
     },
+    ...(e.FILEVORA_BULK_MAX_SYNC_ITEMS !== undefined ||
+    e.FILEVORA_BULK_MAX_ITEMS !== undefined ||
+    e.FILEVORA_BULK_CONCURRENCY !== undefined
+      ? {
+          bulk: {
+            ...(e.FILEVORA_BULK_MAX_SYNC_ITEMS !== undefined
+              ? { maxSyncItems: e.FILEVORA_BULK_MAX_SYNC_ITEMS }
+              : {}),
+            ...(e.FILEVORA_BULK_MAX_ITEMS !== undefined
+              ? { maxItems: e.FILEVORA_BULK_MAX_ITEMS }
+              : {}),
+            ...(e.FILEVORA_BULK_CONCURRENCY !== undefined
+              ? { concurrency: e.FILEVORA_BULK_CONCURRENCY }
+              : {}),
+          },
+        }
+      : {}),
+    ...(e.FILEVORA_ARCHIVE_MAX_FILES !== undefined ||
+    e.FILEVORA_ARCHIVE_MAX_BYTES !== undefined ||
+    e.FILEVORA_ARCHIVE_MAX_CONCURRENT !== undefined ||
+    e.FILEVORA_ARCHIVE_URL_TTL_SECONDS !== undefined ||
+    e.FILEVORA_ARCHIVE_PREPARED_TTL_HOURS !== undefined
+      ? {
+          archive: {
+            ...(e.FILEVORA_ARCHIVE_MAX_FILES !== undefined
+              ? { maxFiles: e.FILEVORA_ARCHIVE_MAX_FILES }
+              : {}),
+            ...(e.FILEVORA_ARCHIVE_MAX_BYTES !== undefined
+              ? { maxBytes: e.FILEVORA_ARCHIVE_MAX_BYTES }
+              : {}),
+            ...(e.FILEVORA_ARCHIVE_MAX_CONCURRENT !== undefined
+              ? { maxConcurrentPerTenant: e.FILEVORA_ARCHIVE_MAX_CONCURRENT }
+              : {}),
+            ...(e.FILEVORA_ARCHIVE_URL_TTL_SECONDS !== undefined
+              ? { urlTtlSeconds: e.FILEVORA_ARCHIVE_URL_TTL_SECONDS }
+              : {}),
+            ...(e.FILEVORA_ARCHIVE_PREPARED_TTL_HOURS !== undefined
+              ? { preparedTtlHours: e.FILEVORA_ARCHIVE_PREPARED_TTL_HOURS }
+              : {}),
+          },
+        }
+      : {}),
     ...(e.FILEVORA_USAGE_CACHE_TTL_SECONDS !== undefined
       ? { usage: { cacheTtlSeconds: e.FILEVORA_USAGE_CACHE_TTL_SECONDS } }
       : {}),
@@ -1128,6 +1182,18 @@ export function resolveConfig(
       instantUpload: input.dedup?.instantUpload ?? false,
       discloseToUploader: input.dedup?.discloseToUploader ?? false,
       reuseDescriptions: input.dedup?.reuseDescriptions ?? true,
+    },
+    bulk: {
+      maxSyncItems: input.bulk?.maxSyncItems ?? 100,
+      maxItems: input.bulk?.maxItems ?? 10_000,
+      concurrency: input.bulk?.concurrency ?? 8,
+    },
+    archive: {
+      maxFiles: input.archive?.maxFiles ?? 1000,
+      maxBytes: input.archive?.maxBytes ?? 10_737_418_240,
+      maxConcurrentPerTenant: input.archive?.maxConcurrentPerTenant ?? 2,
+      urlTtlSeconds: input.archive?.urlTtlSeconds ?? 900,
+      preparedTtlHours: input.archive?.preparedTtlHours ?? 24,
     },
     usage: {
       cacheTtlSeconds: input.usage?.cacheTtlSeconds ?? 30,

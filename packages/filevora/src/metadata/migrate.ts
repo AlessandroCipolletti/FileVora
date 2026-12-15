@@ -25,7 +25,8 @@ WHERE deleted_at IS NOT NULL
 
 /**
  * Create Filevora host tables (assets, versions, tags, favorites, embeddings,
- * jobs, events, contents, content versions). Additive and idempotent. Does not
+ * jobs, events, contents, content versions, bulk runs, archives). Additive and
+ * idempotent. Does not
  * touch host-owned tables, backfill content rows, or move objects.
  */
 export async function migrate(

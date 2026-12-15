@@ -7,6 +7,10 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 <!-- errors:start -->
 | Code | HTTP | Retryable |
 | --- | --- | --- |
+| [`ARCHIVE_TOO_LARGE`](../errors/ARCHIVE_TOO_LARGE.md) | 413 | no |
+| [`BULK_ATOMIC_REFUSED`](../errors/BULK_ATOMIC_REFUSED.md) | 409 | no |
+| [`BULK_SELECTION_CHANGED`](../errors/BULK_SELECTION_CHANGED.md) | 409 | no |
+| [`BULK_TOO_LARGE`](../errors/BULK_TOO_LARGE.md) | 413 | no |
 | [`CANCELLED`](../errors/CANCELLED.md) | 409 | no |
 | [`CHECKSUM_MISMATCH`](../errors/CHECKSUM_MISMATCH.md) | 422 | no |
 | [`DEDUP_NOT_ALLOWED`](../errors/DEDUP_NOT_ALLOWED.md) | 403 | no |
