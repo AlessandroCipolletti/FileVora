@@ -48,7 +48,7 @@ export function openSqlite(filename: string): Sql {
   mkdirSync(path.dirname(resolved), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(resolved);
   db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec('PRAGMA busy_timeout = 30000');
   db.exec('PRAGMA foreign_keys = ON');
   // One DatabaseSync handle: serialize work so overlapping async transactions
   // cannot BEGIN twice (node:sqlite throws "cannot start a transaction within
