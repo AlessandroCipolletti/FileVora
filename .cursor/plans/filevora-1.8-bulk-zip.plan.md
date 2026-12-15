@@ -10,7 +10,7 @@ todos:
     status: completed
   - id: step-03
     content: "bulk.* authorize + authorizeMany on handler"
-    status: pending
+    status: completed
   - id: step-04
     content: "Async bulk job: chunks, resume, cancel, idempotency"
     status: pending
