@@ -760,6 +760,8 @@ export interface ArchiveStatusReport {
   skipped: ArchiveSkipped[];
   expiresAt: string;
   createdAt: string;
+  /** Presigned GET for `prepared` archives when status is `ready`. */
+  url?: string;
 }
 
 /**
@@ -1066,6 +1068,13 @@ export interface SignPartInput {
   expiresInSeconds: number;
 }
 
+export interface PutUploadPartInput {
+  key: string;
+  uploadId: string;
+  partNumber: number;
+  body: Uint8Array;
+}
+
 export interface CompleteMultipartInput {
   key: string;
   uploadId: string;
@@ -1117,6 +1126,8 @@ export interface StorageDriver {
   deleteObjects?(keys: string[]): Promise<StorageBatchDeleteResult>;
   createMultipartUpload?(input: MultipartInit): Promise<MultipartUpload>;
   signUploadPart?(input: SignPartInput): Promise<SignedUrl>;
+  /** Server-side multipart part upload (worker paths). */
+  putUploadPart?(input: PutUploadPartInput): Promise<{ etag: string }>;
   signPutObject?(input: {
     key: string;
     contentType: string;

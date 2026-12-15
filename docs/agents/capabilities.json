@@ -417,6 +417,7 @@
           "PurgeExpiredTrashReport",
           "PurgeFileResult",
           "PutObjectInput",
+          "PutUploadPartInput",
           "RetentionReport",
           "RetryReport",
           "RowError",
@@ -4656,6 +4657,33 @@
           ]
         },
         {
+          "name": "filevora.archive.cancel",
+          "kind": "internal",
+          "description": "Operation span for `archive.cancel` (HTTP route or direct SDK call).",
+          "attributes": [
+            "filevora.operation",
+            "filevora.route",
+            "filevora.upload.mode",
+            "filevora.file.kind",
+            "filevora.preset",
+            "filevora.file.id",
+            "filevora.job.id",
+            "filevora.tenant.id",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.events.long_poll",
+            "filevora.events.wait_ms",
+            "filevora.events.count",
+            "filevora.usage.cache_hit",
+            "filevora.dedup.outcome",
+            "filevora.delivery.cache_hit",
+            "filevora.delivery.kind",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
           "name": "filevora.delivery.serve",
           "kind": "internal",
           "description": "Serves bytes or a redirect for a token, public, or HLS delivery request.",
@@ -4959,6 +4987,19 @@
           "name": "filevora.storage.multipart_create",
           "kind": "client",
           "description": "S3 multipart_create call. Object keys and bucket names are never recorded.",
+          "attributes": [
+            "filevora.storage.operation",
+            "filevora.bytes",
+            "filevora.count",
+            "filevora.outcome",
+            "filevora.error.code",
+            "error.type"
+          ]
+        },
+        {
+          "name": "filevora.storage.multipart_part",
+          "kind": "client",
+          "description": "S3 multipart_part call. Object keys and bucket names are never recorded.",
           "attributes": [
             "filevora.storage.operation",
             "filevora.bytes",
@@ -5612,6 +5653,7 @@
             "delete_batch",
             "list",
             "multipart_create",
+            "multipart_part",
             "multipart_complete",
             "multipart_abort"
           ],

@@ -78,6 +78,7 @@ export const TELEMETRY_OPERATIONS = [
   'bulk.read',
   'archive.create',
   'archive.read',
+  'archive.cancel',
 ] as const;
 
 export type TelemetryOperation = (typeof TELEMETRY_OPERATIONS)[number];
@@ -116,6 +117,7 @@ const STORAGE_OPERATIONS = [
   'delete_batch',
   'list',
   'multipart_create',
+  'multipart_part',
   'multipart_complete',
   'multipart_abort',
 ] as const;

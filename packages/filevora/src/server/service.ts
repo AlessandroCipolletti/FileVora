@@ -190,7 +190,11 @@ import {
   linkBulkRunJob,
   updateBulkRunReport,
 } from '../bulk/store.js';
+import { ARCHIVE_JOB_TYPE } from '../archive/async.js';
+import { cleanupExpiredArchives } from '../archive/cleanup.js';
 import { mintArchiveGrant } from '../archive/mint.js';
+import { signPreparedArchiveDownload } from '../archive/prepared-url.js';
+import { preparedArchiveObjectKey } from '../archive/prepare-key.js';
 import {
   openArchiveZipStream,
   type OpenedArchiveStream,
@@ -205,6 +209,7 @@ import {
   getArchiveRow,
   parseArchiveItems,
   parseArchiveSkipped,
+  updateArchiveRow,
 } from '../archive/store.js';
 import type {
   BatchFileOpResult,
@@ -1912,13 +1917,19 @@ export class FileService {
         return true;
       },
     });
+    const archiveCleanup = await cleanupExpiredArchives({
+      sql,
+      storage,
+      dryRun: Boolean(input.dryRun),
+      ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+    });
     if (!input.dryRun) {
       const { reconcileJobsAndEvents } = await import('../jobs/reconcile.js');
       await reconcileJobsAndEvents({ sql, config: this.config }).catch(
         () => undefined,
       );
     }
-    return report;
+    return { ...report, ...archiveCleanup };
   }
 
   async normalize(
@@ -5227,6 +5238,37 @@ export class FileService {
         listIds: (query) => this.listFileIds(query, ctx),
         signingSecret: this.signingKeys()[0] ?? '',
         baseUrl,
+        dispatchPrepareJob: async ({ archiveId, jobId }) => {
+          await this.dispatchJob({
+            id: jobId,
+            fileId: archiveId,
+            tenantId: ctx.principal.tenantId,
+            type: ARCHIVE_JOB_TYPE,
+            payload: {
+              schemaVersion: 1,
+              archiveId,
+              principal: ctx.principal,
+            },
+            maxAttempts: this.config.queue.maxAttempts,
+            requestedBy: ctx.principal.id,
+          });
+        },
+        preparedGrantUrl: async (archiveId) => {
+          const row = await getArchiveRow(
+            sql,
+            archiveId,
+            ctx.principal.tenantId,
+          );
+          if (row?.status !== 'ready' || !row.prepared_key) return undefined;
+          const storage = await this.driver();
+          const signed = await signPreparedArchiveDownload({
+            config: this.config,
+            storage,
+            row,
+            expiresInSeconds: input.expiresInSeconds,
+          });
+          return signed.url;
+        },
       });
     });
   }
@@ -5245,7 +5287,7 @@ export class FileService {
         const row = await getArchiveRow(sql, archiveId, ctx.principal.tenantId);
         if (!row) throw fail('NOT_FOUND', { message: 'Archive not found.' });
         const items = parseArchiveItems(row.items_json);
-        return {
+        const report: ArchiveStatusReport = {
           archiveId: row.id,
           status: row.status,
           mode: row.mode,
@@ -5256,6 +5298,67 @@ export class FileService {
           expiresAt: row.expires_at,
           createdAt: row.created_at,
         };
+        if (
+          row.mode === 'prepared' &&
+          row.status === 'ready' &&
+          row.prepared_key
+        ) {
+          const storage = await this.driver();
+          const signed = await signPreparedArchiveDownload({
+            config: this.config,
+            storage,
+            row,
+          });
+          report.url = signed.url;
+        }
+        return report;
+      },
+    );
+  }
+
+  async cancelArchive(
+    archiveId: string,
+    ctx: RequestContext,
+  ): Promise<ArchiveStatusReport> {
+    return this.traced(
+      ctx,
+      'archive.cancel',
+      { 'filevora.count': 1 },
+      async () => {
+        await assertArchiveOperationAuthorized(ctx, 'archive.cancel');
+        const sql = await this.db();
+        const row = await getArchiveRow(sql, archiveId, ctx.principal.tenantId);
+        if (!row) throw fail('NOT_FOUND', { message: 'Archive not found.' });
+        if (row.status === 'cancelled' || row.status === 'expired') {
+          return this.getArchive(archiveId, ctx);
+        }
+        if (row.status !== 'preparing' && row.status !== 'ready') {
+          throw fail('INVALID_CONFIG', {
+            message: 'Only preparing or ready archives can be cancelled.',
+          });
+        }
+        const jobs = await sql.all<{ id: string }>(
+          `SELECT id FROM filevora_jobs
+         WHERE file_id = ? AND type = ? AND state IN ('queued', 'running')
+         ORDER BY queued_at DESC`,
+          [archiveId, ARCHIVE_JOB_TYPE],
+        );
+        for (const job of jobs) {
+          await this.stopJob(job.id, ctx).catch(() => undefined);
+        }
+        const storage = await this.driver();
+        if (row.prepared_key) {
+          await storage.deleteObject(row.prepared_key).catch(() => undefined);
+        } else if (row.mode === 'prepared') {
+          await storage
+            .deleteObject(preparedArchiveObjectKey(row.tenant_id, row.id))
+            .catch(() => undefined);
+        }
+        await updateArchiveRow(sql, archiveId, {
+          status: 'cancelled',
+          preparedKey: null,
+        });
+        return this.getArchive(archiveId, ctx);
       },
     );
   }
@@ -7350,6 +7453,9 @@ export class FileService {
       try {
         const { executeProcessingJob } = await import('../worker/run.js');
         const { executeBulkJob } = await import('../bulk/async.js');
+        const { executeArchivePrepareJob } =
+          await import('../archive/async.js');
+        const { openStorage } = await import('../storage/stage.js');
         // Inline: the job span is a child of the caller's span, no enqueue
         // span and no carrier (ADR 0037 D7).
         await executeProcessingJob(
@@ -7371,6 +7477,20 @@ export class FileService {
           {
             runBulkJob: (cfg, s, jobId, payload) =>
               executeBulkJob(this, s, cfg, jobId, payload),
+            runArchiveJob: async (cfg, s, jobId, payload) => {
+              const storage = await openStorage(cfg.storage);
+              try {
+                return await executeArchivePrepareJob({
+                  config: cfg,
+                  sql: s,
+                  storage,
+                  jobId,
+                  payload,
+                });
+              } finally {
+                await storage.close?.();
+              }
+            },
           },
         );
         // The worker wrote the terminal row with its file update and event in

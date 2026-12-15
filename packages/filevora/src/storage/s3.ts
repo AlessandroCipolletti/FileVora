@@ -29,6 +29,7 @@ import type {
   MultipartUpload,
   ObjectMetadata,
   PutObjectInput,
+  PutUploadPartInput,
   SignDownloadInput,
   SignedUrl,
   SignPartInput,
@@ -81,6 +82,7 @@ type S3Driver = StorageDriver &
       StorageDriver,
       | 'deleteObjects'
       | 'createMultipartUpload'
+      | 'putUploadPart'
       | 'completeMultipartUpload'
       | 'abortMultipartUpload'
     >
@@ -95,6 +97,7 @@ type StorageOperation =
   | 'delete_batch'
   | 'list'
   | 'multipart_create'
+  | 'multipart_part'
   | 'multipart_complete'
   | 'multipart_abort';
 
@@ -202,6 +205,16 @@ function traceStorage(driver: S3Driver): StorageDriver {
       if (!tel.active) return driver.createMultipartUpload(input);
       return storageStep(tel, 'multipart_create', {}, () =>
         driver.createMultipartUpload(input),
+      );
+    },
+    putUploadPart: (input) => {
+      const tel = currentTelemetry();
+      if (!tel.active) return driver.putUploadPart(input);
+      return storageStep(
+        tel,
+        'multipart_part',
+        { 'filevora.bytes': input.body.byteLength },
+        () => driver.putUploadPart(input),
       );
     },
     completeMultipartUpload: (input) => {
@@ -393,6 +406,27 @@ function s3Driver(client: S3Client, bucket: string): S3Driver {
           Date.now() + input.expiresInSeconds * 1000,
         ).toISOString(),
       };
+    },
+    async putUploadPart(input: PutUploadPartInput): Promise<{ etag: string }> {
+      const body =
+        input.body instanceof Uint8Array
+          ? input.body
+          : new Uint8Array(input.body);
+      const result = await client.send(
+        new UploadPartCommand({
+          Bucket: bucket,
+          Key: input.key,
+          UploadId: input.uploadId,
+          PartNumber: input.partNumber,
+          Body: body,
+        }),
+      );
+      if (!result.ETag) {
+        throw fail('STORAGE_UNAVAILABLE', {
+          message: 'S3 did not return a part etag.',
+        });
+      }
+      return { etag: result.ETag };
     },
     async completeMultipartUpload(
       input: CompleteMultipartInput,

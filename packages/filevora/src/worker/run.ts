@@ -80,6 +80,7 @@ export type RetentionCleanupFn = (
 export type WorkerJobHooks = {
   retentionCleanup?: RetentionCleanupFn;
   runBulkJob?: import('../bulk/async.js').RunBulkJobFn;
+  runArchiveJob?: import('../archive/async.js').RunArchiveJobFn;
 };
 
 export interface WorkerRunOptions {
@@ -100,6 +101,7 @@ export interface WorkerRunOptions {
    */
   retentionCleanup?: RetentionCleanupFn;
   runBulkJob?: import('../bulk/async.js').RunBulkJobFn;
+  runArchiveJob?: import('../archive/async.js').RunArchiveJobFn;
 }
 
 /**
@@ -186,6 +188,7 @@ export async function runWorker(run: WorkerRunOptions = {}): Promise<void> {
       return executeJob(sql, runnableFromBull(job), config, {
         retentionCleanup: run.retentionCleanup,
         runBulkJob: run.runBulkJob,
+        runArchiveJob: run.runArchiveJob,
       });
     },
   });
@@ -613,11 +616,17 @@ async function runRetentionSweep(
     dryRun,
     purgeEmbeddings: true,
   });
+  const { cleanupExpiredArchives } = await import('../archive/cleanup.js');
+  const archiveCleanup = await cleanupExpiredArchives({
+    sql,
+    storage,
+    dryRun,
+  });
   if (!dryRun) {
     const { reconcileJobsAndEvents } = await import('../jobs/reconcile.js');
     await reconcileJobsAndEvents({ sql, config }).catch(() => undefined);
   }
-  return { ...report };
+  return { ...report, ...archiveCleanup };
 }
 
 async function executeJobInner(
@@ -655,6 +664,20 @@ async function executeJobInner(
       ...(payload.deniedFileIds
         ? { deniedFileIds: payload.deniedFileIds }
         : {}),
+    });
+  }
+  if (data.type === 'archive' && jobId && (await jobCancelled(sql, jobId))) {
+    const payload = data.payload as {
+      archiveId?: string;
+      principal?: { id: string; tenantId: string };
+    };
+    if (!payload.archiveId || !payload.principal?.tenantId) {
+      return { cancelled: true };
+    }
+    return invokeArchiveJob(workerHooks, config, sql, jobId, {
+      schemaVersion: 1,
+      archiveId: payload.archiveId,
+      principal: payload.principal,
     });
   }
   if (jobId && !SYSTEM_JOB_TYPES.has(data.type)) {
@@ -730,6 +753,22 @@ async function executeJobInner(
         ...(payload.deniedFileIds
           ? { deniedFileIds: payload.deniedFileIds }
           : {}),
+      });
+    }
+    if (data.type === 'archive') {
+      const payload = data.payload as {
+        schemaVersion?: number;
+        archiveId?: string;
+        principal?: { id: string; tenantId: string };
+      };
+      if (!payload.archiveId || !payload.principal?.tenantId) {
+        if (jobId) await touchJobRow(sql, jobId, { state: 'succeeded' });
+        return { skipped: true };
+      }
+      return invokeArchiveJob(workerHooks, config, sql, jobId, {
+        schemaVersion: 1,
+        archiveId: payload.archiveId,
+        principal: payload.principal,
       });
     }
     if (data.type === 'webhook') {
@@ -1250,7 +1289,8 @@ async function executeJobInner(
     if (
       data.type === 'retention' ||
       data.type === 'webhook' ||
-      data.type === 'bulk'
+      data.type === 'bulk' ||
+      data.type === 'archive'
     )
       throw error;
     if (data.type === 'describe') {
@@ -1687,6 +1727,22 @@ function invokeBulkJob(
   if (!run) {
     throw fail('INVALID_CONFIG', {
       message: 'Bulk job runner is not configured on this worker.',
+    });
+  }
+  return run(config, sql, jobId, payload);
+}
+
+function invokeArchiveJob(
+  hooks: WorkerJobHooks,
+  config: ResolvedConfig,
+  sql: Sql,
+  jobId: string | undefined,
+  payload: import('../archive/async.js').ArchiveJobPayload,
+): Promise<Record<string, unknown>> {
+  const run = hooks.runArchiveJob;
+  if (!run) {
+    throw fail('INVALID_CONFIG', {
+      message: 'Archive job runner is not configured on this worker.',
     });
   }
   return run(config, sql, jobId, payload);

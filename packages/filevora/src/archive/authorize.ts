@@ -22,10 +22,13 @@ async function loadForAuth(
   }
 }
 
-/** Whole-request gate for archive mint/read. */
+/** Whole-request gate for archive mint/read/cancel. */
 export async function assertArchiveOperationAuthorized(
   ctx: RequestContext,
-  operation: Extract<FileOperation, 'archive.create' | 'archive.read'>,
+  operation: Extract<
+    FileOperation,
+    'archive.create' | 'archive.read' | 'archive.cancel'
+  >,
 ): Promise<void> {
   if (!ctx.authorize) return;
   const allowed = await ctx.authorize({

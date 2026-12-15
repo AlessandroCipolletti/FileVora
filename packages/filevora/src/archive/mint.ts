@@ -25,9 +25,11 @@ import type {
   ArchiveCreateInput,
   ArchiveGrant,
   ArchiveItem,
+  ArchiveMode,
   ArchiveSkipped,
 } from '../types/index.js';
 import { Readable } from 'node:stream';
+import { newArchiveJobId } from './async.js';
 
 function assertArchiveBytesLimit(
   config: ResolvedConfig,
@@ -70,12 +72,15 @@ export async function mintArchiveGrant(input: {
   listIds: BulkListIdsPage;
   signingSecret: string;
   baseUrl: string;
+  dispatchPrepareJob?: (job: {
+    archiveId: string;
+    jobId: string;
+  }) => Promise<void>;
+  preparedGrantUrl?: (archiveId: string) => Promise<string | undefined>;
 }): Promise<ArchiveGrant> {
-  const mode = input.body.mode ?? 'stream';
-  if (mode !== 'stream') {
-    throw fail('INVALID_CONFIG', {
-      message: 'Only stream archives are supported in this release.',
-    });
+  const mode: ArchiveMode = input.body.mode ?? 'stream';
+  if (mode !== 'stream' && mode !== 'prepared') {
+    throw fail('INVALID_CONFIG', { message: 'Unknown archive mode.' });
   }
   await assertArchiveOperationAuthorized(input.ctx, 'archive.create');
   const selection = await resolveArchiveSelection(input.body, {
@@ -165,16 +170,25 @@ export async function mintArchiveGrant(input: {
   }
   const includeManifest = input.body.includeManifest !== false;
   const archiveId = createId('arc');
-  const ttl = input.body.expiresInSeconds ?? input.config.archive.urlTtlSeconds;
-  if (ttl < 30 || ttl > 86_400) {
-    throw fail('INVALID_CONFIG', {
-      message: 'Archive URL TTL is outside the allowed range.',
-    });
-  }
-  const exp = deliveryExpiry(ttl);
-  const expiresAt = new Date(exp * 1000).toISOString();
   const filename = sanitizeArchiveFilename(input.body.filename);
   const now = selection.snapshotAt;
+  let expiresAt: string;
+  let streamExp = 0;
+  if (mode === 'prepared') {
+    expiresAt = new Date(
+      Date.now() + input.config.archive.preparedTtlHours * 3_600_000,
+    ).toISOString();
+  } else {
+    const ttl =
+      input.body.expiresInSeconds ?? input.config.archive.urlTtlSeconds;
+    if (ttl < 30 || ttl > 86_400) {
+      throw fail('INVALID_CONFIG', {
+        message: 'Archive URL TTL is outside the allowed range.',
+      });
+    }
+    streamExp = deliveryExpiry(ttl);
+    expiresAt = new Date(streamExp * 1000).toISOString();
+  }
   if (includeManifest) {
     const manifest = buildArchiveManifest({
       archiveId,
@@ -193,8 +207,8 @@ export async function mintArchiveGrant(input: {
     id: archiveId,
     tenantId: input.ctx.principal.tenantId,
     principalId: input.ctx.principal.id,
-    status: 'active',
-    mode: 'stream',
+    status: mode === 'prepared' ? 'preparing' : 'active',
+    mode,
     itemsJson: JSON.stringify(items),
     skippedJson: JSON.stringify(skipped),
     totalBytes,
@@ -204,10 +218,30 @@ export async function mintArchiveGrant(input: {
     createdAt: now,
     updatedAt: now,
   });
+  if (mode === 'prepared') {
+    if (!input.dispatchPrepareJob) {
+      throw fail('INVALID_CONFIG', {
+        message: 'Prepared archive jobs are not configured.',
+      });
+    }
+    const jobId = newArchiveJobId();
+    await input.dispatchPrepareJob({ archiveId, jobId });
+    const url = (await input.preparedGrantUrl?.(archiveId)) ?? '';
+    return {
+      archiveId,
+      url,
+      expiresAt,
+      filename,
+      fileCount: items.length,
+      totalBytes,
+      skipped,
+      mode: 'prepared',
+    };
+  }
   const base = input.baseUrl.replace(/\/$/, '');
   const path = archiveContentPath(input.signingSecret, {
     archiveId,
-    exp,
+    exp: streamExp,
   });
   return {
     archiveId,

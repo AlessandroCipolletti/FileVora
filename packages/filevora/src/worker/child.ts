@@ -1,4 +1,5 @@
 import { flushTelemetry } from '../telemetry/index.js';
+import { runArchiveJobWithFiles } from './archive-runner.js';
 import { runBulkJobWithFiles } from './bulk-runner.js';
 import { retentionCleanupWithFiles } from './retention-cleanup.js';
 import { runWorker } from './run.js';
@@ -38,6 +39,7 @@ try {
     signal: abort.signal,
     retentionCleanup: retentionCleanupWithFiles,
     runBulkJob: runBulkJobWithFiles,
+    runArchiveJob: runArchiveJobWithFiles,
   });
 } finally {
   await flushTelemetry(2000).catch(() => undefined);

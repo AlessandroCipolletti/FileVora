@@ -109,3 +109,54 @@ export async function touchArchiveRow(
     archiveId,
   ]);
 }
+
+export async function updateArchiveRow(
+  sql: Sql,
+  archiveId: string,
+  patch: {
+    status?: ArchiveStatus;
+    preparedKey?: string | null;
+    expiresAt?: string;
+    updatedAt?: string;
+  },
+): Promise<void> {
+  const sets: string[] = ['updated_at = ?'];
+  const params: unknown[] = [patch.updatedAt ?? nowIso()];
+  if (patch.status !== undefined) {
+    sets.push('status = ?');
+    params.push(patch.status);
+  }
+  if (patch.preparedKey !== undefined) {
+    sets.push('prepared_key = ?');
+    params.push(patch.preparedKey);
+  }
+  if (patch.expiresAt !== undefined) {
+    sets.push('expires_at = ?');
+    params.push(patch.expiresAt);
+  }
+  params.push(archiveId);
+  await sql.run(
+    `UPDATE filevora_archives SET ${sets.join(', ')} WHERE id = ?`,
+    params,
+  );
+}
+
+export async function listExpiredArchives(
+  sql: Sql,
+  beforeIso: string,
+  tenantId?: string,
+): Promise<ArchiveRow[]> {
+  if (tenantId) {
+    return sql.all<ArchiveRow>(
+      `SELECT * FROM filevora_archives
+       WHERE tenant_id = ? AND expires_at < ?
+         AND status IN ('preparing', 'ready', 'active')`,
+      [tenantId, beforeIso],
+    );
+  }
+  return sql.all<ArchiveRow>(
+    `SELECT * FROM filevora_archives
+     WHERE expires_at < ? AND status IN ('preparing', 'ready', 'active')`,
+    [beforeIso],
+  );
+}
