@@ -151,6 +151,7 @@ import {
   applyDedupAfterVerify,
   applyDisclosure,
   applyInstantDedupOnCreate,
+  canReadFile,
 } from './dedup.js';
 import {
   filterReadableFileIds,
@@ -4229,6 +4230,12 @@ export class FileService {
     ctx: RequestContext,
   ): Promise<FileRecord[]> {
     const record = await this.readFile(fileId, ctx);
+    if (
+      ctx.authorize &&
+      !(await canReadFile(ctx, fileId, record.ownerId, ctx.authorize))
+    ) {
+      throw fail('FORBIDDEN');
+    }
     const checksum = record.checksum;
     if (!checksum) return [];
     const detectedMime = record.detectedMime ?? '';
