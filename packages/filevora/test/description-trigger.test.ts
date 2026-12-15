@@ -162,7 +162,10 @@ async function withEnv(
 }
 
 function db(env: Env): DatabaseSync {
-  return new DatabaseSync(path.join(env.dir, 'meta.sqlite'));
+  const sqlite = new DatabaseSync(path.join(env.dir, 'meta.sqlite'));
+  sqlite.exec('PRAGMA journal_mode = WAL');
+  sqlite.exec('PRAGMA busy_timeout = 5000');
+  return sqlite;
 }
 
 function setPending(env: Env, assetId: string): void {
