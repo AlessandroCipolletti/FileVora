@@ -574,6 +574,7 @@ async function dispatch(
         fileIds,
         ctx,
         booleanField(body, 'describe'),
+        optionalParentId(body),
       ),
       202,
       requestId,
@@ -594,6 +595,7 @@ async function dispatch(
         ranges,
         ctx,
         booleanField(body, 'describe'),
+        optionalParentId(body),
       ),
       202,
       requestId,
@@ -1802,6 +1804,16 @@ function stringField(
   key: string,
 ): string | undefined {
   return typeof record[key] === 'string' ? record[key] : undefined;
+}
+
+/** Omitted stays undefined. Null is the root. Any other set value is rejected later. */
+function optionalParentId(
+  record: Record<string, unknown>,
+): string | null | undefined {
+  if (!Object.hasOwn(record, 'parentId')) return undefined;
+  const value = record.parentId;
+  if (value === null || typeof value === 'string') return value;
+  return '';
 }
 
 function attrsField(

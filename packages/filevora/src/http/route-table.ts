@@ -582,7 +582,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     name: 'pdf-merge',
     operation: 'process.request',
     auth: 'principal',
-    request: { body: '{ fileIds: string[] }' },
+    request: { body: '{ fileIds: string[], parentId?: string | null }' },
     response: { status: 202, body: '{ fileId, jobId, sourceFileIds }' },
   },
   {
@@ -593,7 +593,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
-      body: '{ ranges: number[][] }',
+      body: '{ ranges: number[][], parentId?: string | null }',
     },
     response: { status: 202, body: '{ sourceFileId, fileIds, jobId }' },
   },

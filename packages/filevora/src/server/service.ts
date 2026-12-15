@@ -137,7 +137,11 @@ import {
   type WebhookEventName,
 } from '../webhooks/deliver.js';
 import { type WebhookBodyExtras } from '../webhooks/payload.js';
-import type { RecordedEvent } from '../webhooks/notify.js';
+import {
+  publishCommittedWake,
+  recordSystemEventRow,
+  type RecordedEvent,
+} from '../webhooks/notify.js';
 import {
   assertWebhookUrl,
   webhookFields,
@@ -174,11 +178,13 @@ import {
   queryDuplicateGroups,
 } from './dedup-find.js';
 import type { RequestContext } from './request-context.js';
+import { displayNameForInsert, storedDisplayName } from './folder-name.js';
 import {
   createFolder as createFolderOp,
   listFolders as listFoldersOp,
   moveFolder as moveFolderOp,
   renameFolder as renameFolderOp,
+  resolveFileParent,
   type ListFoldersInput,
 } from './folders.js';
 import { concatStored, readAll } from '../storage/stage.js';
@@ -401,6 +407,8 @@ export interface CreateUploadInput {
   webhook?: WebhookRequest;
   describe?: boolean;
   onDuplicate?: DedupMode;
+  /** Folder to place the file in. Omitted or null is the root. */
+  parentId?: string | null;
 }
 
 interface FileRow {
@@ -971,6 +979,7 @@ export class FileService {
       metadata?: Record<string, string>;
       attrs?: Record<string, string>;
       onDuplicate?: DedupMode;
+      parentId?: string | null;
     },
     ctx: RequestContext,
   ): Promise<DirectUploadGrant> {
@@ -1016,6 +1025,7 @@ export class FileService {
     const now = nowIso();
     const fileId = createId('file');
     this.tel.setAttributes({ 'filevora.file.id': fileId });
+    const displayName = storedDisplayName(input.filename, filename, fileId);
     const sessionId = createId('upl');
     const partSize = this.config.upload.chunkBytes;
     const partCount = mode === 'single' ? 1 : Math.ceil(input.bytes / partSize);
@@ -1036,6 +1046,7 @@ export class FileService {
     const sql = await this.db();
     const reservedOwner = this.quotaOwnerId(ctx);
     await sql.transaction(async () => {
+      const parentId = await this.parentForNewFile(sql, ctx, input.parentId);
       await this.assertQuota(ctx, input.bytes, {
         sql,
         ownerId: reservedOwner,
@@ -1043,15 +1054,17 @@ export class FileService {
       });
       await sql.run(
         `INSERT INTO files (
-          id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+          id, tenant_id, owner_id, original_name, display_name, parent_id, declared_mime, detected_mime, bytes, checksum,
           original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
           pinned, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, 'private', 'authorized', 'none', ?, ?, 0, ?, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, 'private', 'authorized', 'none', ?, ?, 0, ?, ?, NULL)`,
         [
           fileId,
           ctx.principal.tenantId,
           reservedOwner,
           filename,
+          displayName,
+          parentId,
           mimeType,
           input.bytes,
           preset,
@@ -1374,11 +1387,15 @@ export class FileService {
     return this.readFile(session.file_id, ctx);
   }
 
-  /** Merge PDF assets into one new PDF. The sources stay in place. */
+  /**
+   * Merge PDF assets into one new PDF. The sources stay in place.
+   * `parentId` uses the same folder gate as other asset inserts.
+   */
   async mergePdfs(
     assetIds: string[],
     ctx: RequestContext,
     describe?: boolean,
+    parentId?: string | null,
   ): Promise<{ fileId: string; jobId: string; sourceFileIds: string[] }> {
     return this.traced(
       ctx,
@@ -1386,7 +1403,7 @@ export class FileService {
       () => ({
         'filevora.count': Array.isArray(assetIds) ? assetIds.length : undefined,
       }),
-      () => this.queuePdfMerge(assetIds, ctx, describe),
+      () => this.queuePdfMerge(assetIds, ctx, describe, parentId),
     );
   }
 
@@ -1394,6 +1411,7 @@ export class FileService {
     assetIds: string[],
     ctx: RequestContext,
     describe?: boolean,
+    parentId?: string | null,
   ): Promise<{ fileId: string; jobId: string; sourceFileIds: string[] }> {
     if (assetIds.length < 2 || assetIds.length > 20) {
       throw fail('TRANSFORM_REJECTED', {
@@ -1428,7 +1446,9 @@ export class FileService {
         ? `inline_${assetId}`
         : createId('job');
     const quota = quotaJobFields(this.resolvedQuota(ctx));
-    await this.insertQueuedPdf(assetId, 'merged.pdf', ctx, estimateBytes);
+    await this.insertQueuedPdf(assetId, 'merged.pdf', ctx, estimateBytes, {
+      parentId,
+    });
     await this.bumpUsageCache(ctx.principal.tenantId);
     if (describeIntent(describe, this.config)) await this.markDescribe(assetId);
     await this.dispatchJob({
@@ -1448,12 +1468,16 @@ export class FileService {
     return { fileId: assetId, jobId, sourceFileIds: assetIds };
   }
 
-  /** Split one PDF into new assets, one per page range. */
+  /**
+   * Split one PDF into new assets, one per page range.
+   * `parentId` uses the same folder gate as other asset inserts.
+   */
   async splitPdf(
     assetId: string,
     ranges: number[][],
     ctx: RequestContext,
     describe?: boolean,
+    parentId?: string | null,
   ): Promise<{
     sourceFileId: string;
     fileIds: string[];
@@ -1466,7 +1490,7 @@ export class FileService {
         'filevora.file.id': assetId,
         'filevora.count': Array.isArray(ranges) ? ranges.length : undefined,
       }),
-      () => this.queuePdfSplit(assetId, ranges, ctx, describe),
+      () => this.queuePdfSplit(assetId, ranges, ctx, describe, parentId),
     );
   }
 
@@ -1475,6 +1499,7 @@ export class FileService {
     ranges: number[][],
     ctx: RequestContext,
     describe?: boolean,
+    parentId?: string | null,
   ): Promise<{
     sourceFileId: string;
     fileIds: string[];
@@ -1514,7 +1539,10 @@ export class FileService {
     const sql = await this.db();
     await sql.transaction(async () => {
       for (const id of assetIds) {
-        await this.insertQueuedPdf(id, 'split.pdf', ctx, perPiece, { sql });
+        await this.insertQueuedPdf(id, 'split.pdf', ctx, perPiece, {
+          sql,
+          parentId,
+        });
       }
     });
     await this.bumpUsageCache(ctx.principal.tenantId);
@@ -1550,11 +1578,13 @@ export class FileService {
     name: string,
     ctx: RequestContext,
     reserveBytes = 0,
-    opts?: { sql?: Sql },
+    opts?: { sql?: Sql; parentId?: string | null },
   ): Promise<void> {
     const now = nowIso();
     const reservedOwner = this.quotaOwnerId(ctx);
+    const displayName = displayNameForInsert(name, id);
     const write = async (sql: Sql) => {
+      const parentId = await this.parentForNewFile(sql, ctx, opts?.parentId);
       if (reserveBytes > 0) {
         await this.assertQuota(ctx, reserveBytes, {
           sql,
@@ -1564,15 +1594,17 @@ export class FileService {
       }
       await sql.run(
         `INSERT INTO files (
-          id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+          id, tenant_id, owner_id, original_name, display_name, parent_id, declared_mime, detected_mime, bytes, checksum,
           original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
           pinned, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, 'application/pdf', 'application/pdf', ?, NULL, NULL, 'private', 'verified', 'queued', ?, '{}', 0, ?, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, 'application/pdf', 'application/pdf', ?, NULL, NULL, 'private', 'verified', 'queued', ?, '{}', 0, ?, ?, NULL)`,
         [
           id,
           ctx.principal.tenantId,
           reservedOwner,
           name,
+          displayName,
+          parentId,
           reserveBytes,
           'pdf-text',
           now,
@@ -1736,7 +1768,9 @@ export class FileService {
     const quota = quotaJobFields(this.resolvedQuota(ctx));
     const reservedOwner = this.quotaOwnerId(ctx);
     const reserveBytes = located.row?.bytes ?? 0;
+    const sourceName = located.row?.original_name ?? 'transform';
     if (!replace) {
+      const displayName = displayNameForInsert(sourceName, targetId);
       const sql = await this.db();
       await sql.transaction(async () => {
         if (reserveBytes > 0) {
@@ -1748,15 +1782,16 @@ export class FileService {
         }
         await sql.run(
           `INSERT INTO files (
-            id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+            id, tenant_id, owner_id, original_name, display_name, parent_id, declared_mime, detected_mime, bytes, checksum,
             original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
             pinned, created_at, updated_at, deleted_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'private', 'verified', 'queued', ?, ?, 0, ?, ?, NULL)`,
+          ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, 'private', 'verified', 'queued', ?, ?, 0, ?, ?, NULL)`,
           [
             targetId,
             ctx.principal.tenantId,
             reservedOwner,
-            located.row?.original_name ?? 'transform',
+            sourceName,
+            displayName,
             detected,
             detected,
             reserveBytes,
@@ -3384,6 +3419,7 @@ export class FileService {
         ) {
           throw fail('IDEMPOTENCY_CONFLICT');
         }
+        // Replay returns the original row. A different parentId or display name is not written.
         this.tel.setAttributes({ 'filevora.file.id': existing.file_id });
         if (wanted) await this.markDescribe(existing.file_id);
         return await this.mapSession(existing);
@@ -3392,12 +3428,14 @@ export class FileService {
     const now = nowIso();
     const fileId = createId('file');
     this.tel.setAttributes({ 'filevora.file.id': fileId });
+    const displayName = storedDisplayName(input.filename, filename, fileId);
     const sessionId = createId('upl');
     const partSize = this.config.upload.chunkBytes;
     const partCount = Math.ceil(input.bytes / partSize);
     if (partCount > 10_000) throw fail('FILE_TOO_LARGE');
     const expiresAt = addSeconds(now, this.config.upload.ttlSeconds);
     await sql.transaction(async () => {
+      const parentId = await this.parentForNewFile(sql, ctx, input.parentId);
       await this.assertQuota(ctx, input.bytes, {
         sql,
         ownerId: reservedOwner,
@@ -3405,15 +3443,17 @@ export class FileService {
       });
       await sql.run(
         `INSERT INTO files (
-          id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+          id, tenant_id, owner_id, original_name, display_name, parent_id, declared_mime, detected_mime, bytes, checksum,
           original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
           pinned, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?, 'authorized', 'none', ?, ?, 0, ?, ?, NULL)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?, 'authorized', 'none', ?, ?, 0, ?, ?, NULL)`,
         [
           fileId,
           ctx.principal.tenantId,
           reservedOwner,
           filename,
+          displayName,
+          parentId,
           mimeType,
           input.bytes,
           visibility,
@@ -3482,6 +3522,7 @@ export class FileService {
       metadata?: Record<string, string>;
       attrs?: Record<string, string>;
       onDuplicate?: DedupMode;
+      parentId?: string | null;
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
@@ -3500,29 +3541,34 @@ export class FileService {
     if (typeof input.url !== 'string' || !input.url) {
       throw fail('INVALID_CONFIG', { message: 'url is required.' });
     }
-    await checkRemoteUrl(input.url, this.config.remote, 'request');
     const preset = input.preset ?? this.config.defaults.preset;
     assertKnownPreset(preset, this.config.presets);
     const wanted = describeIntent(input.describe, this.config);
     const visibility = this.resolveVisibility(input.visibility);
-    const sql = await this.db();
-    await this.s3();
-    const now = nowIso();
     const fileId = createId('file');
     this.tel.setAttributes({ 'filevora.file.id': fileId });
+    const segment = remotePathSegment(input.url);
     const filename = sanitizeFilename(remoteFilename(input.url));
+    const displayName = storedDisplayName(segment, filename, fileId);
+    const sql = await this.db();
+    const parentId = await this.parentForNewFile(sql, ctx, input.parentId);
+    await checkRemoteUrl(input.url, this.config.remote, 'request');
+    await this.s3();
+    const now = nowIso();
     const reservedOwner = this.quotaOwnerId(ctx);
     await sql.run(
       `INSERT INTO files (
-        id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+        id, tenant_id, owner_id, original_name, display_name, parent_id, declared_mime, detected_mime, bytes, checksum,
         original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
         pinned, created_at, updated_at, deleted_at
-      ) VALUES (?, ?, ?, ?, 'application/octet-stream', NULL, 0, NULL, NULL, ?, 'uploading', 'none', ?, ?, 0, ?, ?, NULL)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, 'application/octet-stream', NULL, 0, NULL, NULL, ?, 'uploading', 'none', ?, ?, 0, ?, ?, NULL)`,
       [
         fileId,
         ctx.principal.tenantId,
         reservedOwner,
         filename,
+        displayName,
+        parentId,
         visibility,
         preset,
         JSON.stringify({
@@ -6684,6 +6730,7 @@ export class FileService {
       metadata?: Record<string, string>;
       attrs?: Record<string, string>;
       onDuplicate?: DedupMode;
+      parentId?: string | null;
     },
     ctx: RequestContext,
   ): Promise<FileRecord> {
@@ -6722,7 +6769,12 @@ export class FileService {
     const now = nowIso();
     const fileId = createId('file');
     this.tel.setAttributes({ 'filevora.file.id': fileId });
-    const filename = sanitizeFilename(input.name ?? 'note.txt');
+    const filename = sanitizeFilename(
+      typeof input.name === 'string' && input.name.trim().length > 0
+        ? input.name
+        : 'note.txt',
+    );
+    const displayName = storedDisplayName(input.name, filename, fileId);
     const encoded = new TextEncoder().encode(input.text);
     const textBytes = encoded.byteLength;
     const checksum = sha256(encoded);
@@ -6737,6 +6789,7 @@ export class FileService {
       onDuplicate: input.onDuplicate,
     });
     await sql.transaction(async () => {
+      const parentId = await this.parentForNewFile(sql, ctx, input.parentId);
       if (!skipQuota) {
         await this.assertQuota(ctx, textBytes, {
           sql,
@@ -6746,15 +6799,17 @@ export class FileService {
       }
       await sql.run(
         `INSERT INTO files (
-          id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+          id, tenant_id, owner_id, original_name, display_name, parent_id, declared_mime, detected_mime, bytes, checksum,
           original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
           pinned, created_at, updated_at, deleted_at, text_content
-        ) VALUES (?, ?, ?, ?, 'text/plain', 'text/plain', ?, ?, NULL, ?, 'verified', 'ready', NULL, ?, 0, ?, ?, NULL, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, 'text/plain', 'text/plain', ?, ?, NULL, ?, 'verified', 'ready', NULL, ?, 0, ?, ?, NULL, ?)`,
         [
           fileId,
           ctx.principal.tenantId,
           reservedOwner,
           filename,
+          displayName,
+          parentId,
           textBytes,
           checksum,
           visibility,
@@ -7198,6 +7253,12 @@ export class FileService {
   }): Promise<Upload | null> {
     const checksum = args.input.checksum;
     if (!checksum) return null;
+    const parentId = await resolveFileParent(
+      this.config,
+      args.sql,
+      args.ctx.principal.tenantId,
+      args.input.parentId,
+    );
     const dedup = await applyInstantDedupOnCreate({
       sql: args.sql,
       config: this.config,
@@ -7207,9 +7268,11 @@ export class FileService {
       bytes: args.input.bytes,
       declaredMime: args.mimeType,
       filename: args.filename,
+      rawFilename: args.input.filename,
       preset: args.preset,
       visibility: args.visibility,
       metadata: args.metadata,
+      parentId,
       onDuplicate: args.input.onDuplicate,
       wantedDescribe: args.wanted,
       freshSalt: () => this.freshSalt(),
@@ -7977,6 +8040,80 @@ export class FileService {
     return moveFolderOp(this.config, () => this.db(), id, input, ctx);
   }
 
+  /**
+   * Move one file. Updates `parent_id` and `updated_at` only.
+   * Feature off throws `FOLDERS_DISABLED` and writes nothing.
+   */
+  async moveFile(
+    fileId: string,
+    input: { parentId: string | null },
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    return this.moveFileParent(fileId, input, ctx);
+  }
+
+  private async parentForNewFile(
+    sql: Sql,
+    ctx: RequestContext,
+    parentId: string | null | undefined,
+  ): Promise<string | null> {
+    return resolveFileParent(
+      this.config,
+      sql,
+      ctx.principal.tenantId,
+      parentId,
+    );
+  }
+
+  private async moveFileParent(
+    fileId: string,
+    input: { parentId: string | null },
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    if (!this.config.defaults.folders) throw fail('FOLDERS_DISABLED');
+    if (ctx.authorize) {
+      const allowed = await ctx.authorize({
+        principal: ctx.principal,
+        operation: 'file.move',
+        fileId,
+        file: null,
+      });
+      if (!allowed) throw fail('FORBIDDEN');
+    }
+    const requested = moveParentId(input.parentId);
+    const sql = await this.db();
+    await sql.transaction(async () => {
+      const row = await sql.get<{ id: string }>(
+        `SELECT id FROM files
+         WHERE id = ? AND tenant_id = ? AND ${LIVE_FILE_PREDICATE}`,
+        [fileId, ctx.principal.tenantId],
+      );
+      if (!row) throw fail('FILE_NOT_FOUND');
+      const parentId = await resolveFileParent(
+        this.config,
+        sql,
+        ctx.principal.tenantId,
+        requested,
+      );
+      const now = nowIso();
+      await sql.run(
+        `UPDATE files SET parent_id = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+        [parentId, now, row.id, ctx.principal.tenantId],
+      );
+      await recordSystemEventRow(sql, this.config, {
+        tenantId: ctx.principal.tenantId,
+        fileId: row.id,
+        type: 'file.moved',
+        payload: { fileId: row.id },
+        actor: ctx.principal.id,
+        webhook: false,
+        deferWake: true,
+      });
+    });
+    await publishCommittedWake(this.config, ctx.principal.tenantId);
+    return this.readFile(fileId, ctx);
+  }
+
   private async audit(
     sql: Sql,
     principal: Principal,
@@ -8286,13 +8423,25 @@ function safeMeta(raw: string | null | undefined): Record<string, string> {
   }
 }
 
-function remoteFilename(raw: string): string {
+function remotePathSegment(raw: string): string {
   try {
-    const name = new URL(raw).pathname.split('/').pop() ?? '';
-    return name.length > 0 ? name : 'remote';
+    return new URL(raw).pathname.split('/').pop() ?? '';
   } catch {
-    return 'remote';
+    return '';
   }
+}
+
+function remoteFilename(raw: string): string {
+  const name = remotePathSegment(raw);
+  return name.length > 0 ? name : 'remote';
+}
+
+function moveParentId(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string' || value.length === 0) {
+    throw fail('FOLDER_NOT_FOUND');
+  }
+  return value;
 }
 
 function isMostlyText(bytes: Uint8Array): boolean {

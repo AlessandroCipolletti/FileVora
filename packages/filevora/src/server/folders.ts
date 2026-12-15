@@ -63,6 +63,28 @@ function requireFolders(config: ResolvedConfig): void {
   if (!config.defaults.folders) throw fail('FOLDERS_DISABLED');
 }
 
+/**
+ * Parent for a file insert or move.
+ * Omitted or null is the root and does not require the feature.
+ * A string requires folders and a folder row in this tenant.
+ * A file id is not a parent. Folder depth does not apply to files.
+ */
+export async function resolveFileParent(
+  config: ResolvedConfig,
+  sql: Sql,
+  tenantId: string,
+  parentId: string | null | undefined,
+): Promise<string | null> {
+  if (parentId === undefined || parentId === null) return null;
+  if (!config.defaults.folders) throw fail('FOLDERS_DISABLED');
+  if (typeof parentId !== 'string' || parentId.length === 0) {
+    throw fail('FOLDER_NOT_FOUND');
+  }
+  const folder = await loadFolder(sql, tenantId, parentId);
+  if (!folder) throw fail('FOLDER_NOT_FOUND');
+  return folder.id;
+}
+
 function tenantIdOf(ctx: RequestContext): string {
   return ctx.principal.tenantId;
 }

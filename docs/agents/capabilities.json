@@ -1371,7 +1371,7 @@
         "operation": "process.request",
         "auth": "principal",
         "request": {
-          "body": "{ fileIds: string[] }"
+          "body": "{ fileIds: string[], parentId?: string | null }"
         },
         "response": {
           "status": 202,
@@ -1387,7 +1387,7 @@
           "params": {
             "fileId": "string"
           },
-          "body": "{ ranges: number[][] }"
+          "body": "{ ranges: number[][], parentId?: string | null }"
         },
         "response": {
           "status": 202,

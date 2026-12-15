@@ -4,19 +4,19 @@ overview: "Every asset insert sets display_name and optional parent_id. Idempote
 todos:
   - id: inserts
     content: "Set display_name and parent_id on every INSERT INTO files"
-    status: pending
+    status: completed
   - id: idem
     content: "Replay ignores a different parentId and display_name"
-    status: pending
+    status: completed
   - id: dedup
     content: "share sets them on the new row; return-existing does not move or rename"
-    status: pending
+    status: completed
   - id: move
     content: "moveFile updates parent_id only and emits file.moved"
-    status: pending
+    status: completed
   - id: quota
     content: "Creating a folder does not change quota.usedBytes"
-    status: pending
+    status: completed
 isProject: true
 ---
 

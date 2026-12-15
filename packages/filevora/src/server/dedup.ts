@@ -24,6 +24,8 @@ import type {
   UploadPolicy,
 } from '../types/index.js';
 import { attachContent } from './content-ref.js';
+import { storedDisplayName } from './folder-name.js';
+import { resolveFileParent } from './folders.js';
 import { LIVE_FILE_PREDICATE } from './live-file.js';
 import type { RequestContext } from './request-context.js';
 
@@ -989,9 +991,13 @@ export interface InstantDedupCreateInput {
   bytes: number;
   declaredMime: string;
   filename: string;
+  /** Request filename before sanitize. Blank stores the new asset id. */
+  rawFilename: string;
   preset: string;
   visibility: string;
   metadata: Record<string, string>;
+  /** Already checked when the caller resolved it. Null is the root. */
+  parentId?: string | null;
   onDuplicate?: DedupMode;
   wantedDescribe: boolean;
   freshSalt: () => string;
@@ -1077,20 +1083,33 @@ async function instantShareNewFile(
       'original',
       extensionForMime(input.declaredMime),
     );
+  const displayName = storedDisplayName(
+    input.rawFilename,
+    input.filename,
+    fileId,
+  );
 
   await input.sql.transaction(async () => {
+    const parentId = await resolveFileParent(
+      input.config,
+      input.sql,
+      tenantId,
+      input.parentId,
+    );
     await input.assertQuota();
     await input.sql.run(
       `INSERT INTO files (
-        id, tenant_id, owner_id, original_name, declared_mime, detected_mime, bytes, checksum,
+        id, tenant_id, owner_id, original_name, display_name, parent_id, declared_mime, detected_mime, bytes, checksum,
         original_object_key, visibility, upload_state, processing_state, preset, metadata_json,
         content_id, pinned, created_at, updated_at, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', 'none', ?, ?, ?, 0, ?, ?, NULL)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', 'none', ?, ?, ?, 0, ?, ?, NULL)`,
       [
         fileId,
         tenantId,
         input.ownerId,
         input.filename,
+        displayName,
+        parentId,
         input.declaredMime,
         input.declaredMime,
         input.bytes,

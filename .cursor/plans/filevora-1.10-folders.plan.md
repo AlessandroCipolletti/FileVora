@@ -219,7 +219,7 @@ Do not weaken existing tests. Run new tests on SQLite and, where the suite alrea
 
 - [x] Step 01
 - [x] Step 02
-- [ ] Step 03
+- [x] Step 03
 - [ ] Step 04
 - [ ] Step 05
 - [ ] Step 06
