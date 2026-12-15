@@ -699,10 +699,11 @@ test(
       );
       assert.ok(fromConfig.url.startsWith('https://public.example.test/'));
 
-      // authorize: delivery.sign for both tools; a deny mints nothing.
+      // authorize: delivery tools mint only when authorize passes.
       const recorded: McpAuthorizeInput[] = [];
       const withBase = configWith(files, { publicBaseUrl: BASE });
       for (const name of DELIVERY_TOOLS) {
+        const args = deliveryToolArgs(name, uploaded.id);
         await callWith(
           {
             config: withBase,
@@ -712,12 +713,12 @@ test(
             },
           },
           name,
-          { fileId: uploaded.id },
+          args,
         );
         const denied = await callWith(
           { config: withBase, authorize: () => false },
           name,
-          { fileId: uploaded.id },
+          args,
         );
         assert.equal(errorOf(denied)?.code, 'FORBIDDEN', name);
         assert.equal(denied.structuredContent?.url, undefined);
@@ -731,6 +732,7 @@ test(
           item.file,
         ]),
         [
+          ['create_archive_url', 'archive.create', 'mcp', null],
           ['get_delivery_url', 'delivery.sign', 'mcp', null],
           ['get_hls_url', 'delivery.sign', 'mcp', null],
         ],
