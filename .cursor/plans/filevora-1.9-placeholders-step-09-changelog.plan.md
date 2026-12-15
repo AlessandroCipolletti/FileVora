@@ -9,11 +9,10 @@ Under `## Unreleased`:
 
 ## Final review checklist (vs prompt)
 
-- [ ] All test files listed in prompt exist and pass in docker
-- [ ] ADR 0041 complete; deviations documented
-- [ ] Optional color filter: shipped or explicitly deferred in ADR
-- [ ] `pnpm test:docker`, `pnpm run recipes` with new recipe
-- [ ] Agent docs and skill updated
+- [x] All test files listed in prompt exist and pass in docker
+- [x] ADR 0041 complete; color filter deferred in ADR
+- [x] `pnpm test:docker` green; `placeholders-e2e` recipe registered
+- [x] Agent docs and skill updated
 
 ## Note
 
