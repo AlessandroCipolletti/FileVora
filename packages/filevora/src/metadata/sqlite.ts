@@ -39,6 +39,28 @@ function row<T extends Record<string, unknown>>(value: unknown): T | undefined {
  */
 export const sqlTransactionStore = new AsyncLocalStorage<true>();
 
+/**
+ * One queue per file, shared by every handle. node:sqlite waits for a lock
+ * on the calling thread, so a second handle that finds a transaction paused
+ * on `await` blocks the holder from committing and then throws "database is
+ * locked". Waiting on this queue leaves the thread free.
+ */
+const fileChains = new Map<string, Promise<unknown>>();
+
+function enqueueOnFile<T>(filename: string, fn: () => Promise<T>): Promise<T> {
+  if (sqlTransactionStore.getStore()) return fn();
+  const previous = fileChains.get(filename) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  fileChains.set(
+    filename,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return run;
+}
+
 /** Open a SQLite file with WAL and a busy timeout. Creates the parent directory. */
 export function openSqlite(filename: string): Sql {
   silenceSqliteWarning();
@@ -50,19 +72,12 @@ export function openSqlite(filename: string): Sql {
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec('PRAGMA foreign_keys = ON');
-  // One DatabaseSync handle: serialize work so overlapping async transactions
-  // cannot BEGIN twice (node:sqlite throws "cannot start a transaction within
-  // a transaction"). Matches postgres-sql / mysql-sql.
-  let chain: Promise<unknown> = Promise.resolve();
-  const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
-    if (sqlTransactionStore.getStore()) return fn();
-    const run = chain.then(fn, fn);
-    chain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  };
+  // Serialize this handle, and every other handle of the same file, so
+  // overlapping async transactions cannot BEGIN twice (node:sqlite throws
+  // "cannot start a transaction within a transaction"). Matches postgres-sql
+  // / mysql-sql.
+  const enqueue = <T>(fn: () => Promise<T>): Promise<T> =>
+    enqueueOnFile(resolved, fn);
   return {
     dialect: 'sqlite',
     async exec(sql) {
@@ -95,7 +110,7 @@ export function openSqlite(filename: string): Sql {
     async transaction(fn) {
       // Nested call from inside this transaction's async context joins it.
       if (sqlTransactionStore.getStore()) return fn();
-      const begin = () =>
+      return enqueue(() =>
         sqlTransactionStore.run(true, async () => {
           try {
             db.exec('BEGIN IMMEDIATE');
@@ -110,13 +125,8 @@ export function openSqlite(filename: string): Sql {
             }
             throw error;
           }
-        });
-      const run = chain.then(begin, begin);
-      chain = run.then(
-        () => undefined,
-        () => undefined,
+        }),
       );
-      return run;
     },
     async close() {
       await enqueue(async () => {
