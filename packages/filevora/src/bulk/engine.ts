@@ -86,6 +86,7 @@ export type BulkSyncHost = {
       onlyFailed?: boolean;
       describe?: boolean;
       placeholdersOnly?: boolean;
+      smartCropOnly?: boolean;
     },
     ctx: RequestContext,
   ): Promise<unknown>;
@@ -341,6 +342,7 @@ async function runOneItem(
             ...(params.placeholdersOnly === true
               ? { placeholdersOnly: true }
               : {}),
+            ...(params.smartCropOnly === true ? { smartCropOnly: true } : {}),
           },
           ctx,
         );

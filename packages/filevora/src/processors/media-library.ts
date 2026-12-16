@@ -12,7 +12,10 @@ import { traceStep } from '../telemetry/index.js';
 import { isAudioOnlyProbe, probeMedia, runFfmpeg } from './ffmpeg.js';
 import { loadSharp, pngFromHeic } from './image.js';
 import { writeContentAwareVariant } from '../server/content-variant.js';
-import { runSmartCropVersions } from '../smart-crop/run.js';
+import {
+  resolvedEventConfig,
+  runSmartCropVersions,
+} from '../smart-crop/run.js';
 import type { SmartCropRunOptions } from '../smart-crop/run.js';
 import { claimVariantWrite } from './variant-slot.js';
 
@@ -65,6 +68,7 @@ export async function publishMediaLibrary(
       limits.maxPixels,
       onlyFailed,
       smartCrop,
+      resolvedEventConfig(placeholder),
     );
   }
   if (mime.startsWith('audio/')) {
@@ -272,6 +276,7 @@ async function publishImages(
   maxPixels: number,
   onlyFailed = true,
   smartCrop?: SmartCropRunOptions,
+  eventConfig?: ResolvedConfig,
 ): Promise<string[]> {
   const sharp = await loadSharp();
   const local = await materialize(storage, file.original_object_key!);
@@ -331,6 +336,7 @@ async function publishImages(
           sharp,
           options: smartCrop,
           onlyFailed,
+          ...(eventConfig ? { eventConfig } : {}),
           targets: selected.map((target) => ({
             name: target.name,
             mime: target.format === 'png' ? 'image/png' : 'image/webp',

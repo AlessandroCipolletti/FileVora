@@ -30,6 +30,7 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`FILE_NAME_INVALID`](../errors/FILE_NAME_INVALID.md) | 400 | no |
 | [`FILE_NOT_FOUND`](../errors/FILE_NOT_FOUND.md) | 404 | no |
 | [`FILE_TOO_LARGE`](../errors/FILE_TOO_LARGE.md) | 413 | no |
+| [`FOCUS_INVALID`](../errors/FOCUS_INVALID.md) | 400 | no |
 | [`FOLDER_CYCLE`](../errors/FOLDER_CYCLE.md) | 409 | no |
 | [`FOLDER_NAME_INVALID`](../errors/FOLDER_NAME_INVALID.md) | 400 | no |
 | [`FOLDER_NAME_TAKEN`](../errors/FOLDER_NAME_TAKEN.md) | 409 | no |
@@ -65,6 +66,8 @@ Every SDK error is an instance of `FileSdkError` with a stable `code`, `httpStat
 | [`RETENTION_POLICY_UNSAFE`](../errors/RETENTION_POLICY_UNSAFE.md) | 400 | no |
 | [`SCHEMA_VALIDATION_FAILED`](../errors/SCHEMA_VALIDATION_FAILED.md) | 422 | no |
 | [`SEMANTIC_SEARCH_QUERY_INVALID`](../errors/SEMANTIC_SEARCH_QUERY_INVALID.md) | 400 | no |
+| [`SMART_CROP_DISABLED`](../errors/SMART_CROP_DISABLED.md) | 409 | no |
+| [`SMART_CROP_UNSUPPORTED`](../errors/SMART_CROP_UNSUPPORTED.md) | 422 | no |
 | [`STORAGE_UNAVAILABLE`](../errors/STORAGE_UNAVAILABLE.md) | 503 | yes |
 | [`TRANSFORM_REJECTED`](../errors/TRANSFORM_REJECTED.md) | 400 | no |
 | [`TRASH_DISABLED`](../errors/TRASH_DISABLED.md) | 409 | no |

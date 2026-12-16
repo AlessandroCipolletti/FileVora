@@ -67,6 +67,7 @@ All HTTP routes are served by `createFilesHandler()` from `filevora/http` (mount
 | `POST` | `/files/:fileId/trash` | `file.trash` | `principal` | `stable` |
 | `PATCH` | `/files/:fileId/parent` | `file.move` | `principal` | `stable` |
 | `PATCH` | `/files/:fileId/name` | `file.rename` | `principal` | `stable` |
+| `PUT` | `/files/:fileId/focus` | `file.focus` | `principal` | `stable` |
 | `POST` | `/files/:fileId/restore` | `file.restore` | `principal` | `stable` |
 | `POST` | `/files/:fileId/purge` | `file.purge` | `principal` | `stable` |
 | `GET` | `/files/:fileId/versions` | `delivery.sign` | `principal` | `stable` |

@@ -11,6 +11,7 @@ import type {
   PlaceholderPaletteEntry,
   PlaceholderSource,
 } from '../placeholders/types.js';
+import type { SmartCropMetadata } from '../smart-crop/types.js';
 import { UNTRUSTED_NOTE } from './catalog.js';
 
 /**
@@ -98,7 +99,13 @@ export interface McpFileDetail extends McpFileSummary {
     height?: number;
     durationMs?: number;
     status: 'ready' | 'failed';
+    crop?: SmartCropMetadata;
   }>;
+  focus?: {
+    x: number;
+    y: number;
+    source: SmartCropMetadata['focus']['source'];
+  };
   /** UTF-8 length of the body of a text file (the body itself is never returned here). */
   textBytes: number | null;
 }
@@ -263,7 +270,9 @@ export function projectFileDetail(record: FileRecord): McpFileDetail {
       ...(variant.height ? { height: variant.height } : {}),
       ...(variant.durationMs ? { durationMs: variant.durationMs } : {}),
       status: variant.status === 'ready' ? 'ready' : 'failed',
+      ...(variant.crop ? { crop: variant.crop } : {}),
     })),
+    ...(record.focus ? { focus: record.focus } : {}),
     textBytes:
       typeof record.textContent === 'string'
         ? Buffer.byteLength(record.textContent, 'utf8')
@@ -517,6 +526,7 @@ export type McpWriteKind =
   | 'set_tags'
   | 'set_attrs'
   | 'set_visibility'
+  | 'set_focus'
   | 'trash_file'
   | 'restore_file'
   | 'retry_job'
@@ -528,6 +538,7 @@ const WRITE_SENTENCE: Record<McpWriteKind, string> = {
   set_tags: 'Updated the tags of 1 file.',
   set_attrs: 'Updated the attrs of 1 file.',
   set_visibility: 'Set the visibility of 1 file.',
+  set_focus: 'Updated the focus point of 1 file.',
   trash_file: 'Moved 1 file to trash.',
   restore_file: 'Restored 1 file from trash.',
   retry_job: 'Queued 1 retry job.',

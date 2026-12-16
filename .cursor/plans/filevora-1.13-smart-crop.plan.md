@@ -22,7 +22,7 @@ todos:
     status: completed
   - id: step-07
     content: "Manual focus, reprocess, backfill, lifecycle, telemetry"
-    status: pending
+    status: completed
   - id: step-08
     content: "Docs, manifest, skill, benchmark numbers"
     status: pending

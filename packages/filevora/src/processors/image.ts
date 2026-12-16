@@ -1,7 +1,10 @@
 import { fail } from '../errors/error.js';
 import { nowIso } from '../ids.js';
 import { writeContentAwareVariant } from '../server/content-variant.js';
-import { runSmartCropVersions } from '../smart-crop/run.js';
+import {
+  resolvedEventConfig,
+  runSmartCropVersions,
+} from '../smart-crop/run.js';
 import type { SmartCropRunOptions } from '../smart-crop/run.js';
 import { claimVariantWrite } from './variant-slot.js';
 import type { Sql } from '../metadata/sqlite.js';
@@ -108,6 +111,7 @@ export async function publishImagePreset(
       afterVariant,
       onlyFailed,
       smartCrop,
+      resolvedEventConfig(placeholder),
     );
   } finally {
     prepared.cleanup();
@@ -127,6 +131,7 @@ async function publishImageFromPath(
   afterVariant?: (name: string) => Promise<void>,
   onlyFailed = true,
   smartCrop?: SmartCropRunOptions,
+  eventConfig?: ResolvedConfig,
 ): Promise<string[]> {
   let source: { width?: number; height?: number };
   try {
@@ -194,6 +199,7 @@ async function publishImageFromPath(
         sharp,
         options: smartCrop,
         onlyFailed,
+        ...(eventConfig ? { eventConfig } : {}),
         targets: selected.map((target) => ({
           name: target.name,
           mime: 'image/webp',

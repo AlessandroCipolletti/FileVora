@@ -4,19 +4,19 @@ overview: "Manual focus route, smartCropOnly reprocess, backfill CLI, dedup and 
 todos:
   - id: focus
     content: "files.setFocus and PUT /files/:fileId/focus"
-    status: pending
+    status: completed
   - id: reprocess
     content: "smartCropOnly on reprocessFile, bulk, and the worker"
-    status: pending
+    status: completed
   - id: backfill
     content: "filevora smart-crop backfill"
-    status: pending
+    status: completed
   - id: telemetry
     content: "Span and metrics without coordinates or ids"
-    status: pending
+    status: completed
   - id: tests
     content: "smart-crop-lifecycle.test.ts"
-    status: pending
+    status: completed
 isProject: false
 ---
 

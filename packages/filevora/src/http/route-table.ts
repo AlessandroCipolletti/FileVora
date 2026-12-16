@@ -352,7 +352,7 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     auth: 'principal',
     request: {
       params: { fileId: 'string' },
-      body: '{ preset?: string, onlyFailed?: boolean, describe?: boolean, placeholdersOnly?: boolean }?',
+      body: '{ preset?: string, onlyFailed?: boolean, describe?: boolean, placeholdersOnly?: boolean, smartCropOnly?: boolean }?',
     },
     response: { status: 202, body: 'JobSummary' },
   },
@@ -670,6 +670,18 @@ export const HTTP_ROUTES: HttpRouteSpec[] = [
     request: {
       params: { fileId: 'string' },
       body: '{ name: string }',
+    },
+    response: { status: 200, body: 'FileRecord' },
+  },
+  {
+    method: 'PUT',
+    path: '/files/:fileId/focus',
+    name: 'set-focus',
+    operation: 'file.focus',
+    auth: 'principal',
+    request: {
+      params: { fileId: 'string' },
+      body: '{ x: number, y: number } | null',
     },
     response: { status: 200, body: 'FileRecord' },
   },

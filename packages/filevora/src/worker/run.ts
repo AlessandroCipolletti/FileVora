@@ -1113,10 +1113,50 @@ async function executeJobInner(
           return { skipped: true, reason: 'trashed' };
         }
         await ensureDescription(sql, storage, config, data.fileId);
+        await republishTransformedImage(sql, storage, config, data.fileId, {
+          ffmpeg: paths.ffmpeg,
+          ffprobe: paths.ffprobe,
+          timeoutMs: limits.timeoutMs,
+          thumbnailWidth: limits.thumbnailWidth,
+        });
         await notifyTerminal(sql, config, data, 'transform.completed', jobId);
         return { variants: ['_original'], processingState: 'ready' };
       }
       if (data.type === 'preset') {
+        if (
+          data.payload.smartCropOnly === true &&
+          data.payload.placeholdersOnly === true
+        ) {
+          throw fail('INVALID_CONFIG', {
+            message: 'smartCropOnly cannot be combined with placeholdersOnly.',
+          });
+        }
+        if (data.payload.smartCropOnly === true) {
+          const { publishSmartCropOnly } =
+            await import('../smart-crop/only.js');
+          const names = await publishSmartCropOnly({
+            sql,
+            storage,
+            config,
+            file,
+            onlyFailed,
+          });
+          if (await fileIsTrashed(sql, data.fileId)) {
+            return { skipped: true, reason: 'trashed' };
+          }
+          await sql.run(
+            `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ? AND trashed_at IS NULL`,
+            [nowIso(), data.fileId],
+          );
+          await notifyTerminal(
+            sql,
+            config,
+            data,
+            'processing.completed',
+            jobId,
+          );
+          return { variants: names, processingState: 'ready' };
+        }
         if (data.payload.placeholdersOnly === true) {
           const { backfillPlaceholderForFile } =
             await import('../placeholders/backfill.js');
@@ -1735,6 +1775,76 @@ async function runHlsJob(
     skipped: published.skipped,
     processingState: 'ready',
   };
+}
+
+/**
+ * Image crop and resize replace the pixels, so the preset runs again in this
+ * same job. Counterparts and smart rows are rewritten. Other types stay as
+ * the transform left them.
+ */
+async function republishTransformedImage(
+  sql: Sql,
+  storage: StorageDriver,
+  config: ResolvedConfig,
+  fileId: string,
+  limits: {
+    ffmpeg: string;
+    ffprobe: string;
+    timeoutMs: number;
+    thumbnailWidth: number;
+  },
+): Promise<void> {
+  const file = await sql.get<{
+    id: string;
+    tenant_id: string;
+    detected_mime: string | null;
+    original_object_key: string | null;
+    preset: string | null;
+    content_id: string | null;
+  }>(
+    `SELECT id, tenant_id, detected_mime, original_object_key, preset, content_id
+     FROM files WHERE id = ?`,
+    [fileId],
+  );
+  if (!file?.detected_mime?.startsWith('image/')) return;
+  if (!file.original_object_key) return;
+  const preset = file.preset || config.defaults.preset || 'web-optimized';
+  if (preset === 'media-library') {
+    await publishMediaLibrary(
+      sql,
+      storage,
+      file,
+      { ffmpeg: limits.ffmpeg, ffprobe: limits.ffprobe },
+      {
+        timeoutMs: limits.timeoutMs,
+        maxPixels: config.processing.imageMaxPixels,
+      },
+      false,
+      config,
+      smartCropRunOptions(
+        config.smartCrop,
+        'media-library',
+        config.descriptions.enabled,
+      ),
+    );
+    return;
+  }
+  await publishImagePreset(
+    sql,
+    storage,
+    file,
+    config.processing.imageMaxPixels,
+    config.safety.exif,
+    limits.thumbnailWidth,
+    undefined,
+    false,
+    config,
+    smartCropRunOptions(
+      config.smartCrop,
+      'web-optimized',
+      config.descriptions.enabled,
+    ),
+  );
 }
 
 /** True when `cancelJob` already marked the job row cancelled. */

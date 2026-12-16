@@ -118,7 +118,8 @@ export type FileOperation =
   | 'folder.trash'
   | 'folder.restore'
   | 'file.move'
-  | 'file.rename';
+  | 'file.rename'
+  | 'file.focus';
 
 export interface FileVariant {
   id: string;

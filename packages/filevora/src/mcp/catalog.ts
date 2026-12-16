@@ -333,6 +333,62 @@ const FILE_SUMMARY = {
   required: Object.keys(FILE_SUMMARY_PROPERTIES),
   additionalProperties: false,
 } as const;
+const FOCUS_POINT = {
+  type: 'object',
+  description:
+    'Focus point as fractions of the image width and height. Present when a manual point or a ready smart version has one.',
+  properties: {
+    x: { type: 'number' },
+    y: { type: 'number' },
+    source: {
+      type: 'string',
+      enum: [
+        'smartcrop',
+        'attention',
+        'entropy',
+        'faces',
+        'descriptions',
+        'host',
+        'manual',
+      ],
+    },
+  },
+  required: ['x', 'y', 'source'],
+  additionalProperties: false,
+} as const;
+const SMART_CROP = {
+  type: 'object',
+  description:
+    'Normalized crop box on a smart version. Coordinates are fractions of the image that was read.',
+  properties: {
+    v: { type: 'number' },
+    ratio: { type: 'string', enum: ['16:9', '9:16', '1:1', '4:3', '3:4'] },
+    box: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        width: { type: 'number' },
+        height: { type: 'number' },
+      },
+      required: ['x', 'y', 'width', 'height'],
+      additionalProperties: false,
+    },
+    focus: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        source: { type: 'string' },
+      },
+      required: ['x', 'y', 'source'],
+      additionalProperties: false,
+    },
+    trimmedArea: { type: 'number' },
+  },
+  required: ['v', 'ratio', 'box', 'focus', 'trimmedArea'],
+  additionalProperties: false,
+} as const;
 const FILE_DETAIL_PROPERTIES = {
   ...FILE_SUMMARY_PROPERTIES,
   checksum: NULLABLE_STRING,
@@ -360,6 +416,7 @@ const FILE_DETAIL_PROPERTIES = {
         height: { type: 'number' },
         durationMs: { type: 'number' },
         status: { enum: ['ready', 'failed'] },
+        crop: SMART_CROP,
       },
       required: ['name', 'mimeType', 'bytes', 'status'],
       additionalProperties: false,
@@ -401,7 +458,10 @@ const JOB = {
 /** `McpFileDetail` (`project.ts`). */
 const FILE_DETAIL = {
   type: 'object',
-  properties: FILE_DETAIL_PROPERTIES,
+  properties: {
+    ...FILE_DETAIL_PROPERTIES,
+    focus: FOCUS_POINT,
+  },
   required: Object.keys(FILE_DETAIL_PROPERTIES),
   additionalProperties: false,
 } as const;
@@ -1172,6 +1232,42 @@ export const MCP_TOOL_SPECS: readonly McpToolSpec[] = [
     outputSchema: FILE_RESULT,
   },
   {
+    name: 'set_focus',
+    title: 'Set or clear a manual focus point',
+    description: `Store a manual focus point on one image, or clear it (PUT /files/:fileId/focus / files.setFocus). Needs scope write and FILEVORA_SMART_CROP_ENABLED. x and y are fractions of the image width and height, each finite and from 0 to 1. clear: true removes the stored point. A point queues a smart-crop-only reprocess and does not re-encode the other versions. SMART_CROP_DISABLED, SMART_CROP_UNSUPPORTED, and FOCUS_INVALID write nothing. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.focus',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        x: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description: 'Fraction of the image width, from 0 to 1.',
+        },
+        y: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description: 'Fraction of the image height, from 0 to 1.',
+        },
+        clear: {
+          type: 'boolean',
+          description: 'When true, clear the stored focus point.',
+        },
+      },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
     name: 'trash_file',
     title: 'Move a file to trash',
     description: `Move one of the configured tenant's files to trash (POST /files/:fileId/trash / files.trash). Needs scope write. The file leaves list_files, Filevora-signed delivery links stop working (S3 presigned URLs already issued last until they expire), and restore_file brings it back until purgeAfter; Filevora purges it after that. Trashing a file that is already in trash changes nothing. Returns { file: FileDetail } with trashedAt and purgeAfter. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
@@ -1577,7 +1673,7 @@ export const MCP_NEVER_EXPOSED: {
 export const MCP_SCOPE_DESCRIPTIONS: Readonly<Record<McpScope, string>> = {
   read: 'List, get, and search files; usage; jobs and events (read); file resources. The default scope.',
   write:
-    'Create text files, import from URL, upload from the upload root (stdio), tags, attrs, visibility, trash and restore, retry and reprocess, descriptions.',
+    'Create text files, import from URL, upload from the upload root (stdio), tags, attrs, visibility, focus, trash and restore, retry and reprocess, descriptions.',
   delivery:
     'Mint short-lived delivery links. Separate because a link is a bearer credential that can leave the conversation.',
 };

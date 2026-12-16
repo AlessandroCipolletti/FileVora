@@ -824,6 +824,31 @@ export async function runCli(
       );
       return 2;
     }
+    if (command === 'smart-crop') {
+      const tenant = readOption(args, '--tenant');
+      const limitRaw = readOption(args, '--limit');
+      const limit =
+        limitRaw && !limitRaw.startsWith('--')
+          ? Number.parseInt(limitRaw, 10)
+          : undefined;
+      const config = resolveConfig({}, env);
+      if (sub === 'backfill') {
+        const { runSmartCropBackfill } =
+          await import('./smart-crop-backfill.js');
+        const report = await runSmartCropBackfill(config, {
+          ...(tenant ? { tenantId: tenant } : {}),
+          dryRun: args.includes('--dry-run'),
+          ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+          onProgress: (line) => out.stdout(`${line}\n`),
+        });
+        out.stdout(`${JSON.stringify(report, null, json ? 2 : 0)}\n`);
+        return 0;
+      }
+      out.stderr(
+        'Unknown smart-crop command. Use filevora smart-crop backfill.\n',
+      );
+      return 2;
+    }
     if (command === 'doctor') {
       const deep = args.includes('--deep');
       const report = await runDoctor({}, env, { deep });

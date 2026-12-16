@@ -991,6 +991,7 @@ async function dispatch(
           ...(body.onlyFailed === false ? { onlyFailed: false } : {}),
           ...(body.describe === true ? { describe: true } : {}),
           ...(body.placeholdersOnly === true ? { placeholdersOnly: true } : {}),
+          ...(body.smartCropOnly === true ? { smartCropOnly: true } : {}),
         },
         ctx,
       ),
@@ -1376,6 +1377,24 @@ async function dispatch(
         { parentId: moveParentBody(body) },
         ctx,
       ),
+      200,
+      requestId,
+    );
+  }
+  if (route.name === 'set-focus' && route.fileId) {
+    const raw = await readJson(request);
+    const point =
+      raw === null
+        ? null
+        : (() => {
+            const body = asRecord(raw);
+            if (typeof body.x !== 'number' || typeof body.y !== 'number') {
+              throw fail('FOCUS_INVALID');
+            }
+            return { x: body.x, y: body.y };
+          })();
+    return json(
+      await options.files.setFocus(route.fileId, point, ctx),
       200,
       requestId,
     );

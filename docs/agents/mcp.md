@@ -18,6 +18,7 @@
 | Storage usage, jobs, events, HLS package details | `get_usage`, `list_jobs`, `get_job`, `list_events`, `get_hls_info` (read) |
 | Create a text file, import from a URL, upload from the upload root | `create_text_file`, `import_from_url`, `upload_local_file` (write; the last stdio with `--upload-root` only) |
 | Tags, attrs, visibility | `set_tags`, `set_attrs`, `set_visibility` (write) |
+| Manual focus on an image | `set_focus` (write; needs smart crop enabled) |
 | Trash or restore one file | `trash_file`, `restore_file` (write) |
 | Retry a job, reprocess, describe with Gemini | `retry_job`, `reprocess_file`, `describe_file` (write) |
 | Tags, attrs, visibility, favorite, or library-hidden on up to 100 ids | `bulk_update_files` (write; no filter, trash, purge, or reprocess) |

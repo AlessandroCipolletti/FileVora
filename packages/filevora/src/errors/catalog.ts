@@ -1240,6 +1240,54 @@ export const ERROR_CATALOG = {
       ],
     ),
   },
+  SMART_CROP_DISABLED: {
+    httpStatus: 409,
+    category: 'config',
+    retryable: false,
+    message: 'Smart crop is disabled. Nothing was saved.',
+    resolution: resolution(
+      'docs/errors/SMART_CROP_DISABLED.md',
+      'FILEVORA_SMART_CROP_ENABLED is false. Setting a focus point or clearing it persists nothing.',
+      [
+        action(
+          'enable_smart_crop',
+          'Set FILEVORA_SMART_CROP_ENABLED=true after filevora migrate.',
+        ),
+      ],
+    ),
+  },
+  SMART_CROP_UNSUPPORTED: {
+    httpStatus: 422,
+    category: 'processing',
+    retryable: false,
+    message: 'Smart crop applies to images only. Nothing was saved.',
+    resolution: resolution(
+      'docs/errors/SMART_CROP_UNSUPPORTED.md',
+      'The detected type is not an image. Video, audio, and other files have no focus point.',
+      [
+        action(
+          'use_an_image',
+          'Set focus on an image file. Other types are unchanged.',
+        ),
+      ],
+    ),
+  },
+  FOCUS_INVALID: {
+    httpStatus: 400,
+    category: 'config',
+    retryable: false,
+    message: 'The focus point must be two finite numbers from 0 to 1.',
+    resolution: resolution(
+      'docs/errors/FOCUS_INVALID.md',
+      'x and y are fractions of the image width and height. Values outside that range, or that are not finite numbers, are rejected. Nothing was saved.',
+      [
+        action(
+          'fix_point',
+          'Send { x, y } with both numbers finite and from 0 to 1, or null to clear the point.',
+        ),
+      ],
+    ),
+  },
   FILE_NAME_INVALID: {
     httpStatus: 400,
     category: 'config',

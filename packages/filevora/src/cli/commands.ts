@@ -7,6 +7,7 @@ export const CLI_COMMANDS = [
   'dedup scan [--tenant <id>] [--json]',
   'dedup backfill [--tenant <id>] [--dry-run] [--collapse] [--json]',
   'placeholders backfill [--tenant <id>] [--kind image,video,pdf] [--dry-run] [--limit <n>] [--json]',
+  'smart-crop backfill [--tenant <id>] [--dry-run] [--limit <n>] [--json]',
   'mcp',
   'mcp --tenant <id> [--principal <id>] [--owner <id>] [--scopes read,write,delivery] [--authorize <module>] [--upload-root <dir>]',
   'mcp --list-tools [--tenant <id>] [--scopes <list>] --json',

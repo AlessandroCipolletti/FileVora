@@ -887,6 +887,17 @@ export function createUploadClient(options: UploadClientOptions) {
     )) as unknown as FileRecord;
   }
 
+  async function setFocus(
+    fileId: string,
+    point: { x: number; y: number } | null,
+  ): Promise<FileRecord> {
+    return (await sendJson(
+      'PUT',
+      `/files/${encodeURIComponent(fileId)}/focus`,
+      point,
+    )) as unknown as FileRecord;
+  }
+
   async function renameFile(
     fileId: string,
     input: { name: string },
@@ -1037,6 +1048,7 @@ export function createUploadClient(options: UploadClientOptions) {
     listFolderContents,
     moveFile,
     renameFile,
+    setFocus,
     getBulk,
     bulk,
     createArchive,

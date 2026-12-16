@@ -2427,6 +2427,8 @@ export class FileService {
       onlyFailed?: boolean;
       describe?: boolean;
       placeholdersOnly?: boolean;
+      /** Encode configured `-smart` rows and leave counterparts alone. */
+      smartCropOnly?: boolean;
     } = {},
     ctx: RequestContext,
   ): Promise<import('../types/index.js').JobSummary> {
@@ -2468,6 +2470,50 @@ export class FileService {
       ['preset', 'recipe', HLS_JOB_TYPE],
     );
     if (active) return active;
+
+    if (options.smartCropOnly === true && options.placeholdersOnly === true) {
+      throw fail('INVALID_CONFIG', {
+        message: 'smartCropOnly cannot be combined with placeholdersOnly.',
+      });
+    }
+    if (options.smartCropOnly === true) {
+      const onlyFailed = options.onlyFailed !== false;
+      const jobId = createId('job');
+      await this.dispatchMarkedQueued({
+        id: jobId,
+        fileId,
+        tenantId: ctx.principal.tenantId,
+        type: 'preset',
+        payload: {
+          schemaVersion: 1,
+          onlyFailed,
+          smartCropOnly: true,
+        },
+        maxAttempts: this.config.queue.maxAttempts,
+        requestedBy: ctx.principal.id,
+      });
+      const row = await getJobRow(sql, jobId, ctx.principal.tenantId);
+      if (row) return projectJobRow(row);
+      return {
+        id: jobId,
+        fileId,
+        tenantId: ctx.principal.tenantId,
+        type: 'preset',
+        state: this.config.processing.mode === 'sync' ? 'succeeded' : 'queued',
+        attempts: 0,
+        maxAttempts: this.config.queue.maxAttempts,
+        errorCode: null,
+        errorMessage: null,
+        retryOf: null,
+        requestedBy: ctx.principal.id,
+        queuedAt: nowIso(),
+        startedAt: null,
+        finishedAt: this.config.processing.mode === 'sync' ? nowIso() : null,
+        updatedAt: nowIso(),
+        schemaVersion: 1,
+        result: null,
+      };
+    }
 
     if (options.placeholdersOnly === true) {
       if (options.preset) {
@@ -8273,6 +8319,72 @@ export class FileService {
    * Rename the public display name. Works while folders are off.
    * Updates `display_name` and `updated_at` only.
    */
+  /**
+   * Store a manual focus point, or clear it, then re-encode smart rows only.
+   * Counterparts stay. A disabled feature, a non-image, or a bad point writes nothing.
+   */
+  async setFocus(
+    fileId: string,
+    point: { x: number; y: number } | null,
+    ctx: RequestContext,
+  ): Promise<FileRecord> {
+    if (ctx.authorize) {
+      const allowed = await ctx.authorize({
+        principal: ctx.principal,
+        operation: 'file.focus',
+        fileId,
+        file: null,
+      });
+      if (!allowed) throw fail('FORBIDDEN');
+    }
+    if (!this.config.smartCrop.enabled) throw fail('SMART_CROP_DISABLED');
+    if (
+      point !== null &&
+      (!Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        point.x < 0 ||
+        point.x > 1 ||
+        point.y < 0 ||
+        point.y > 1)
+    ) {
+      throw fail('FOCUS_INVALID');
+    }
+    const record = await this.readFile(fileId, ctx);
+    const mime = record.detectedMime ?? '';
+    if (!mime.startsWith('image/')) throw fail('SMART_CROP_UNSUPPORTED');
+    const state = record.processingState;
+    if (
+      state !== 'failed' &&
+      state !== 'partially_ready' &&
+      state !== 'ready'
+    ) {
+      throw fail('JOB_NOT_RETRYABLE', {
+        message: `Cannot set focus on a file in state ${state}.`,
+      });
+    }
+    const sql = await this.db();
+    if (!(await hasFocusJsonColumn(sql))) {
+      throw fail('INVALID_CONFIG', {
+        message:
+          'Smart crop needs the focus column. Run filevora migrate. Nothing was saved.',
+      });
+    }
+    const stored =
+      point === null
+        ? null
+        : JSON.stringify({ x: point.x, y: point.y, source: 'manual' });
+    await sql.run(
+      `UPDATE files SET focus_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?`,
+      [stored, nowIso(), fileId, ctx.principal.tenantId],
+    );
+    await this.requeueFile(
+      fileId,
+      { smartCropOnly: true, onlyFailed: false },
+      ctx,
+    );
+    return this.readFile(fileId, ctx);
+  }
+
   async renameFile(
     fileId: string,
     input: { name: string },

@@ -293,6 +293,19 @@ export const writeHandlers: Record<string, McpDataToolHandler> = {
     );
     return result('set_visibility', { file: projectFileDetail(record) });
   },
+  set_focus: async (args, { files, request }) => {
+    const clear = args.clear === true;
+    const x = numberArg(args, 'x');
+    const y = numberArg(args, 'y');
+    const point = clear
+      ? null
+      : {
+          x: x ?? Number.NaN,
+          y: y ?? Number.NaN,
+        };
+    const record = await files.setFocus(fileIdArg(args), point, request);
+    return result('set_focus', { file: projectFileDetail(record) });
+  },
   trash_file: async (args, { files, request }) =>
     result('trash_file', {
       file: projectFileDetail(await files.trash(fileIdArg(args), request)),

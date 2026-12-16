@@ -45,6 +45,7 @@ export type ProcessingStep =
   | 'gemini'
   | 'embedding'
   | 'placeholder'
+  | 'smart_crop'
   | 's3';
 
 /** `filevora.delivery.kind` values (D18). */

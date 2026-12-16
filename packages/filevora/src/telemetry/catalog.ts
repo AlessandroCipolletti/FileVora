@@ -52,6 +52,7 @@ export const TELEMETRY_OPERATIONS = [
   'file.purge',
   'file.move',
   'file.rename',
+  'file.focus',
   'file.visibility',
   'file.import',
   'delivery.sign',
@@ -253,6 +254,19 @@ const OTHER_SPANS = [
       ...ERROR_ATTRIBUTES,
     ],
   })),
+  {
+    name: 'filevora.processing.smart_crop',
+    kind: 'internal',
+    description:
+      'Chooses a smart-crop box and encodes the twins. Coordinates, file ids, tenant ids, and names are never recorded.',
+    attributes: [
+      'filevora.processing.step',
+      'filevora.outcome',
+      'filevora.smart_crop.detector',
+      'filevora.smart_crop.ratio',
+      ...ERROR_ATTRIBUTES,
+    ],
+  },
   {
     name: 'filevora.hls.upload',
     kind: 'internal',
@@ -675,6 +689,23 @@ const TELEMETRY_METRIC_LIST = [
     buckets: LONG_DURATION_BUCKETS,
   },
   {
+    name: 'filevora.smart_crop.duration',
+    instrument: 'histogram',
+    unit: 's',
+    description:
+      'Duration of smart-crop detection and encodes. Coordinates, file ids, and tenant ids are never recorded.',
+    attributes: ['filevora.smart_crop.detector', 'filevora.outcome'],
+    buckets: LONG_DURATION_BUCKETS,
+  },
+  {
+    name: 'filevora.smart_crop.count',
+    instrument: 'counter',
+    unit: '{run}',
+    description:
+      'Smart-crop runs by detector and outcome. Coordinates, file ids, and tenant ids are never recorded.',
+    attributes: ['filevora.smart_crop.detector', 'filevora.outcome'],
+  },
+  {
     name: 'filevora.events.written',
     instrument: 'counter',
     unit: '{event}',
@@ -908,9 +939,35 @@ const TELEMETRY_ATTRIBUTE_LIST = [
       'gemini',
       'embedding',
       'placeholder',
+      'smart_crop',
       's3',
     ],
     description: 'Processing step.',
+  },
+  {
+    key: 'filevora.smart_crop.detector',
+    type: 'string',
+    spans: true,
+    metrics: true,
+    values: [
+      'smartcrop',
+      'attention',
+      'entropy',
+      'faces',
+      'descriptions',
+      'host',
+      'manual',
+    ],
+    description:
+      'Detector that produced the focus, or the configured source when detection did not return one. Not a coordinate.',
+  },
+  {
+    key: 'filevora.smart_crop.ratio',
+    type: 'string',
+    spans: true,
+    metrics: false,
+    values: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+    description: 'Target ratio chosen for the smart crop. Spans only.',
   },
   {
     key: 'filevora.ffmpeg.operation',
