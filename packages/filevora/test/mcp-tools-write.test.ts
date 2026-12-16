@@ -64,8 +64,13 @@ type WriteTool = (typeof WRITE_TOOLS)[number];
 const LONG_WRITE_TOOLS = ['import_from_url', 'reprocess_file'] as const;
 /** Bulk metadata tool in write scope (see `mcp-tools-bulk.test.ts`). */
 const BULK_WRITE_TOOLS = ['bulk_update_files'] as const;
+/** Manual focus is write-scoped. Happy paths stay in the lifecycle tests. */
+const FOCUS_WRITE_TOOLS = ['set_focus'] as const;
+const trashAt = WRITE_TOOLS.indexOf('trash_file');
 const MCP_WRITE_DATA_TOOLS = [
-  ...WRITE_TOOLS,
+  ...WRITE_TOOLS.slice(0, trashAt),
+  ...FOCUS_WRITE_TOOLS,
+  ...WRITE_TOOLS.slice(trashAt),
   ...LONG_WRITE_TOOLS,
   ...BULK_WRITE_TOOLS,
 ] as const;

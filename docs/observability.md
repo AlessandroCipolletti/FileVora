@@ -320,7 +320,7 @@ All metrics use UCUM units and explicit histogram bucket advice; hosts can overr
 | `filevora.job.wait` | histogram | `s` | `filevora.job.type` | Time queued before an attempt started, retry backoff included. Queued jobs only. |
 | `filevora.job.attempts` | histogram | `{attempt}` | `filevora.job.type` | Attempts used when a job reaches a terminal outcome. |
 | `filevora.queue.depth` | observable gauge | `{job}` | `filevora.queue.state` | Jobs by state (`waiting` incl. prioritized, `active`, `delayed`, `failed`). Worker processes only, read at most every 15 s. |
-| `filevora.processing.step.duration` | histogram | `s` | `filevora.processing.step`, `filevora.outcome` | Duration of one step (`probe`, `ffmpeg`, `sharp`, `poppler`, `soffice`, `placeholder`, `gemini`, `embedding`, `s3`). |
+| `filevora.processing.step.duration` | histogram | `s` | `filevora.processing.step`, `filevora.outcome` | Duration of one step (`probe`, `ffmpeg`, `sharp`, `poppler`, `soffice`, `gemini`, `embedding`, `placeholder`, `smart_crop`, `s3`). |
 | `filevora.delivery.count` | counter | `{request}` | `filevora.delivery.kind`, `filevora.status_class` | HTTP delivery requests by kind and status class, HLS segments and errors included. |
 | `filevora.delivery.bytes` | counter | `By` | `filevora.delivery.kind` | `Content-Length` of proxied 200/206 delivery responses. |
 | `filevora.storage.operation.duration` | histogram | `s` | `filevora.storage.operation`, `filevora.outcome` | Duration of each S3 call (`get` = time to first byte), HLS segment PUTs included. |
@@ -334,6 +334,8 @@ All metrics use UCUM units and explicit histogram bucket advice; hosts can overr
 | `filevora.archive.bytes` | counter | `By` | `filevora.outcome` | `Content-Length` of a streamed ZIP archive. |
 | `filevora.archive.duration` | histogram | `s` | `filevora.outcome` | Time from stream open until the ZIP body finishes. |
 | `filevora.placeholder.duration` | histogram | `s` | `filevora.outcome` | Wall time for one placeholder computation (ThumbHash, BlurHash, dominant color). Hash strings and hex colors are never metric attributes. |
+| `filevora.smart_crop.duration` | histogram | `s` | `filevora.smart_crop.detector`, `filevora.outcome` | Wall time for one smart-crop run (detection and encodes). Coordinates, file ids, and tenant ids are never metric attributes. |
+| `filevora.smart_crop.count` | counter | `{run}` | `filevora.smart_crop.detector`, `filevora.outcome` | Smart-crop runs by detector and outcome. Coordinates, file ids, and tenant ids are never metric attributes. |
 | `filevora.trash.operations` | counter | `{operation}` | `filevora.trash.operation`, `filevora.trash.reason` | `trash`, `restore`, `purge`, `empty` by reason (`user`, `retention`, `expired`). Repeats that change nothing are not counted; permanent `delete()` is not a trash operation. |
 | `filevora.events.written` | counter | `{event}` | `filevora.event.type` | Event-log rows written. |
 | `filevora.mcp.tool.calls` | counter | `{call}` | `filevora.mcp.tool`, `filevora.mcp.transport`, `filevora.outcome`, `filevora.error.code` | MCP tool calls and resource reads ([MCP](#mcp)). |

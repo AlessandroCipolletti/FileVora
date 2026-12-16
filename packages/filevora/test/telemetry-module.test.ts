@@ -1449,6 +1449,19 @@ describe('catalog', () => {
       ['archive.bytes', 'counter', 'By', ['outcome']],
       ['archive.duration', 'histogram', 's', ['outcome'], long],
       ['placeholder.duration', 'histogram', 's', ['outcome'], long],
+      [
+        'smart_crop.duration',
+        'histogram',
+        's',
+        ['smart_crop.detector', 'outcome'],
+        long,
+      ],
+      [
+        'smart_crop.count',
+        'counter',
+        '{run}',
+        ['smart_crop.detector', 'outcome'],
+      ],
       ['events.written', 'counter', '{event}', ['event.type']],
       [
         'mcp.tool.calls',
@@ -1492,7 +1505,7 @@ describe('catalog', () => {
     assert.equal(new Set(spanNames).size, spanNames.length);
     const metricNames = TELEMETRY_METRICS.map((metric) => metric.name);
     assert.equal(new Set(metricNames).size, metricNames.length);
-    assert.equal(metricNames.length, 26);
+    assert.equal(metricNames.length, 28);
     const keys = TELEMETRY_ATTRIBUTES.map((attr) => attr.key);
     assert.equal(new Set(keys).size, keys.length);
     const known = new Map(TELEMETRY_ATTRIBUTES.map((attr) => [attr.key, attr]));
