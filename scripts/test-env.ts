@@ -6,7 +6,7 @@
  */
 export const SERVICE_PORTS = {
   redis: 16379,
-  minio: 19000,
+  minio: 19200,
   postgres: 15432,
   mysql: 13306,
 } as const;

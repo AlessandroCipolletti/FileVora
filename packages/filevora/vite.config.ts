@@ -62,7 +62,7 @@ export default defineConfig(({ command }) => {
       root: path.join(packageRoot, 'dev'),
       server: {
         host: '127.0.0.1',
-        port: 5173,
+        port: 5176,
         fs: { allow: [packageRoot] },
       },
     };

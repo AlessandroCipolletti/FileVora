@@ -49,7 +49,7 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_JOB_BACKOFF_BASE_MS: '500',
   FILEVORA_S3_BUCKET: 'sample-bucket',
   FILEVORA_S3_REGION: 'eu-west-1',
-  FILEVORA_S3_ENDPOINT: 'http://127.0.0.1:19000',
+  FILEVORA_S3_ENDPOINT: 'http://127.0.0.1:19200',
   FILEVORA_S3_ACCESS_KEY_ID: 'sample-access-key',
   FILEVORA_S3_SECRET_ACCESS_KEY: 'sample-secret-key',
   FILEVORA_S3_SESSION_TOKEN: 'sample-session-token',

@@ -658,7 +658,7 @@ git clone https://github.com/AlessandroCipolletti/Filevora.git
 cd Filevora
 pnpm install
 pnpm dev          # Vite library build, watch
-pnpm dev:client   # browser client only, http://127.0.0.1:5173
+pnpm dev:client   # browser client only, http://127.0.0.1:5176
 pnpm run ci       # typecheck, lint, knip, circular, manifest check
 pnpm test:docker  # full tests with Redis, MinIO, Postgres, and MySQL in Docker
 pnpm test         # needs REDIS_URL; networked S3, Postgres, and MySQL tests skip without their variables

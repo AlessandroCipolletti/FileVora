@@ -103,7 +103,7 @@ export function servicesUp(log: Log = defaultLog): void {
     compose(['ps', '-a'], {});
     compose(['logs', '--tail', '40']);
     throw new DockerError(
-      `docker compose up failed (exit ${up.status}). A host port may be taken (the services use 16379, 19000, 15432, and 13306), or a container was unhealthy. Logs are above.`,
+      `docker compose up failed (exit ${up.status}). A host port may be taken (the services use 16379, 19200, 15432, and 13306), or a container was unhealthy. Logs are above.`,
     );
   }
   log('Services are healthy.');

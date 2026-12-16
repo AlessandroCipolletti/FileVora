@@ -20,7 +20,7 @@ No zero-infrastructure path: Postgres has to be running. The recipe needs:
 pnpm services:up
 FILEVORA_DATABASE_URL=postgres://filevora:filevora@127.0.0.1:15432/filevora \
 REDIS_URL=redis://127.0.0.1:16379 \
-FILEVORA_S3_ENDPOINT=http://127.0.0.1:19000 \
+FILEVORA_S3_ENDPOINT=http://127.0.0.1:19200 \
 FILEVORA_S3_BUCKET=filevora-recipes \
 FILEVORA_S3_ACCESS_KEY_ID=local \
 FILEVORA_S3_SECRET_ACCESS_KEY=localpassword \

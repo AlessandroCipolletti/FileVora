@@ -8,7 +8,7 @@ pnpm run ci          # typecheck, lint, knip, circular imports, manifest check
 pnpm test:docker     # the full test suite, with Redis, MinIO, Postgres, and MySQL in Docker
 ```
 
-`pnpm test:docker` needs Docker with Compose v2. It starts the services from `docker-compose.test.yml` on non-default ports (16379, 19000, 15432, 13306), exports every variable the networked tests read (see `scripts/test-env.ts`), runs `pnpm test`, and always removes the containers and their data afterwards, even on failure or Ctrl+C. No networked test is skipped. `pnpm services:up` and `pnpm services:down` start and stop the services by hand.
+`pnpm test:docker` needs Docker with Compose v2. It starts the services from `docker-compose.test.yml` on non-default ports (16379, 19200, 15432, 13306), exports every variable the networked tests read (see `scripts/test-env.ts`), runs `pnpm test`, and always removes the containers and their data afterwards, even on failure or Ctrl+C. No networked test is skipped. `pnpm services:up` and `pnpm services:down` start and stop the services by hand.
 
 Plain `pnpm test` (and `pnpm run verify`) needs a reachable `REDIS_URL` and stops at once with a pointer to `pnpm test:docker` when it is missing. Without S3, Postgres, or MySQL variables those networked tests skip, which is what the `test` job in GitHub Actions does. An application needs a database, Redis, and S3 or MinIO. The Docker services are for testing this repository only.
 

@@ -18,7 +18,7 @@ An explicit version must parse as `X.Y.Z`, `X.Y.Z-beta.N`, or `X.Y.Z-rc.N` and m
 
 ## Before you run it
 
-Docker must be installed and running (Docker Desktop on macOS and Windows, the daemon plus the Compose v2 plugin on Linux). The release runs the full test suite against Redis, MinIO, Postgres, and MySQL containers from `docker-compose.test.yml`, so no networked test is skipped. It checks Docker first and stops with a clear message when the CLI is missing or the daemon is not running. The services use host ports 16379, 19000, 15432, and 13306, so a Redis or Postgres already running on the default ports does not interfere. Run the same thing yourself with `pnpm test:docker`.
+Docker must be installed and running (Docker Desktop on macOS and Windows, the daemon plus the Compose v2 plugin on Linux). The release runs the full test suite against Redis, MinIO, Postgres, and MySQL containers from `docker-compose.test.yml`, so no networked test is skipped. It checks Docker first and stops with a clear message when the CLI is missing or the daemon is not running. The services use host ports 16379, 19200, 15432, and 13306, so a Redis or Postgres already running on the default ports does not interfere. Run the same thing yourself with `pnpm test:docker`.
 
 ## What it does
 

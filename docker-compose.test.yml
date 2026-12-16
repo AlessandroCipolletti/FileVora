@@ -28,7 +28,7 @@ services:
       MINIO_ROOT_USER: local
       MINIO_ROOT_PASSWORD: localpassword
     ports:
-      - '127.0.0.1:19000:9000'
+      - '127.0.0.1:19200:9000'
     tmpfs:
       - /data
     healthcheck:
