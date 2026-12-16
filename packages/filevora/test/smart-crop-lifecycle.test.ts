@@ -225,14 +225,30 @@ test('setFocus stores a manual point, clear removes it, and bad calls write noth
       const thumbAfter = after.find((row) => row.name === 'thumbnail');
       assert.equal(thumbAfter?.checksum, thumb?.checksum);
 
+      const seen: string[] = [];
+      const allow = new Set([
+        'file.read',
+        'file.list',
+        'file.delete',
+        'file.trash',
+        'file.rename',
+        'files.reprocess',
+      ]);
       await expectRejectsCode(
         files.setFocus(
           uploaded.id,
           { x: 0.1, y: 0.1 },
-          { principal, authorize: async () => false },
+          {
+            principal,
+            authorize: async (input) => {
+              seen.push(input.operation);
+              return allow.has(input.operation);
+            },
+          },
         ),
         'FORBIDDEN',
       );
+      assert.deepEqual(seen, ['file.focus']);
       assert.equal(await focusJson(sql, uploaded.id), stored);
 
       const cleared = await files.setFocus(uploaded.id, null, ctx);
