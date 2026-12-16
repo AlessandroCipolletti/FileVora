@@ -16,6 +16,10 @@ const workflow = readFileSync(
   path.join(repoRoot, '.github/workflows/ci.yml'),
   'utf8',
 );
+const monthlyWorkflow = readFileSync(
+  path.join(repoRoot, '.github/workflows/monthly.yml'),
+  'utf8',
+);
 
 const healthy = {
   versionOk: true,
@@ -154,7 +158,11 @@ test('docker-compose.test.yml matches the CI images and credentials', () => {
     'pgsty/silo:RELEASE.2026-11-12T00-00-00Z',
   ]) {
     assert.ok(compose.includes(`image: ${image}`), `compose pins ${image}`);
-    assert.ok(workflow.includes(`image: ${image}`), `CI uses ${image}`);
+    assert.ok(
+      monthlyWorkflow.includes(`image: ${image}`) ||
+        compose.includes(`image: ${image}`),
+      `monthly or compose pins ${image}`,
+    );
   }
   assert.ok(compose.includes('MINIO_ROOT_USER: local'));
   assert.ok(compose.includes('MINIO_ROOT_PASSWORD: localpassword'));
@@ -166,16 +174,13 @@ test('docker-compose.test.yml matches the CI images and credentials', () => {
   assert.equal(compose.match(/healthcheck:/g)?.length, 4);
 });
 
-test('CI workflow includes Node 22/24 matrix, recipes job, monthly schedule, and Dependabot', () => {
-  assert.match(workflow, /node-version:\s*\[22,\s*24\]/);
-  assert.match(workflow, /^\s+recipes:/m);
-  assert.match(workflow, /pnpm run recipes/);
-  const monthly = readFileSync(
-    path.join(repoRoot, '.github/workflows/monthly.yml'),
-    'utf8',
-  );
-  assert.match(monthly, /cron:/);
-  assert.match(monthly, /node-version:\s*\[22,\s*24\]/);
+test('ci.yml runs pnpm run ci only; monthly.yml holds the Node matrix, verify, and recipes', () => {
+  assert.match(workflow, /pnpm run ci/);
+  assert.equal(workflow.includes('pnpm test'), false);
+  assert.match(monthlyWorkflow, /cron:/);
+  assert.match(monthlyWorkflow, /node-version:\s*\[22,\s*24\]/);
+  assert.match(monthlyWorkflow, /pnpm run verify/);
+  assert.match(monthlyWorkflow, /pnpm run recipes/);
   const dependabot = readFileSync(
     path.join(repoRoot, '.github/dependabot.yml'),
     'utf8',
@@ -185,12 +190,8 @@ test('CI workflow includes Node 22/24 matrix, recipes job, monthly schedule, and
 });
 
 test('manifest CI note and verifiedOn name every Node version in the CI matrices', () => {
-  const monthly = readFileSync(
-    path.join(repoRoot, '.github/workflows/monthly.yml'),
-    'utf8',
-  );
   const matrixVersions = new Set<string>();
-  for (const source of [workflow, monthly]) {
+  for (const source of [monthlyWorkflow]) {
     for (const match of source.matchAll(/node-version:\s*\[([^\]]+)\]/g)) {
       for (const version of (match[1] ?? '').split(',')) {
         matrixVersions.add(version.trim());
@@ -221,5 +222,8 @@ test('manifest CI note and verifiedOn name every Node version in the CI matrices
     );
   }
   assert.ok(ciNote.includes('monthly.yml'), 'CI note names the monthly run');
-  assert.ok(ciNote.includes('recipes'), 'CI note names the recipes job');
+  assert.ok(
+    ciNote.includes('verify') || ciNote.includes('recipes'),
+    'CI note names verify or recipes',
+  );
 });

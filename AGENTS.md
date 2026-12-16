@@ -30,7 +30,9 @@ pnpm services:down
 
 `pnpm test` and `pnpm run verify` first run `pnpm test:preflight`. It stops with a message pointing to `pnpm test:docker` when `REDIS_URL` is unset or nothing answers there. The tests themselves are not weakened.
 
-`pnpm run recipes` also needs Redis. It reads `REDIS_URL` and stops before the first recipe when Redis is unset or does not answer. Start the services with `pnpm services:up`, then run `REDIS_URL=redis://127.0.0.1:16379 pnpm run recipes`. The CI recipes job and the monthly workflow set their own Redis.
+`pnpm run recipes` also needs Redis. It reads `REDIS_URL` and stops before the first recipe when Redis is unset or does not answer. Start the services with `pnpm services:up`, then run `REDIS_URL=redis://127.0.0.1:16379 pnpm run recipes`. The monthly GitHub Actions workflow sets Redis for verify and recipes.
+
+GitHub Actions: `.github/workflows/ci.yml` runs `pnpm run ci` on push and pull request to `main` or `master` (no tests). `.github/workflows/monthly.yml` runs `pnpm run verify` and `pnpm run recipes` on a schedule.
 
 `pnpm test:docker` is the full local run. It starts `docker-compose.test.yml` (Redis, MinIO with buckets, Postgres, MySQL, pinned to the CI image versions, non-default host ports 16379, 19200, 15432, 13306, tmpfs data), runs `pnpm test` with the variables from `scripts/test-env.ts` so no networked test skips, and always runs `docker compose down -v` afterwards while keeping the test exit code. `pnpm services:up` and `pnpm services:down` start and stop the services alone. `pnpm release` and `pnpm release:dry` run the tests through the same path. The end-user setup is stored metadata, S3 or MinIO, and BullMQ on `REDIS_URL`. Keep `docker-compose.test.yml`, `scripts/test-env.ts`, and `.github/workflows/ci.yml` consistent; `scripts/docker-services.test.ts` checks it.
 
@@ -56,12 +58,17 @@ Tests use Node's built-in runner and TypeScript strip types. Do not use Bun. The
 - Do not point `new URL('./file.js', import.meta.url)` at a local module. Vite rewrites that into an inlined asset. The worker child path is `path.join(dirname, 'child.js')` so `dist/worker/child.js` stays a real file.
 - Processing progress is SSE consumed with `fetch`, so the host `Authorization` header is preserved. Polling is the fallback. Do not store signed URLs in the resume store. `history()` refetches them. See `adr/0017-processing-progress-channel.md` and `adr/0018-upload-history-storage.md`.
 - Encoding jobs go to BullMQ on `REDIS_URL`. Do not put the asset registry in Redis. The same Redis may cache delivery URL maps under `filevora:delivery:`. Metadata always uses the host database. `FILEVORA_DATABASE_URL` is required. The URL scheme picks PostgreSQL, MySQL/MariaDB, or SQLite. `filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`, `filevora_folders`, `filevora_jobs`, and `filevora_events`. Object keys are `{tenantHash}/{fileId}_{version}.{ext}`. Object bytes are S3 or MinIO.
-- GitHub Actions runs typecheck, lint, knip, circular, build, and the test jobs as separate nodes. Local `pnpm run ci` and the pre-commit hook stay one script.
+- Local `pnpm run ci` and the Husky pre-commit hook run the same checks as GitHub Actions `ci.yml` (no tests). Heavier runs use `pnpm run verify` and `pnpm test:docker`.
 - Examples under `examples/` are host-app wiring. The SDK does not ship a UI.
 - Architecture choices live in `adr/`. Change a decision with a new ADR, not a silent edit.
 - Public API boundary, semver rules, deprecation policy, migration guarantees, and audited safe defaults live in [docs/stability.md](docs/stability.md) ([ADR 0032](adr/0032-stability-policy.md)).
 - Public environment variables are unified under `FILEVORA_*` (with `REDIS_URL` as the sole exception); HTTP routes use `/uploads/*` and `/files/*` ([ADR 0027](adr/0027-configuration-surface-1.0.md), [ADR 0028](adr/0028-public-naming-and-routes-1.0.md)).
 - Experimental features (`semanticSearch`, `aiDiagnostics`, `hlsOutput`, `observability`, and `mcpDataTools`) are shipped and tested, marked `"experimental": true` in `docs/agents/capabilities.json`, and excluded from the 1.0 semver stability promise ([ADR 0030](adr/0030-experimental-features.md)).
+
+## Git and collaboration
+
+- Direct pushes to `main` or `master` are for the repository owner only. Other contributors use pull requests.
+- On GitHub, protect the default branch: require a pull request before merge and restrict who can push (owner only).
 
 ## Rules that tests enforce
 

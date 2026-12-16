@@ -75,9 +75,9 @@ pnpm services:down
 ## Documentation and contract tests
 
 - `packages/filevora/test/docs.test.ts` and `packages/filevora/test/feature-docs.test.ts` check relative markdown links, export/CLI/route/error doc parity, README production/maintenance markers, experimental feature labeling, zero placeholder strings, recipe entrypoints, and manifest/schema sync.
-- `scripts/docker-services.test.ts` checks consistency across `docker-compose.test.yml`, `scripts/test-env.ts`, and `.github/workflows/ci.yml`.
+- `scripts/docker-services.test.ts` checks consistency across `docker-compose.test.yml`, `scripts/test-env.ts`, `.github/workflows/ci.yml`, and `.github/workflows/monthly.yml`.
 - Event and webhook tests validate real emitted `ProgressEvent` and `WebhookBody` payloads (`schemaVersion: 1`) against `schemas/progress-event.schema.json` and `schemas/webhook-body.schema.json`.
 
 ## Continuous integration
 
-GitHub Actions runs typecheck, lint, knip, circular imports, manifest/schema checks, build, `recipes` (Node 22 and Node 24, including the `mcp-stdio` recipe), and the full test matrix (Node 22 and Node 24) in `.github/workflows/ci.yml`, plus a scheduled monthly full run in `.github/workflows/monthly.yml`.
+GitHub Actions `.github/workflows/ci.yml` runs `pnpm run ci` on every push and pull request to `main` or `master` (no tests). `.github/workflows/monthly.yml` runs `pnpm run verify` and `pnpm run recipes` on Node 22 and Node 24 on a schedule. Local pre-commit runs `pnpm run ci`; use `pnpm run verify` and `pnpm test:docker` before pull requests.
