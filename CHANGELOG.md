@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added
+
+- **Smart-crop versions stay off until the host turns them on.** `FILEVORA_SMART_CROP_ENABLED` (`smartCrop.enabled`) defaults to false. A host that leaves it off keeps the same image processing: no focus detection, no `-smart` version, and the same counterpart bytes. With the flag on, `media-library` gains `HD-smart` and `SD-smart`, and `web-optimized` gains `hd-smart` and `thumbnail-smart`. Each twin uses the same format and max size as its counterpart. Ratio sets are `16:9` (the default) and `4:3`. The twins are for images. Video, audio, PDF, and text are skipped. Design: [ADR 0044](adr/0044-smart-crop.md), [docs/smart-crop.md](docs/smart-crop.md), [docs/agents/smart-crop.md](docs/agents/smart-crop.md).
+- **The host can store a focus and read the crop.** A ready smart version carries `crop` (the chosen ratio and the normalized box). The file carries `focus`: the manual point when one is stored, otherwise `crop.focus` of a ready smart version. `PUT /files/:fileId/focus` and `files.setFocus` (the same method is `setFocus` on `createUploadClient`) take `{ x, y }` as fractions from 0 to 1, or JSON `null` to clear the point, and re-encode the smart rows only. The operation is `file.focus`. Hosts that return `true` from `authorize` are unchanged. Allowlists must add `file.focus`. `SMART_CROP_DISABLED`, `SMART_CROP_UNSUPPORTED`, and `FOCUS_INVALID` write nothing when the feature is off, the file is not an image, or the point is missing or outside 0 to 1.
+- **Backfill and a smart-crop-only reprocess add the twins to files that already exist.** `filevora smart-crop backfill` writes missing smart versions. With the flag off, the command writes nothing. `reprocessFile({ smartCropOnly: true })`, including bulk reprocess, encodes only the twins.
+- **The detector chain defaults to `smartcrop,attention`.** `FILEVORA_SMART_CROP_DETECTOR` is that string. A host passes `smartCrop.detector` as a function on `createFiles`. It runs first and is recorded as `host`. It is not an environment variable. The JSON worker child keeps the string chain. An in-process worker receives the function. Optional description-box reuse is `FILEVORA_SMART_CROP_USE_DESCRIPTIONS` (default false): the same Gemini request the host already makes, no extra call, and no automatic re-crop when the description arrives later. Apply a late box with `reprocessFile({ smartCropOnly: true })`.
+- **Built-in faces stay deferred.** The `faces` token returns null. No face model ships with the package. A host passes `smartCrop.detector` for its own face detector.
+- **`pnpm bench:smart-crop` measures the crop.** It reads the committed fixture set and writes its report under the system temp directory. The recorded numbers are in [docs/benchmarks/smart-crop.md](docs/benchmarks/smart-crop.md).
+- **Telemetry records the detector and the outcome.** The span is `filevora.processing.smart_crop`. The metrics are `filevora.smart_crop.duration` and `filevora.smart_crop.count`, with the detector and the outcome only. Coordinates, file ids, and tenant ids are left off.
+- **`filevora migrate` is required before a focus can be stored.** The migration adds nullable `filevora_assets.focus_json` and `description_subject_json`. A subject box is read only when `description_subject_json` exists. Existing rows stay null.
+- **`smart_crop.skipped` is an event-log row.** A source whose short side is under 64 px after orientation records that row (reason `source-too-small`) and writes no smart version. The name is not a webhook event.
+- **The end-to-end recipe is `smart-crop-e2e`.** It lives in `docs/recipes/smart-crop-e2e/`.
+
+### Changed
+
+- None for a host that leaves the flag off.
+
 ## 1.12.0 - 2026-12-16
 
 ### Added

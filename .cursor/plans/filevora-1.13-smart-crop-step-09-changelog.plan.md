@@ -4,7 +4,7 @@ overview: "Write the 1.13.0 notes under ## Unreleased. Do not bump the version a
 todos:
   - id: changelog
     content: "CHANGELOG.md Unreleased section for smart crop"
-    status: pending
+    status: completed
 isProject: false
 ---
 
