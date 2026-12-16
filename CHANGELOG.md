@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.13.0 - 2026-12-16
+
 ### Added
 
 - **Smart-crop versions stay off until the host turns them on.** `FILEVORA_SMART_CROP_ENABLED` (`smartCrop.enabled`) defaults to false. A host that leaves it off keeps the same image processing: no focus detection, no `-smart` version, and the same counterpart bytes. With the flag on, `media-library` gains `HD-smart` and `SD-smart`, and `web-optimized` gains `hd-smart` and `thumbnail-smart`. Each twin uses the same format and max size as its counterpart. Ratio sets are `16:9` (the default) and `4:3`. The twins are for images. Video, audio, PDF, and text are skipped. Design: [ADR 0044](adr/0044-smart-crop.md), [docs/smart-crop.md](docs/smart-crop.md), [docs/agents/smart-crop.md](docs/agents/smart-crop.md).
