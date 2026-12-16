@@ -118,7 +118,7 @@ export async function resolveArchiveEntry(
 
   if (versionName !== '_original') {
     const variant = await loadVariant(sql, fileId, versionName);
-    if (!variant) {
+    if (!variant || !variant.storage_key) {
       if (input.strictVersion) {
         return skip(fileId, `version ${versionName} missing`, 'NOT_FOUND');
       }

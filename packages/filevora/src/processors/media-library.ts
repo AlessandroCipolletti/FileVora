@@ -12,6 +12,8 @@ import { traceStep } from '../telemetry/index.js';
 import { isAudioOnlyProbe, probeMedia, runFfmpeg } from './ffmpeg.js';
 import { loadSharp, pngFromHeic } from './image.js';
 import { writeContentAwareVariant } from '../server/content-variant.js';
+import { runSmartCropVersions } from '../smart-crop/run.js';
+import type { SmartCropRunOptions } from '../smart-crop/run.js';
 import { claimVariantWrite } from './variant-slot.js';
 
 const IMAGE_HD = 5000;
@@ -41,6 +43,7 @@ export async function publishMediaLibrary(
   limits: { timeoutMs: number; maxPixels: number },
   onlyFailed = true,
   placeholder?: Pick<ResolvedConfig, 'placeholders' | 'processing'>,
+  smartCrop?: SmartCropRunOptions,
 ): Promise<string[]> {
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const mime = file.detected_mime ?? '';
@@ -55,7 +58,14 @@ export async function publishMediaLibrary(
     }).catch(() => undefined);
   }
   if (mime.startsWith('image/')) {
-    return publishImages(sql, storage, file, limits.maxPixels, onlyFailed);
+    return publishImages(
+      sql,
+      storage,
+      file,
+      limits.maxPixels,
+      onlyFailed,
+      smartCrop,
+    );
   }
   if (mime.startsWith('audio/')) {
     return publishAudio(
@@ -115,6 +125,52 @@ async function storeVariant(
     height: input.height,
     durationMs: input.durationMs,
   });
+}
+
+/**
+ * One still for an HD, STD, or SD target, and for that target's `-smart` twin.
+ * Animated GIF and WebP encode the first frame Sharp decodes. The twin calls
+ * this same function, so it crops that frame. `extract` is applied after
+ * rotate, in oriented pixels. Omit it for the full frame.
+ */
+export async function encodeMediaLibraryImage(
+  sharp: Awaited<ReturnType<typeof loadSharp>>,
+  inputPath: string,
+  maxPixels: number,
+  target: { name: string; max: number; format: 'png' | 'webp' },
+  frame: { width: number; height: number },
+  extract?: { left: number; top: number; width: number; height: number },
+): Promise<{ body: Buffer; width?: number; height?: number }> {
+  const size = fit(
+    extract ? extract.width : frame.width,
+    extract ? extract.height : frame.height,
+    target.max,
+  );
+  const { body, info } = await traceStep(
+    'sharp',
+    'filevora.processing.sharp',
+    {},
+    async () => {
+      let pipeline = sharp(inputPath, {
+        limitInputPixels: maxPixels,
+      }).rotate();
+      if (extract) pipeline = pipeline.extract(extract);
+      pipeline = pipeline.resize({
+        width: size.w,
+        height: size.h,
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
+      const output =
+        target.format === 'png'
+          ? await pipeline
+              .png({ compressionLevel: 9, adaptiveFiltering: true })
+              .toBuffer()
+          : await pipeline.webp({ quality: 90 }).toBuffer();
+      return { body: output, info: await sharp(output).metadata() };
+    },
+  );
+  return { body, width: info.width, height: info.height };
 }
 
 function fit(
@@ -215,6 +271,7 @@ async function publishImages(
   file: MediaFile,
   maxPixels: number,
   onlyFailed = true,
+  smartCrop?: SmartCropRunOptions,
 ): Promise<string[]> {
   const sharp = await loadSharp();
   const local = await materialize(storage, file.original_object_key!);
@@ -235,41 +292,24 @@ async function publishImages(
       { name: 'STD', max: IMAGE_STD, format: 'webp' as const },
       { name: 'SD', max: IMAGE_SD, format: 'webp' as const },
     ];
+    const frame = { width, height };
     const names: string[] = [];
     for (const target of targets) {
-      const size = fit(width, height, target.max);
-      const { body, info } = await traceStep(
-        'sharp',
-        'filevora.processing.sharp',
-        {},
-        async () => {
-          const pipeline = sharp(prepared.path, {
-            limitInputPixels: maxPixels,
-          })
-            .rotate()
-            .resize({
-              width: size.w,
-              height: size.h,
-              fit: 'inside',
-              withoutEnlargement: true,
-            });
-          const output =
-            target.format === 'png'
-              ? await pipeline
-                  .png({ compressionLevel: 9, adaptiveFiltering: true })
-                  .toBuffer()
-              : await pipeline.webp({ quality: 90 }).toBuffer();
-          return { body: output, info: await sharp(output).metadata() };
-        },
+      const encoded = await encodeMediaLibraryImage(
+        sharp,
+        prepared.path,
+        maxPixels,
+        target,
+        frame,
       );
       await storeVariant(sql, storage, file, {
         onlyFailed,
         name: target.name,
-        body,
+        body: encoded.body,
         mime: target.format === 'png' ? 'image/png' : 'image/webp',
         extension: target.format,
-        width: info.width,
-        height: info.height,
+        width: encoded.width,
+        height: encoded.height,
       });
       names.push(target.name);
     }
@@ -277,6 +317,44 @@ async function publishImages(
       `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
       [nowIso(), file.id],
     );
+    if (smartCrop?.enabled) {
+      try {
+        const selected = targets.filter((target) =>
+          smartCrop.versions.includes(target.name),
+        );
+        const result = await runSmartCropVersions({
+          sql,
+          storage,
+          file,
+          presetName: 'media-library',
+          inputPath: prepared.path,
+          sharp,
+          options: smartCrop,
+          onlyFailed,
+          targets: selected.map((target) => ({
+            name: target.name,
+            mime: target.format === 'png' ? 'image/png' : 'image/webp',
+            extension: target.format,
+            ...(target.name === 'SD' ? { sdMaxLong: IMAGE_SD } : {}),
+          })),
+          encode: (name, extract) => {
+            const target = targets.find((item) => item.name === name);
+            if (!target) return Promise.resolve(null);
+            return encodeMediaLibraryImage(
+              sharp,
+              prepared.path,
+              maxPixels,
+              target,
+              frame,
+              extract,
+            );
+          },
+        });
+        if ('names' in result) names.push(...result.names);
+      } catch {
+        // A smart-crop failure must not fail the file or its counterparts.
+      }
+    }
     return names;
   } finally {
     prepared.cleanup();

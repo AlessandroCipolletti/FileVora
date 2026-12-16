@@ -4,16 +4,16 @@ overview: "media-library and web-optimized write -smart twins through the counte
 todos:
   - id: encode
     content: "One encoder function per preset, used by the counterpart and the twin"
-    status: pending
+    status: completed
   - id: recipe
     content: "recipe id helper and writeContentAwareVariant options"
-    status: pending
+    status: completed
   - id: publish
     content: "Run smart crop after counterparts when the options bag is enabled"
-    status: pending
+    status: completed
   - id: tests
     content: "Parity, shared framing, disabled output, failure isolation"
-    status: pending
+    status: completed
 isProject: false
 ---
 

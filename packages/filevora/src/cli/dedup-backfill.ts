@@ -523,6 +523,7 @@ async function planCollapseGroup(
       [item.fileId],
     );
     for (const variant of variants) {
+      if (!variant.storage_key) continue;
       if (variant.storage_key === canonicalKey) continue;
       if (content && variant.storage_key === content.storage_key) continue;
       objectsToDelete += 1;

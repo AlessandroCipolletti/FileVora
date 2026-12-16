@@ -13,7 +13,7 @@ todos:
     status: completed
   - id: step-04
     content: "Smart versions in media-library and web-optimized"
-    status: pending
+    status: completed
   - id: step-05
     content: "Config, doctor, public metadata, focus column"
     status: pending

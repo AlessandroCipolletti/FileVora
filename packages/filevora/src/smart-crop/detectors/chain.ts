@@ -3,6 +3,7 @@
  * runs. The error is not logged. `attention` is appended when the name
  * list does not already include it.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { fail } from '../../errors/error.js';
 import type { AnalysisImage, FocusDetection, FocusDetector } from '../types.js';
 import { createAttentionDetector } from './attention.js';
@@ -61,11 +62,30 @@ export function appendAttention(
   return [...tokens, 'attention'];
 }
 
+const detectorOverrides = new AsyncLocalStorage<
+  Partial<Record<DetectorToken, FocusDetector>>
+>();
+
+/**
+ * Runs `fn` with detectors that replace the built-ins for those tokens.
+ * Production publishes never set this. Tests use it so a named `smartcrop`
+ * can throw while `attention` stays the real detector, including when
+ * those tests run in parallel.
+ */
+export function withDetectorOverrides<T>(
+  overrides: Partial<Record<DetectorToken, FocusDetector>>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return detectorOverrides.run(overrides, fn);
+}
+
 /**
  * Resolver for a known token. `faces` and `descriptions` return null in
  * this step. Step 06 replaces `descriptions`.
  */
 export function detectorFor(token: DetectorToken): FocusDetector {
+  const override = detectorOverrides.getStore()?.[token];
+  if (override) return override;
   switch (token) {
     case 'smartcrop':
       return createSmartcropDetector();

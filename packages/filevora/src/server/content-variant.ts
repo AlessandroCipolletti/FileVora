@@ -9,6 +9,7 @@ import {
   sha256,
 } from '../ids.js';
 import type { Sql } from '../metadata/sqlite.js';
+import { hasVersionMetadataColumn } from '../metadata/version-columns.js';
 import { putReplacingSharedKey } from './content-ref.js';
 import type { StorageDriver } from '../types/index.js';
 
@@ -107,13 +108,26 @@ export async function writeContentAwareVariant(
     height?: number;
     durationMs?: number;
     metadataJson?: string | null;
+    /** Defaults to `presetName`. */
+    recipeId?: string;
+    /** Defaults to 1. */
+    recipeVersion?: number;
+    /**
+     * When false, the object key is the file key and no content version is
+     * written, even if `file.content_id` is set. Defaults to sharing whenever
+     * `content_id` is set.
+     */
+    share?: boolean;
   },
 ): Promise<string> {
-  const targetKey = variantObjectKey(
-    input.file,
-    input.version,
-    input.extension,
-  );
+  const recipeId = input.recipeId ?? input.presetName;
+  const recipeVersion = input.recipeVersion ?? 1;
+  const metadataJson = input.metadataJson ?? null;
+  const share = input.share !== false;
+  const keyed: ContentAwareFile = share
+    ? input.file
+    : { id: input.file.id, tenant_id: input.file.tenant_id };
+  const targetKey = variantObjectKey(keyed, input.version, input.extension);
   const key = await putReplacingSharedKey(sql, storage, {
     tenantId: input.file.tenant_id,
     fileId: input.file.id,
@@ -124,13 +138,13 @@ export async function writeContentAwareVariant(
   });
   const checksum = sha256(input.body);
   let contentVersionId: string | null = null;
-  if (input.file.content_id) {
+  if (share && input.file.content_id) {
     contentVersionId = await upsertContentVersion(sql, {
       contentId: input.file.content_id,
       tenantId: input.file.tenant_id,
       name: input.version,
-      recipeId: input.presetName,
-      recipeVersion: 1,
+      recipeId,
+      recipeVersion,
       storageKey: key,
       mime: input.mime,
       bytes: input.body.byteLength,
@@ -138,29 +152,41 @@ export async function writeContentAwareVariant(
       width: input.width ?? null,
       height: input.height ?? null,
       durationMs: input.durationMs ?? null,
-      metadataJson: input.metadataJson ?? null,
+      metadataJson,
     });
   }
-  await sql.run(
-    `INSERT INTO variants (
-      id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height,
-      duration_ms, checksum, status, created_at, content_version_id
-    ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?)`,
-    [
-      createId('variant'),
-      input.file.id,
-      input.version,
-      input.presetName,
-      key,
-      input.mime,
-      input.body.byteLength,
-      input.width ?? null,
-      input.height ?? null,
-      input.durationMs ?? null,
-      checksum,
-      nowIso(),
-      contentVersionId,
-    ],
-  );
+  const row = [
+    createId('variant'),
+    input.file.id,
+    input.version,
+    recipeId,
+    recipeVersion,
+    key,
+    input.mime,
+    input.body.byteLength,
+    input.width ?? null,
+    input.height ?? null,
+    input.durationMs ?? null,
+    checksum,
+    nowIso(),
+    contentVersionId,
+  ];
+  if (await hasVersionMetadataColumn(sql)) {
+    await sql.run(
+      `INSERT INTO variants (
+        id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height,
+        duration_ms, checksum, status, created_at, content_version_id, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
+      [...row, metadataJson],
+    );
+  } else {
+    await sql.run(
+      `INSERT INTO variants (
+        id, file_id, name, recipe_id, recipe_version, storage_key, mime, bytes, width, height,
+        duration_ms, checksum, status, created_at, content_version_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?)`,
+      row,
+    );
+  }
   return key;
 }

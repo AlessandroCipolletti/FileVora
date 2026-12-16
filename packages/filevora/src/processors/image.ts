@@ -1,6 +1,8 @@
 import { fail } from '../errors/error.js';
 import { nowIso } from '../ids.js';
 import { writeContentAwareVariant } from '../server/content-variant.js';
+import { runSmartCropVersions } from '../smart-crop/run.js';
+import type { SmartCropRunOptions } from '../smart-crop/run.js';
 import { claimVariantWrite } from './variant-slot.js';
 import type { Sql } from '../metadata/sqlite.js';
 import type { ExifMode } from '../safety/exif.js';
@@ -19,6 +21,40 @@ function imageTargets(thumbnailWidth: number) {
     { name: 'optimized', width: 1280 },
     { name: 'hd', width: 1920 },
   ] as const;
+}
+
+/**
+ * One WebP still for thumbnail, optimized, or hd, and for that target's
+ * `-smart` twin. Width is the spec width, not the long side. Animated GIF
+ * and WebP encode the first frame Sharp decodes. The twin calls this same
+ * function, so it crops that frame and takes the same EXIF branch.
+ * `extract` is applied after rotate, in oriented pixels.
+ */
+export async function encodeWebOptimizedImage(
+  sharp: Awaited<ReturnType<typeof loadSharp>>,
+  input: string,
+  maxPixels: number,
+  target: { name: string; width: number },
+  exif: ExifMode,
+  extract?: { left: number; top: number; width: number; height: number },
+): Promise<{ body: Buffer; width?: number; height?: number }> {
+  const { body, info } = await traceStep(
+    'sharp',
+    'filevora.processing.sharp',
+    {},
+    async () => {
+      let pipeline = sharp(input, { limitInputPixels: maxPixels }).rotate();
+      if (extract) pipeline = pipeline.extract(extract);
+      pipeline = pipeline.resize({
+        width: target.width,
+        withoutEnlargement: true,
+      });
+      if (exif === 'none') pipeline = pipeline.withMetadata();
+      const output = await pipeline.webp({ quality: 80 }).toBuffer();
+      return { body: output, info: await sharp(output).metadata() };
+    },
+  );
+  return { body, width: info.width, height: info.height };
 }
 
 interface ImageFile {
@@ -43,6 +79,7 @@ export async function publishImagePreset(
   afterVariant?: (name: string) => Promise<void>,
   onlyFailed = true,
   placeholder?: Pick<ResolvedConfig, 'placeholders' | 'processing'>,
+  smartCrop?: SmartCropRunOptions,
 ): Promise<string[]> {
   if (!file.original_object_key) throw fail('NOT_FOUND');
   const sharp = await loadSharp();
@@ -70,6 +107,7 @@ export async function publishImagePreset(
       thumbnailWidth,
       afterVariant,
       onlyFailed,
+      smartCrop,
     );
   } finally {
     prepared.cleanup();
@@ -88,6 +126,7 @@ async function publishImageFromPath(
   thumbnailWidth: number,
   afterVariant?: (name: string) => Promise<void>,
   onlyFailed = true,
+  smartCrop?: SmartCropRunOptions,
 ): Promise<string[]> {
   let source: { width?: number; height?: number };
   try {
@@ -116,28 +155,22 @@ async function publishImageFromPath(
       names.push(target.name);
       continue;
     }
-    const { body, info } = await traceStep(
-      'sharp',
-      'filevora.processing.sharp',
-      {},
-      async () => {
-        let pipeline = sharp(input, { limitInputPixels: maxPixels })
-          .rotate()
-          .resize({ width: target.width, withoutEnlargement: true });
-        if (exif === 'none') pipeline = pipeline.withMetadata();
-        const output = await pipeline.webp({ quality: 80 }).toBuffer();
-        return { body: output, info: await sharp(output).metadata() };
-      },
+    const encoded = await encodeWebOptimizedImage(
+      sharp,
+      input,
+      maxPixels,
+      target,
+      exif,
     );
     await writeContentAwareVariant(sql, storage, {
       file,
       presetName: 'web-optimized',
       version: target.name,
-      body,
+      body: encoded.body,
       mime: 'image/webp',
       extension: 'webp',
-      width: info.width,
-      height: info.height,
+      width: encoded.width,
+      height: encoded.height,
     });
     names.push(target.name);
     if (target.name === 'optimized') await afterVariant?.('optimized');
@@ -146,5 +179,44 @@ async function publishImageFromPath(
     `UPDATE files SET processing_state = 'ready', updated_at = ? WHERE id = ?`,
     [nowIso(), file.id],
   );
+  if (smartCrop?.enabled) {
+    try {
+      const targets = imageTargets(thumbnailWidth);
+      const selected = targets.filter((target) =>
+        smartCrop.versions.includes(target.name),
+      );
+      const result = await runSmartCropVersions({
+        sql,
+        storage,
+        file,
+        presetName: 'web-optimized',
+        inputPath: input,
+        sharp,
+        options: smartCrop,
+        onlyFailed,
+        targets: selected.map((target) => ({
+          name: target.name,
+          mime: 'image/webp',
+          extension: 'webp',
+          ...(target.name === 'thumbnail' ? { sdMaxLong: target.width } : {}),
+        })),
+        encode: (name, extract) => {
+          const target = targets.find((item) => item.name === name);
+          if (!target) return Promise.resolve(null);
+          return encodeWebOptimizedImage(
+            sharp,
+            input,
+            maxPixels,
+            target,
+            exif,
+            extract,
+          );
+        },
+      });
+      if ('names' in result) names.push(...result.names);
+    } catch {
+      // A smart-crop failure must not fail the file or its counterparts.
+    }
+  }
   return names;
 }

@@ -206,6 +206,7 @@ async function loadMedia(
   const usable = sameKind
     .filter(
       (entry) =>
+        Boolean(entry.storage_key) &&
         isEmbeddableMedia(kind, entry.mime) &&
         entry.duration_ms !== null &&
         entry.duration_ms <= limitMs &&

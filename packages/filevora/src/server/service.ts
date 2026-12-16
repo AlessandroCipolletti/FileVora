@@ -7196,6 +7196,7 @@ export class FileService {
           context: { hlsPackage: true },
         });
       }
+      if (!variant.storage_key) throw fail('DELIVERY_NOT_FOUND');
       objectKey = variant.storage_key;
       total = variant.bytes;
       contentType = variant.mime;
