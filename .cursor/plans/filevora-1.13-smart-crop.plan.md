@@ -7,7 +7,7 @@ todos:
     status: completed
   - id: step-02
     content: "FocusDetector, smartcrop, attention, entropy"
-    status: pending
+    status: completed
   - id: step-03
     content: "Benchmark harness and labeled set"
     status: pending

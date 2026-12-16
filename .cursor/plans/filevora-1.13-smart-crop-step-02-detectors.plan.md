@@ -4,13 +4,13 @@ overview: "FocusDetector chain with smartcrop as the default box detector, plus 
 todos:
   - id: dep
     content: "Add smartcrop as a direct dependency, or vendor it if it is not dependency-free"
-    status: pending
+    status: completed
   - id: chain
     content: "analyzeImage plus smartcrop, attention, entropy, and the chain"
-    status: pending
+    status: completed
   - id: tests
     content: "Determinism, minScale box size, attention fixture, fallback on throw"
-    status: pending
+    status: completed
 isProject: false
 ---
 

@@ -53,7 +53,9 @@ Point detectors do not apply a rule-of-thirds bias in the first implementation (
 
 `smartcrop` is the default box detector. `attention` is the fallback point detector. `entropy` is a benchmark baseline and is not in the default chain. No paid call is added. Description reuse is the only non-local source: it reads a subject box already stored on a Gemini description the host requested, and only when `FILEVORA_SMART_CROP_USE_DESCRIPTIONS=true`. It never calls Gemini. Built-in `faces` is a known token that returns null. An ONNX model would be a download or a vendored binary, which this release will not ship. Doctor warns that the host must pass `smartCrop.detector`.
 
-Whether `smartcrop` is an npm dependency or vendored MIT source is decided when the detector is added. It must not add a native build or a transitive dependency.
+`smartcrop` 2.0.5 is a direct dependency. The package is MIT, has no runtime dependencies, and has no native binding. The adapter calls `crop` with the analysis RGBA and `{ width, height, minScale: 1 }`, supplies its own pixel operations, and does not use a canvas.
+
+`attention` returns the luminance centroid of the high-luminance region on the analysis image. Sharp `attentionX` / `attentionY` are not used: a square cover omits them, and on a raw buffer they stay in the resized image rather than the source (sharp#3675). `entropy` does not reuse that centroid. Libvips entropy leaves those coordinates at 0, and a cover crop only slides along one axis, so the offset cannot be mapped into source coordinates. The entropy point is the center of the window whose red, green, and blue histograms have the highest average Shannon entropy. A textured corner and a smooth bright disk therefore land on different points.
 
 ### Manual focus
 
