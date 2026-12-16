@@ -173,6 +173,7 @@ test('the MCP server lists its tools', async () => {
     'set_tags',
     'set_attrs',
     'set_visibility',
+    'set_focus',
     'trash_file',
     'restore_file',
     'import_from_url',

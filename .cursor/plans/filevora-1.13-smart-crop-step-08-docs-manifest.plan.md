@@ -4,16 +4,16 @@ overview: "Agent-facing docs, skill row, capability manifest, recipe, and benchm
 todos:
   - id: bench-docs
     content: "Run the benchmark and write docs/benchmarks/smart-crop.md plus the ADR results"
-    status: pending
+    status: completed
   - id: docs
     content: "docs/smart-crop.md, agent page, skill, README, llms, presets, licenses"
-    status: pending
+    status: completed
   - id: manifest
     content: "capabilities.hand.json, integration capability, foundations allowlist, pnpm manifest"
-    status: pending
+    status: completed
   - id: recipe
     content: "smart-crop-e2e recipe for both ratio sets"
-    status: pending
+    status: completed
 isProject: false
 ---
 

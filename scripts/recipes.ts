@@ -84,6 +84,11 @@ const RECIPES: Recipe[] = [
     entry: 'docs/recipes/placeholders-e2e/run.ts',
     args: [],
   },
+  {
+    id: 'smart-crop-e2e',
+    entry: 'docs/recipes/smart-crop-e2e/run.ts',
+    args: [],
+  },
 ];
 
 interface SuccessLine {

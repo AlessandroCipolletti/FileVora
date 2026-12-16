@@ -23,3 +23,7 @@ BlurHash encoding in `packages/filevora/src/placeholders/blurhash.ts` is ported 
 ThumbHash and BlurHash **decoding** for `filevora/client/placeholders` lives in `packages/filevora/src/client/placeholders/` (same MIT sources). Minimal PNG data URLs follow the ThumbHash reference `rgbaToDataURL`.
 
 The `thumbhash` and `blurhash` npm packages are devDependencies only; tests decode with them to verify the ports. They are not required at runtime.
+
+## smartcrop
+
+`smartcrop` 2.0.5 is a direct dependency ([Jonas Wagner, smartcrop.js](https://github.com/jwagner/smartcrop.js), MIT). It has no runtime dependencies and no native binding. The adapter in `packages/filevora/src/smart-crop/detectors/smartcrop.ts` passes analysis RGBA into `crop` and does not use a canvas. Smart crop itself stays off until `FILEVORA_SMART_CROP_ENABLED=true`. See [docs/smart-crop.md](smart-crop.md).

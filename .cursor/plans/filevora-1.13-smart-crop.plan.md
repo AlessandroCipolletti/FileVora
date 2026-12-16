@@ -25,7 +25,7 @@ todos:
     status: completed
   - id: step-08
     content: "Docs, manifest, skill, benchmark numbers"
-    status: pending
+    status: completed
   - id: step-09
     content: "CHANGELOG Unreleased"
     status: pending

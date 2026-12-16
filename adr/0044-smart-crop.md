@@ -8,7 +8,7 @@ Related: [ADR 0032](0032-stability-policy.md), [ADR 0039](0039-content-dedup.md)
 
 Image presets already publish fixed counterparts (`HD` / `SD` for media-library, `hd` / `thumbnail` for web-optimized). A host that wants a tighter frame still has to crop by hand. Sharp `cover` removes pixels only when the target ratio differs from the source, so an image that is already 16:9 is scaled and not reframed.
 
-1.13.0 adds opt-in smart-crop twins of those counterparts. This ADR records the algorithm. Measured benchmark numbers, and the choice about rule-of-thirds bias and low detector scores, are filled in after a real run.
+1.13.0 adds opt-in smart-crop twins of those counterparts. This ADR records the algorithm. The Benchmark section records the measured run. Centering stays, and `minTrim` stays `0.25`.
 
 ## Decision
 
@@ -90,4 +90,18 @@ The ratio and crop-box functions follow this ADR. Later steps add detectors, the
 
 ## Benchmark
 
-Results are filled in step 08 from pnpm bench:smart-crop. The default chain stays smartcrop,attention until the maintainer says otherwise.
+Measured on 2026-12-16 with `pnpm bench:smart-crop` on the committed fixtures (24 images, both ratio sets, `minTrim` 0.25, no SD grow). The default chain stays `smartcrop,attention`. Attention's hit rate is 1.000 and smartcrop's is 0.979, a gap of 2.1 hit-rate points. That is under 5 points, so the chain does not change. The full breakdown is in [docs/benchmarks/smart-crop.md](../docs/benchmarks/smart-crop.md).
+
+| Detector | Hit rate | Retention | Mean focus distance | Mean ms |
+| --- | ---: | ---: | ---: | ---: |
+| smartcrop | 0.979 | 0.995 | 0.112 | 7.5 |
+| attention | 1.000 | 0.998 | 0.087 | 4.6 |
+| entropy | 1.000 | 0.999 | 0.103 | 7.9 |
+
+Each detector row is 48 crops (24 images × two sets). Detector misses were 0. The only crop under the 0.9 hit line was smartcrop on `group-wide.png` in the `4:3` set (ratio `4:3`, retention 0.859).
+
+Point detectors stay centered (`bias: none`). `box.ts` centers the box on the focus point and has no thirds argument. Adding one would change that placement. Attention and entropy are already at hit rate 1.000, so a thirds bias cannot gain more than 2 hit-rate points.
+
+`minTrim` stays `0.25`. Small-subject samples and `portrait-on-wide.png` were hits for every detector on both sets, so a lower trim was not adopted. No low-score shrink was added.
+
+Analysis of the same 24 images (`analyzeImage`, long side 512, after one warmup) averaged 3.96 ms. On `portrait-center.png` (360×640) the media-library encoder wrote HD 2353 bytes and SD 3192 bytes (5545 together) and the twins HD-smart 2030 and SD-smart 3068 (5098 together). Those sizes are that generated fixture, not a camera photo. See [docs/smart-crop.md](../docs/smart-crop.md#storage).

@@ -6,6 +6,8 @@ A preset is a name for a transform. Upload, URL import, and `POST /files/:fileId
 
 `web-optimized` remains the default (`FILEVORA_DEFAULT_PRESET`). It is the existing image and video pipeline: WebP thumbnail, optimized, and HD for images, a poster plus H.264 renditions for video, and AAC for audio. The thumbnail width and the legacy video poster width are `FILEVORA_THUMBNAIL_WIDTH` or `defaults.thumbnailWidth`: `320` or `480`, default `480`. Any other value is `INVALID_CONFIG`. Optimized 1280, HD 1920, and video 720/1080 stay fixed.
 
+When `FILEVORA_SMART_CROP_ENABLED=true`, those image counterparts get twins. `media-library` writes `HD-smart` (PNG, long side 5000) and `SD-smart` (WebP, long side 640). `web-optimized` writes `hd-smart` (WebP, width 1920) and `thumbnail-smart` (WebP, width `FILEVORA_THUMBNAIL_WIDTH`). Web-optimized resizes by width. Media-library fits the long side. `STD` and `optimized` do not get twins unless `FILEVORA_SMART_CROP_VERSIONS` lists them. The flag defaults to false, so the counterparts stay as they are until the host opts in. Guide: [docs/smart-crop.md](smart-crop.md).
+
 When `placeholders.enabled` is true (default), every preset run computes `placeholder` metadata first so list and progress responses can show a blur or dominant color before variants finish. See [placeholders.md](placeholders.md).
 
 ## Built-in presets

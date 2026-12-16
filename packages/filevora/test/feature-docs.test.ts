@@ -206,6 +206,7 @@ const CAPABILITY_FEATURES: Record<string, string[]> = {
   archives: ['zipArchives'],
   placeholders: ['placeholders'],
   folders: ['folders'],
+  smart_crop: ['smartCrop'],
 };
 
 /** Tested features that describe the package's own behavior, not a capability an agent chooses. Keep this short. */

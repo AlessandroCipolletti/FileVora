@@ -45,7 +45,8 @@
     "bulk",
     "archives",
     "placeholders",
-    "folders"
+    "folders",
+    "smart_crop"
   ],
   "experimental_capabilities": [
     "semantic_search",
@@ -119,6 +120,11 @@
     {
       "id": "placeholders-e2e",
       "path": "docs/recipes/placeholders-e2e",
+      "status": "supported"
+    },
+    {
+      "id": "smart-crop-e2e",
+      "path": "docs/recipes/smart-crop-e2e",
       "status": "supported"
     }
   ],

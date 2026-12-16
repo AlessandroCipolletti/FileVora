@@ -43,6 +43,7 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 | Tag, trash, or reprocess many files | `files.bulk` / `POST /files/bulk/*` (see [docs/agents/bulk.md](../../docs/agents/bulk.md)) | Filter selection needs `expectedCount` unless `allowAll: true`. Purge needs `confirm: 'permanently-delete'`. Not MCP except `bulk_update_files` (metadata, ids only) |
 | Download many files as one ZIP | `files.createArchive`, client `downloadArchive` (see [docs/agents/archives.md](../../docs/agents/archives.md)) | Mint server-side; `GET /content/archive/:token` before `/content/:token`. Prepared mode for very large sets |
 | Blur / color skeleton before bytes load | `placeholder` on list/get/progress; `filevora/client/placeholders`, `usePlaceholder` (see [docs/agents/placeholders.md](../../docs/agents/placeholders.md)) | Default on (`FILEVORA_PLACEHOLDERS_ENABLED`). Metadata surfaces only — not `/content` delivery |
+| Auto-crop / focal point / square or vertical thumbnails | `FILEVORA_SMART_CROP_ENABLED` and the `-smart` versions (`HD-smart`, `SD-smart`, `hd-smart`, `thumbnail-smart`; see [docs/agents/smart-crop.md](../../docs/agents/smart-crop.md)) | Default off. Images only. `files.setFocus` / `PUT /files/:id/focus`. Backfill: `filevora smart-crop backfill`. Do not turn on `FILEVORA_SMART_CROP_USE_DESCRIPTIONS` unless descriptions are already on and the user agrees. Do not promise a perfect crop; see [docs/benchmarks/smart-crop.md](../../docs/benchmarks/smart-crop.md) |
 | Completion webhooks | Signed webhooks (`schemaVersion: 1`, `eventId`, `event`, `timestamp`; see `schemas/webhook-body.schema.json`) | Set `FILEVORA_WEBHOOK_URL` and `FILEVORA_WEBHOOK_SECRET`; localhost needs `FILEVORA_WEBHOOKS_ALLOW_LOOPBACK=true`. Delivery is driven from the event outbox |
 | Malware scan | ClamAV scan before encoding | Set `FILEVORA_MALWARE_SCAN=clamav` |
 | EXIF strip | Strip location metadata from image versions | `FILEVORA_EXIF_STRIP=gps` (on by default) |
@@ -75,6 +76,7 @@ Stop and tell the user when the request needs any of these:
 - Enabling the MCP `write` or `delivery` scopes without the user's explicit consent
 - Exposing purge, permanent delete, empty trash, or bulk operations through MCP: they are not MCP tools in any scope; do not build wrappers
 - Enabling `FILEVORA_FOLDERS` unless the host wants a folder tree. The SDK ships no folder component; a host file manager calls `listFolderContents`. A file id still works. Do not address files by path
+- Turning on `FILEVORA_SMART_CROP_USE_DESCRIPTIONS` unless descriptions are already on and the user agrees. Do not promise a perfect smart crop; point at [docs/benchmarks/smart-crop.md](../../docs/benchmarks/smart-crop.md)
 - Enabling `dedup.scope=tenant` or `dedup.instantUpload` without the user's explicit decision
 - Running `filevora dedup backfill --collapse` without a reviewed `--dry-run` first
 - Bulk filter requests without `expectedCount` (unless the user explicitly chose `allowAll: true` for a full-library sweep)
@@ -151,6 +153,7 @@ Never:
 - [Stop conditions](references/stop-conditions.md)
 - [Trash and restore (agent)](../../docs/agents/trash.md) · [full guide](../../docs/trash.md)
 - [Folders (agent)](../../docs/agents/folders.md) · [ADR 0042](../../adr/0042-folders.md)
+- [Smart crop (agent)](../../docs/agents/smart-crop.md) · [full guide](../../docs/smart-crop.md) · [benchmark](../../docs/benchmarks/smart-crop.md) · [ADR 0044](../../adr/0044-smart-crop.md)
 - [Content dedup (agent)](../../docs/agents/dedup.md) · [full guide](../../docs/dedup.md)
 - [Usage and quotas (agent)](../../docs/agents/usage.md) · [full guide](../../docs/usage-and-quotas.md)
 - [Jobs (agent)](../../docs/agents/jobs.md) · [full guide](../../docs/jobs.md)

@@ -89,6 +89,10 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `archive.preparedTtlHours` | `FILEVORA_ARCHIVE_PREPARED_TTL_HOURS` | `24` | Prepared-mode object lifetime before cleanup. |
 | `placeholders.enabled` | `FILEVORA_PLACEHOLDERS_ENABLED` | `true` | Cheap derived previews on authorized metadata only; disable with `false` or keep colors with `formats: []` ([ADR 0041](../adr/0041-image-video-placeholders.md)). |
 | `smartCrop.enabled` | `FILEVORA_SMART_CROP_ENABLED` | `false` | Smart crop stays off until the host opts in. Twins are written only after `filevora migrate` ([ADR 0044](../adr/0044-smart-crop.md)). |
+| `smartCrop.ratioSet` | `FILEVORA_SMART_CROP_RATIO_SET` | `16:9` | The other set is `4:3`. An unknown value is `INVALID_CONFIG`. |
+| `smartCrop.minTrim` | `FILEVORA_SMART_CROP_MIN_TRIM` | `0.25` | Zoom when the source ratio already matches. Range 0 to 0.6. The measured run left this value ([docs/benchmarks/smart-crop.md](benchmarks/smart-crop.md)). |
+| `smartCrop.detector` | `FILEVORA_SMART_CROP_DETECTOR` | `smartcrop,attention` | Local chain. `attention` is appended when missing. No network call. |
+| `smartCrop.useDescriptions` | `FILEVORA_SMART_CROP_USE_DESCRIPTIONS` | `false` | A subject box is parsed from a description the host already requested. No extra Gemini request, and no automatic re-crop. |
 | `placeholders.formats` | `FILEVORA_PLACEHOLDER_FORMATS` | `thumbhash` | ThumbHash by default; BlurHash is opt-in. Empty list skips hashes but keeps dominant color when enabled. |
 | `placeholders.dominantColor` | `FILEVORA_PLACEHOLDER_DOMINANT_COLOR` | `true` | Dominant `#rrggbb`, `isDark`, and `textColor` from the oriented downscale. |
 | `placeholders.palette` | `FILEVORA_PLACEHOLDER_PALETTE` | `false` | Optional median-cut palette (up to five colors). |

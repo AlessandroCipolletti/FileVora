@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   COMMON_CAMERA_RATIOS,
   LOG_TIE_EPS,
@@ -129,6 +132,47 @@ test('4002×3000 stays 16:9, and a true log-distance tie does too', () => {
   // not: that gap is about 1e-3 and choosing 1:1 is correct.
   assertOrientationTie(79997, 60000, '16:9');
   assertOrientationTie(60002, 80000, '9:16');
+});
+
+test('docs/smart-crop.md ratio table matches commonSmartRatioTable', () => {
+  const markdown = readFileSync(
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../docs/smart-crop.md',
+    ),
+    'utf8',
+  );
+  const lines = markdown.split('\n');
+  const header = lines.findIndex((line) =>
+    line.startsWith('| Source | 16:9 set | 4:3 set |'),
+  );
+  assert.ok(
+    header >= 0,
+    'docs/smart-crop.md is missing the common ratio table',
+  );
+  const table = new Map<string, { '16:9': string; '4:3': string }>();
+  for (const line of lines.slice(header + 2)) {
+    if (!line.startsWith('|')) break;
+    const cells = line
+      .split('|')
+      .map((cell) => cell.trim())
+      .filter((cell) => cell.length > 0);
+    assert.equal(cells.length, 3, line);
+    const source = cells[0];
+    const sixteen = cells[1];
+    const four = cells[2];
+    assert.ok(source && sixteen && four, line);
+    table.set(source, { '16:9': sixteen, '4:3': four });
+  }
+  assert.equal(table.size, COMMON_CAMERA_RATIOS.length);
+  const sixteen = commonSmartRatioTable('16:9');
+  const four = commonSmartRatioTable('4:3');
+  for (const ratio of COMMON_CAMERA_RATIOS) {
+    const row = table.get(ratio.name);
+    assert.ok(row, ratio.name);
+    assert.equal(row['16:9'], sixteen[ratio.name], `${ratio.name} 16:9`);
+    assert.equal(row['4:3'], four[ratio.name], `${ratio.name} 4:3`);
+  }
 });
 
 test('3998×3000 is outside LOG_TIE_EPS and chooses 1:1 in the 16:9 set', () => {

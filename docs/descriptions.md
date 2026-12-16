@@ -59,6 +59,8 @@ The job starts when a smaller copy exists and keeps going beside later encodes:
 
 `FILEVORA_GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. `gemini-2.5-flash` still accepts calls until 1 December 2026, then Google routes it to Gemini 3.5 Flash-Lite. The response is JSON with `description_long` (3000 characters), `description_short` (300 characters), and tags. Tags are lowercase, deduplicated, and limited to 12. A new description replaces previous Gemini tags and leaves tags whose origin is `manual`.
 
+When smart crop is on and `FILEVORA_SMART_CROP_USE_DESCRIPTIONS=true` (`smartCrop.useDescriptions`, default `false`), that same response may also include a subject box `{ x, y, width, height }` normalized to the image, origin top-left. Filevora does not send a second Gemini request for the crop. Descriptions must already be enabled. If the image job runs before the box is stored, the local detector chain is used. A description that arrives later does not re-crop. `reprocessFile({ smartCropOnly: true })` applies a late box. Leave the flag off unless the user agrees. See [docs/smart-crop.md](smart-crop.md#descriptions).
+
 Image and video tag categories are `subject`, `action`, `style`, `purpose`, and `emotion`. Audio categories are `kind` (`music`, `sound-effects`, `speech`) and `language`. PDF and text categories are `subject`, `purpose`, and `language`.
 
 `GET /files/:id` includes `description` when one was requested. `GET /files?tag=landscape` filters stored assets by tag without a Gemini key. `q`, `descriptionStatus`, and `hasDescription` still need `FILEVORA_GEMINI_API_KEY`. See [list filters](list.md).
