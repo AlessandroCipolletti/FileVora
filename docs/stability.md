@@ -88,6 +88,7 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `archive.urlTtlSeconds` | `FILEVORA_ARCHIVE_URL_TTL_SECONDS` | `900` | Short-lived signed archive URLs (max 86400). |
 | `archive.preparedTtlHours` | `FILEVORA_ARCHIVE_PREPARED_TTL_HOURS` | `24` | Prepared-mode object lifetime before cleanup. |
 | `placeholders.enabled` | `FILEVORA_PLACEHOLDERS_ENABLED` | `true` | Cheap derived previews on authorized metadata only; disable with `false` or keep colors with `formats: []` ([ADR 0041](../adr/0041-image-video-placeholders.md)). |
+| `smartCrop.enabled` | `FILEVORA_SMART_CROP_ENABLED` | `false` | Smart crop stays off until the host opts in. Twins are written only after `filevora migrate` ([ADR 0044](../adr/0044-smart-crop.md)). |
 | `placeholders.formats` | `FILEVORA_PLACEHOLDER_FORMATS` | `thumbhash` | ThumbHash by default; BlurHash is opt-in. Empty list skips hashes but keeps dominant color when enabled. |
 | `placeholders.dominantColor` | `FILEVORA_PLACEHOLDER_DOMINANT_COLOR` | `true` | Dominant `#rrggbb`, `isDark`, and `textColor` from the oriented downscale. |
 | `placeholders.palette` | `FILEVORA_PLACEHOLDER_PALETTE` | `false` | Optional median-cut palette (up to five colors). |

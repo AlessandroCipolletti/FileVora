@@ -560,6 +560,7 @@ export function storedListSql(
   query: ParsedListQuery,
   tenantId: string,
   principalId?: string,
+  columns = '*',
 ): { sql: string; params: unknown[] } {
   const { where, params } = storedFilterWhere(query, tenantId, principalId);
   if (query.parent === 'root') {
@@ -578,7 +579,7 @@ export function storedListSql(
   }
   params.push(query.limit + 1);
   return {
-    sql: `SELECT * FROM files WHERE ${where.join(' AND ')} ORDER BY ${column} ${query.order.toUpperCase()}, id ${query.order.toUpperCase()} LIMIT ?`,
+    sql: `SELECT ${columns} FROM files WHERE ${where.join(' AND ')} ORDER BY ${column} ${query.order.toUpperCase()}, id ${query.order.toUpperCase()} LIMIT ?`,
     params,
   };
 }

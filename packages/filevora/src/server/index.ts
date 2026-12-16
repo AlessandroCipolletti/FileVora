@@ -65,6 +65,7 @@ export type {
   EmptyTrashReport,
   EventPage,
   FileRecord,
+  SmartCropMetadata,
   FolderContents,
   FolderContentsFileItem,
   FolderContentsFolderItem,

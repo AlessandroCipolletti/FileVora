@@ -6,6 +6,7 @@ import { migrate } from './migrate.js';
 import { openMysql } from './mysql-sql.js';
 import { openPostgres } from './postgres-sql.js';
 import { openSqlite, type Sql } from './sqlite.js';
+import { markFocusJsonColumn } from './focus-column.js';
 import { markVersionMetadataColumn } from './version-columns.js';
 
 /**
@@ -46,6 +47,9 @@ export async function openBackend(
   }
   const host = hostSql(sql);
   // Without auto-migrate the schema may predate 1.4.0; readers detect it lazily.
-  if (migrates) markVersionMetadataColumn(host);
+  if (migrates) {
+    markVersionMetadataColumn(host);
+    markFocusJsonColumn(host);
+  }
   return host;
 }

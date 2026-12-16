@@ -46,6 +46,7 @@ export function postMigrateStatements(dialect: HostDialect): string[] {
  * 1.8.0 adds filevora_bulk_runs and filevora_archives (adr/0040).
  * 1.9.0 adds filevora_contents.placeholder_json (adr/0041).
  * 1.10.0 adds filevora_folders and filevora_assets.parent_id / display_name (adr/0042).
+ * 1.13.0 adds filevora_assets.focus_json (adr/0044).
  */
 export function hostStatements(dialect: HostDialect): string[] {
   const id = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
@@ -107,7 +108,9 @@ CREATE TABLE IF NOT EXISTS filevora_assets (
   trashed_by ${label},
   content_id ${id},
   parent_id ${id},
-  display_name ${blob} NOT NULL DEFAULT ''
+  display_name ${blob} NOT NULL DEFAULT '',
+  -- 1.13.0 smart crop manual focus (adr/0044). Nullable text. No backfill.
+  focus_json ${blob}
 )`.trim();
   const tags = `
 CREATE TABLE IF NOT EXISTS filevora_asset_tags (

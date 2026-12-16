@@ -32,11 +32,32 @@ export function processingStatusFor(
   return 'none';
 }
 
+/**
+ * Manual focus is already on the record. Otherwise use the first ready
+ * smart version's crop focus (name order).
+ */
+function attachSmartFocus(record: FileRecord): void {
+  if (record.focus) return;
+  const smart = record.variants.find(
+    (variant) =>
+      variant.status === 'ready' &&
+      variant.name.endsWith('-smart') &&
+      variant.crop,
+  );
+  if (!smart?.crop) return;
+  record.focus = {
+    x: smart.crop.focus.x,
+    y: smart.crop.focus.y,
+    source: smart.crop.focus.source,
+  };
+}
+
 /** One shape for upload, get, and delivery so an agent can map fields once. */
 export function toAssetInfo(
   record: FileRecord,
   opts: { detailed: boolean; originalUrl?: string } = { detailed: true },
 ): FileInfo {
+  attachSmartFocus(record);
   const mime = record.detectedMime ?? record.declaredMime;
   const versions: Record<string, FileVersionInfo> = {};
   if (record.uploadState === 'verified') {
@@ -58,6 +79,10 @@ export function toAssetInfo(
       ...(opts.detailed && variant.height ? { height: variant.height } : {}),
       ...(opts.detailed && variant.durationMs
         ? { durationMs: variant.durationMs }
+        : {}),
+      ...(variant.crop ? { crop: variant.crop } : {}),
+      ...(variant.status !== 'ready' && variant.errorCode
+        ? { errorCode: variant.errorCode }
         : {}),
       ...(opts.detailed && variant.hls ? { hls: variant.hls } : {}),
     };

@@ -1,12 +1,13 @@
 /**
  * Smart versions written through the media-library and web-optimized encoders.
- * The worker call sites still omit the options argument. These tests pass it.
+ * The worker forwards ResolvedConfig.smartCrop. Flag off omits the argument.
  */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { runDoctor } from '../dist/diagnostics/doctor.js';
 import { sha256 } from '../dist/ids.js';
 import { hostSql } from '../dist/metadata/host-sql.js';
 import { openSqlite, type Sql } from '../dist/metadata/sqlite.js';
@@ -30,7 +31,8 @@ import type { FocusDetector } from '../dist/smart-crop/types.js';
 import { materialize, openStorage, readAll } from '../dist/storage/stage.js';
 import type { Files } from '../dist/server/index.js';
 import type { StorageDriver } from '../dist/types/index.js';
-import { startLocalStack } from './local-stack.ts';
+import { filesOptionsFromResolved } from '../dist/worker/supervisor.js';
+import { reopenLocalFiles, startLocalStack } from './local-stack.ts';
 
 const principal = { id: 'user-a', tenantId: 'tenant-a' };
 
@@ -207,6 +209,13 @@ test('flag off writes no smart version and does not call the detector', async ()
       .map((variant) => variant.name)
       .sort();
     assert.deepEqual(uploadedNames, ['HD', 'SD', 'STD']);
+    const report = await files.doctor();
+    const smart = report.checks.find((check) => check.id === 'smart-crop');
+    assert.ok(smart);
+    assert.equal(smart.status, 'pass');
+    assert.equal(smart.required, false);
+    assert.match(smart.message, /off/i);
+    assert.doesNotMatch(`${smart.message} ${smart.fix ?? ''}`, /backfill/);
     for (const variant of uploaded.variants) {
       assert.equal(variant.recipeId, 'media-library');
       assert.equal(variant.recipeVersion, 1);
@@ -803,4 +812,157 @@ test('a missing version metadata column skips smart versions', async () => {
       await sql.close();
     }
   });
+});
+
+test('get projects crop and focus, and a failed smart row keeps errorCode', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-smart-get-'));
+  const stack = await startLocalStack(dir, {
+    upload: { chunkBytes: 8 * 1024 * 1024 },
+  });
+  const storage = await openStorage(stack.files.config.storage);
+  let filesClosed = false;
+  try {
+    const image = await picture(960, 540);
+    const uploaded = await upload(stack.files, image.body, 'media-library');
+    const on = await runDoctor({
+      ...filesOptionsFromResolved(stack.files.config),
+      smartCrop: {
+        enabled: true,
+        detector: 'faces,attention',
+        ratioSet: '16:9',
+        minTrim: 0.25,
+      },
+    });
+    const warned = on.checks.find((check) => check.id === 'smart-crop');
+    assert.ok(warned);
+    assert.equal(warned.status, 'warn');
+    assert.equal(warned.required, false);
+    assert.match(warned.message, /16:9/);
+    assert.match(warned.message, /0\.25/);
+    assert.match(warned.message, /faces/);
+    assert.match(warned.message, /face model/i);
+    assert.match(warned.fix ?? '', /filevora smart-crop backfill/);
+
+    const calls = { n: 0 };
+    const { sql, row } = await openFile(dir, uploaded.id);
+    try {
+      await publishMediaLibrary(
+        sql,
+        storage,
+        row,
+        { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' },
+        {
+          timeoutMs: 30_000,
+          maxPixels: stack.files.config.processing.imageMaxPixels,
+        },
+        true,
+        undefined,
+        {
+          enabled: true,
+          ratioSet: '16:9',
+          minTrim: 0.25,
+          detectors: [detectorAt(0.42, 0.37, calls)],
+          versions: ['HD'],
+        },
+      );
+      const record = await stack.files.get(uploaded.id, { principal });
+      const crop = record.info?.versions['HD-smart']?.crop;
+      assert.ok(crop);
+      assert.equal(crop.v, 1);
+      assert.equal(crop.focus.source, 'entropy');
+      assert.deepEqual(record.focus, {
+        x: crop.focus.x,
+        y: crop.focus.y,
+        source: crop.focus.source,
+      });
+      const variant = record.variants.find((item) => item.name === 'HD-smart');
+      assert.deepEqual(variant?.crop, crop);
+
+      await sql.run('UPDATE files SET focus_json = ? WHERE id = ?', [
+        JSON.stringify({ x: 0.2, y: 0.8 }),
+        uploaded.id,
+      ]);
+      const manual = await stack.files.get(uploaded.id, { principal });
+      assert.deepEqual(manual.focus, { x: 0.2, y: 0.8, source: 'manual' });
+      assert.ok(manual.info?.versions['HD-smart']?.crop);
+    } finally {
+      await sql.close();
+    }
+
+    const failedUpload = await upload(stack.files, image.body, 'media-library');
+    const failedSql = await openFile(dir, failedUpload.id);
+    try {
+      const throwing: FocusDetector = async () => {
+        throw new Error('crop failed');
+      };
+      await withDetectorOverrides(
+        {
+          attention: async () => {
+            throw new Error('attention failed');
+          },
+        },
+        () =>
+          publishMediaLibrary(
+            failedSql.sql,
+            storage,
+            failedSql.row,
+            { ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' },
+            {
+              timeoutMs: 30_000,
+              maxPixels: stack.files.config.processing.imageMaxPixels,
+            },
+            true,
+            undefined,
+            {
+              enabled: true,
+              ratioSet: '16:9',
+              minTrim: 0.25,
+              detectors: [throwing],
+              versions: ['HD'],
+            },
+          ),
+      );
+      const failed = await stack.files.get(failedUpload.id, { principal });
+      const version = failed.info?.versions['HD-smart'];
+      assert.equal(version?.status, 'failed');
+      assert.equal(version?.errorCode, 'SMART_CROP_FAILED');
+      assert.equal(version?.url, undefined);
+      assert.equal(version?.crop, undefined);
+      const variant = failed.variants.find((item) => item.name === 'HD-smart');
+      assert.equal(variant?.status, 'failed');
+      assert.equal(variant?.errorCode, 'SMART_CROP_FAILED');
+      const delivery = await stack.files.getDeliveryUrls(
+        failedUpload.id,
+        { baseUrl: 'http://127.0.0.1:9' },
+        { principal },
+      );
+      assert.equal(delivery.versions['HD-smart'], undefined);
+      assert.equal(delivery.info?.versions['HD-smart'], undefined);
+      assert.ok(delivery.versions.HD);
+    } finally {
+      await failedSql.sql.close();
+    }
+
+    await stack.files.close();
+    filesClosed = true;
+    const raw = openSqlite(path.join(dir, 'meta.sqlite'));
+    await raw.exec('ALTER TABLE filevora_assets DROP COLUMN focus_json');
+    await raw.close();
+    const reopened = reopenLocalFiles(dir, stack.emulatorUrl, {
+      database: { autoMigrate: false },
+    });
+    try {
+      const still = await reopened.get(uploaded.id, { principal });
+      assert.equal(still.id, uploaded.id);
+      assert.ok(still.info?.versions['HD-smart']?.crop);
+      assert.ok(still.focus);
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    if (!filesClosed) await stack.files.close();
+    await storage.close?.();
+    await stack.closeEmulator();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

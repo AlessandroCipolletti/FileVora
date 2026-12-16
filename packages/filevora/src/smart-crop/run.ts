@@ -22,7 +22,6 @@ import {
 } from './detectors/chain.js';
 import { insertFailedSmartVariant } from './failures.js';
 import { chooseSmartRatio, orientedSize } from './ratio.js';
-import type { SmartCropRatioSet } from './ratio.js';
 import { SMART_CROP_RECIPE_VERSION, smartCropRecipeId } from './recipe.js';
 import type {
   AnalysisImage,
@@ -38,18 +37,17 @@ const MIN_SHORT_SIDE = 64;
 const MIGRATE_MESSAGE =
   'Smart crop needs the filevora_asset_versions.metadata_json column. Run filevora migrate.';
 
-export type SmartCropDetectorName = 'smartcrop' | 'attention' | 'entropy';
+import type {
+  SmartCropDetectorName,
+  SmartCropDetectorRef,
+  SmartCropRunOptions,
+} from './config.js';
 
-/** A name from the chain, or a function the caller injects (tests, later host hook). */
-export type SmartCropDetectorRef = SmartCropDetectorName | FocusDetector;
-
-export interface SmartCropRunOptions {
-  enabled: boolean;
-  ratioSet: SmartCropRatioSet;
-  minTrim: number;
-  detectors: readonly SmartCropDetectorRef[];
-  versions: readonly string[];
-}
+export type {
+  SmartCropDetectorName,
+  SmartCropDetectorRef,
+  SmartCropRunOptions,
+};
 
 export type SmartCropTarget = {
   name: string;

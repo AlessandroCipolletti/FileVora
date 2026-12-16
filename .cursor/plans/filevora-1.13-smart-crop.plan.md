@@ -16,7 +16,7 @@ todos:
     status: completed
   - id: step-05
     content: "Config, doctor, public metadata, focus column"
-    status: pending
+    status: completed
   - id: step-06
     content: "Host detector, description reuse, faces deferred"
     status: pending

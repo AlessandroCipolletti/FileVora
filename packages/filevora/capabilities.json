@@ -327,6 +327,7 @@
           "RequestContext",
           "ResolvedConfig",
           "RetryReport",
+          "SmartCropMetadata",
           "TelemetryMeterProvider",
           "TelemetryOptions",
           "TelemetryTracerProvider",
@@ -469,6 +470,7 @@
           "SignPartInput",
           "SignedPart",
           "SignedUrl",
+          "SmartCropMetadata",
           "StorageBatchDeleteResult",
           "StorageCapabilities",
           "StorageDriver",
@@ -2229,6 +2231,34 @@
         "type": "number"
       },
       {
+        "key": "smartCrop.enabled",
+        "type": "boolean"
+      },
+      {
+        "key": "smartCrop.ratioSet",
+        "type": "string",
+        "enum": [
+          "16:9",
+          "4:3"
+        ]
+      },
+      {
+        "key": "smartCrop.minTrim",
+        "type": "number"
+      },
+      {
+        "key": "smartCrop.detector",
+        "type": "string"
+      },
+      {
+        "key": "smartCrop.versions",
+        "type": "record"
+      },
+      {
+        "key": "smartCrop.useDescriptions",
+        "type": "boolean"
+      },
+      {
         "key": "usage.cacheTtlSeconds",
         "type": "number"
       },
@@ -3522,6 +3552,58 @@
           "0"
         ],
         "default": false
+      },
+      {
+        "key": "FILEVORA_SMART_CROP_DETECTOR",
+        "option": "smartCrop.detector",
+        "type": "string",
+        "default": "smartcrop,attention"
+      },
+      {
+        "key": "FILEVORA_SMART_CROP_ENABLED",
+        "option": "smartCrop.enabled",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false
+      },
+      {
+        "key": "FILEVORA_SMART_CROP_MIN_TRIM",
+        "option": "smartCrop.minTrim",
+        "type": "string",
+        "default": 0.25
+      },
+      {
+        "key": "FILEVORA_SMART_CROP_RATIO_SET",
+        "option": "smartCrop.ratioSet",
+        "type": "string",
+        "enum": [
+          "16:9",
+          "4:3"
+        ],
+        "default": "16:9"
+      },
+      {
+        "key": "FILEVORA_SMART_CROP_USE_DESCRIPTIONS",
+        "option": "smartCrop.useDescriptions",
+        "type": "string",
+        "enum": [
+          "true",
+          "false",
+          "1",
+          "0"
+        ],
+        "default": false
+      },
+      {
+        "key": "FILEVORA_SMART_CROP_VERSIONS",
+        "option": "smartCrop.versions",
+        "type": "string",
+        "default": "media-library=HD,SD;web-optimized=hd,thumbnail"
       },
       {
         "key": "FILEVORA_TELEMETRY_SETUP",

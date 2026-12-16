@@ -9,6 +9,7 @@ import { isFileSdkError } from '../dist/errors/error.js';
 import type { HostDialect } from '../dist/metadata/host-schema.js';
 import { openMysql } from '../dist/metadata/mysql-sql.js';
 import { openPostgres } from '../dist/metadata/postgres-sql.js';
+import { migrate } from '../dist/metadata/migrate.js';
 import { openSqlite, type Sql } from '../dist/metadata/sqlite.js';
 import { startLocalStack, TEST_REDIS_URL } from './local-stack.ts';
 import { createMockGemini } from './search-helpers.ts';
@@ -570,6 +571,31 @@ async function assertFolderSchema(
   }
 }
 
+/** 1.13.0 focus_json is nullable and leaves the seeded asset columns alone. */
+async function assertFocusJsonColumn(sql: Sql): Promise<void> {
+  for (const asset of FIXTURE.seed.assets) {
+    const row = await sql.get<{
+      focus_json: string | null;
+      original_name: string;
+      bytes: number | string;
+      checksum: string | null;
+      original_object_key: string | null;
+      metadata_json: string;
+    }>(
+      `SELECT focus_json, original_name, bytes, checksum, original_object_key, metadata_json
+       FROM filevora_assets WHERE id = ?`,
+      [asset.id],
+    );
+    assert.ok(row, `asset ${asset.id} missing focus_json row`);
+    assert.equal(row.focus_json, null, `${asset.id} focus_json`);
+    assert.equal(row.original_name, asset.original_name);
+    assert.equal(Number(row.bytes), asset.bytes);
+    assert.equal(row.checksum, asset.checksum);
+    assert.equal(row.original_object_key, asset.original_object_key);
+    assert.equal(row.metadata_json, asset.metadata_json);
+  }
+}
+
 /**
  * Two root folders share a null parent. Postgres treats NULLs as distinct in
  * a UNIQUE index, so the service lock must still reject the second name.
@@ -806,6 +832,7 @@ async function verifyUpgrade(options: {
     assert.equal(photo.favorited, true);
     assert.equal(photo.parentId, null);
     assert.equal(photo.displayName, photo.id);
+    assert.equal(photo.focus, undefined);
 
     // Versions on asset 1
     assert.equal(photo.variants.length, 2);
@@ -915,6 +942,7 @@ async function verifyUpgrade(options: {
     await assertPlaceholderContentColumn(trashSql, dialect);
     await assertBulkArchiveSchema(trashSql, dialect);
     await assertFolderSchema(trashSql, dialect);
+    await assertFocusJsonColumn(trashSql);
     trashSnapshot = await assertGraceMigratedToTrash(trashSql);
     // Fixture purge_after is in the past; bump it so restore is allowed.
     await trashSql.run(
@@ -995,6 +1023,7 @@ async function verifyUpgrade(options: {
     await assertPlaceholderContentColumn(afterSql, dialect);
     await assertBulkArchiveSchema(afterSql, dialect);
     await assertFolderSchema(afterSql, dialect);
+    await assertFocusJsonColumn(afterSql);
   } finally {
     await afterSql.close();
   }
@@ -1071,5 +1100,60 @@ test('0.5.x schema upgrades cleanly on MySQL without data loss and migrate is id
     } finally {
       await cleanup.close();
     }
+  }
+});
+
+test('migrate adds nullable focus_json and a second migrate is a no-op', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'filevora-focus-json-'));
+  const dbPath = path.join(dir, 'focus.sqlite');
+  const sql = openSqlite(dbPath);
+  try {
+    for (const statement of FIXTURE.ddl.sqlite) await sql.exec(statement);
+    const asset = FIXTURE.seed.assets[0]!;
+    await insertRow(
+      sql,
+      'filevora_assets',
+      asset as unknown as Record<string, unknown>,
+    );
+    const before = await sql.get<Record<string, unknown>>(
+      'SELECT * FROM filevora_assets WHERE id = ?',
+      [asset.id],
+    );
+    assert.ok(before);
+    assert.equal(Object.hasOwn(before, 'focus_json'), false);
+    await migrate(sql, 'sqlite');
+    const after = await sql.get<{
+      focus_json: string | null;
+      original_name: string;
+      bytes: number | string;
+      checksum: string | null;
+      original_object_key: string | null;
+      metadata_json: string;
+    }>(
+      `SELECT focus_json, original_name, bytes, checksum, original_object_key, metadata_json
+       FROM filevora_assets WHERE id = ?`,
+      [asset.id],
+    );
+    assert.ok(after);
+    assert.equal(after.focus_json, null);
+    assert.equal(after.original_name, asset.original_name);
+    assert.equal(Number(after.bytes), asset.bytes);
+    assert.equal(after.checksum, asset.checksum);
+    assert.equal(after.original_object_key, asset.original_object_key);
+    assert.equal(after.metadata_json, asset.metadata_json);
+    const snap = await sql.get<Record<string, unknown>>(
+      'SELECT * FROM filevora_assets WHERE id = ?',
+      [asset.id],
+    );
+    await migrate(sql, 'sqlite');
+    const again = await sql.get<Record<string, unknown>>(
+      'SELECT * FROM filevora_assets WHERE id = ?',
+      [asset.id],
+    );
+    assert.deepEqual(again, snap);
+    assert.equal(again?.focus_json, null);
+  } finally {
+    await sql.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

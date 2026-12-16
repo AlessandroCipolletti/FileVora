@@ -107,9 +107,19 @@ import { readJobTraceLink } from '../queue/telemetry-links.js';
 import { assertTransformFits } from '../transform/schema.js';
 import { readHlsMetadata } from '../hls/metadata.js';
 import {
+  assetStarSelect,
+  hasFocusJsonColumn,
+  markFocusJsonColumn,
+} from '../metadata/focus-column.js';
+import {
   markVersionMetadataColumn,
   versionMetadataSelect,
 } from '../metadata/version-columns.js';
+import {
+  readManualFocus,
+  readVersionCrop,
+  readVersionCropErrorCode,
+} from '../smart-crop/metadata.js';
 import {
   assertHlsSubPath,
   isPlaylist,
@@ -468,6 +478,7 @@ interface FileRow {
   content_id?: string | null;
   parent_id?: string | null;
   display_name?: string | null;
+  focus_json?: string | null;
 }
 
 interface SessionRow {
@@ -3373,7 +3384,10 @@ export class FileService {
     const { migrateHost } = await import('../metadata/migrate-host.js');
     await migrateHost(this.config);
     // This instance's open connection now sees the 1.4.0 columns too.
-    if (this.sql) markVersionMetadataColumn(this.sql);
+    if (this.sql) {
+      markVersionMetadataColumn(this.sql);
+      markFocusJsonColumn(this.sql);
+    }
     return { ok: true, mode: 'stored' };
   }
 
@@ -4469,10 +4483,9 @@ export class FileService {
     const visibility = opts?.includeTrashed
       ? NOT_TOMBSTONE_PREDICATE
       : LIVE_FILE_PREDICATE;
-    const row = await (
-      await this.db()
-    ).get<FileRow>(
-      `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${visibility}`,
+    const sql = await this.db();
+    const row = await sql.get<FileRow>(
+      `SELECT ${await assetStarSelect(sql)} FROM files WHERE id = ? AND tenant_id = ? AND ${visibility}`,
       [fileId, ctx.principal.tenantId],
     );
     if (!row || row.upload_state === 'aborted') throw fail('FILE_NOT_FOUND');
@@ -4537,7 +4550,7 @@ export class FileService {
       if (typeof id !== 'string') continue;
       try {
         const row = await sql.get<FileRow>(
-          `SELECT * FROM files WHERE id = ? AND tenant_id = ? AND ${visibility}`,
+          `SELECT ${await assetStarSelect(sql)} FROM files WHERE id = ? AND tenant_id = ? AND ${visibility}`,
           [id, ctx.principal.tenantId],
         );
         if (!row || row.upload_state === 'aborted') continue;
@@ -4778,7 +4791,7 @@ export class FileService {
     });
     const rows = ranked.hits.length
       ? await sql.all<FileRow>(
-          `SELECT * FROM files WHERE tenant_id = ? AND ${LIVE_FILE_PREDICATE} AND id IN (${ranked.hits.map(() => '?').join(', ')})`,
+          `SELECT ${await assetStarSelect(sql)} FROM files WHERE tenant_id = ? AND ${LIVE_FILE_PREDICATE} AND id IN (${ranked.hits.map(() => '?').join(', ')})`,
           [ctx.principal.tenantId, ...ranked.hits.map((hit) => hit.assetId)],
         )
       : [];
@@ -4827,12 +4840,14 @@ export class FileService {
     query: ReturnType<typeof parseListQuery>,
     ctx: RequestContext,
   ): Promise<FileRow[]> {
+    const sql = await this.db();
     const compiled = storedListSql(
       query,
       ctx.principal.tenantId,
       ctx.principal.id,
+      await assetStarSelect(sql),
     );
-    return (await this.db()).all<FileRow>(compiled.sql, compiled.params);
+    return sql.all<FileRow>(compiled.sql, compiled.params);
   }
 
   /**
@@ -6116,6 +6131,7 @@ export class FileService {
     }
     const variants: DeliveryResult['variants'] = {};
     for (const variant of await loadVariants(await this.db(), record.id)) {
+      if (variant.status !== 'ready') continue;
       if (variant.name === 'hls' && variant.hls) {
         // The package is served under its own token route; relative playlist
         // URIs resolve below the master URL. Longer TTL: the token sits in
@@ -6167,6 +6183,11 @@ export class FileService {
       ...variants,
     };
     const info = toAssetInfo(record, { detailed: true, originalUrl });
+    for (const [name, version] of Object.entries(info.versions)) {
+      if (name !== '_original' && version.status !== 'ready') {
+        delete info.versions[name];
+      }
+    }
     for (const [name, target] of Object.entries(versions)) {
       const version = info.versions[name];
       if (version) version.url = target.url;
@@ -8340,12 +8361,17 @@ async function loadVariants(sql: Sql, fileId: string): Promise<FileVariant[]> {
     metadata_json: string | null;
   }>(
     `SELECT id, file_id, name, recipe_id, recipe_version, mime, bytes, width, height, duration_ms, checksum, status, created_at, ${await versionMetadataSelect(sql)}
-     FROM variants WHERE file_id = ? AND status = 'ready' ORDER BY name ASC`,
+     FROM variants WHERE file_id = ? AND status IN ('ready', 'failed') ORDER BY name ASC`,
     [fileId],
   );
   return rows.map((row) => {
     const hls =
       row.name === 'hls' ? hlsVersionDetails(row.metadata_json) : null;
+    const failed = row.status === 'failed';
+    const crop = failed ? undefined : readVersionCrop(row.metadata_json);
+    const errorCode = failed
+      ? readVersionCropErrorCode(row.metadata_json)
+      : undefined;
     return {
       id: row.id,
       fileId: row.file_id,
@@ -8358,8 +8384,10 @@ async function loadVariants(sql: Sql, fileId: string): Promise<FileVariant[]> {
       ...(row.height ? { height: row.height } : {}),
       ...(row.duration_ms ? { durationMs: row.duration_ms } : {}),
       checksum: row.checksum,
-      status: 'ready' as const,
+      status: failed ? ('failed' as const) : ('ready' as const),
       createdAt: row.created_at,
+      ...(crop ? { crop } : {}),
+      ...(errorCode ? { errorCode } : {}),
       ...(hls ? { hls } : {}),
     };
   });
@@ -8410,6 +8438,10 @@ async function mapFile(sql: Sql, row: FileRow): Promise<FileRecord> {
     );
     if (!folder) parentId = null;
   }
+  const focusJson = (await hasFocusJsonColumn(sql))
+    ? (row.focus_json ?? null)
+    : null;
+  const manual = readManualFocus(focusJson);
   return {
     id: row.id,
     tenantId: row.tenant_id,
@@ -8425,6 +8457,9 @@ async function mapFile(sql: Sql, row: FileRow): Promise<FileRecord> {
     uploadState: row.upload_state as FileRecord['uploadState'],
     processingState: row.processing_state as FileRecord['processingState'],
     preset: row.preset,
+    ...(manual
+      ? { focus: { x: manual.x, y: manual.y, source: 'manual' as const } }
+      : {}),
     metadata: publicMetadata(row.metadata_json),
     attrs: publicAttrs(safeMeta(row.metadata_json)),
     tags: [],

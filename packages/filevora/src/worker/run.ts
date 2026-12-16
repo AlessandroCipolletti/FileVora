@@ -17,6 +17,7 @@ import {
 } from '../processors/ffmpeg.js';
 import { publishImagePreset } from '../processors/image.js';
 import { publishMediaLibrary } from '../processors/media-library.js';
+import { smartCropRunOptions } from '../smart-crop/config.js';
 import { invalidateDeliveryCache } from '../security/delivery-cache.js';
 import { invalidateUsageCache } from '../security/usage-cache.js';
 import { publishNamedPreset } from '../presets/publish.js';
@@ -1186,6 +1187,7 @@ async function executeJobInner(
             },
             onlyFailed,
             config,
+            smartCropRunOptions(config.smartCrop, 'media-library'),
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
@@ -1252,6 +1254,7 @@ async function executeJobInner(
             },
             onlyFailed,
             config,
+            smartCropRunOptions(config.smartCrop, 'web-optimized'),
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };

@@ -95,6 +95,14 @@ export function workerConfigOptions(config: ResolvedConfig): FilesOptions {
       segmentUrlTtlSeconds: config.hls.segmentUrlTtlSeconds,
       bitrates: config.hls.bitrates,
     },
+    smartCrop: {
+      enabled: config.smartCrop.enabled,
+      ratioSet: config.smartCrop.ratioSet,
+      minTrim: config.smartCrop.minTrim,
+      detector: config.smartCrop.detector,
+      versions: config.smartCrop.versions,
+      useDescriptions: config.smartCrop.useDescriptions,
+    },
     // Flags only: providers are live objects and never cross the process boundary.
     ...(config.telemetry
       ? {

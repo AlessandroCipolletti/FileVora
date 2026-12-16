@@ -1,7 +1,9 @@
 import type { ErrorCategory } from '../errors/catalog.js';
 import type { Placeholder } from '../placeholders/types.js';
+import type { SmartCropMetadata } from '../smart-crop/types.js';
 
 export type { Placeholder };
+export type { SmartCropMetadata };
 
 export type {
   FileTransform,
@@ -132,6 +134,10 @@ export interface FileVariant {
   checksum: string;
   status: 'ready' | 'failed';
   createdAt: string;
+  /** Crop box on a smart version (`metadata_json.crop`). */
+  crop?: SmartCropMetadata;
+  /** `metadata_json.cropError.code` when the smart version failed. */
+  errorCode?: string;
   /** @experimental HLS package details, only on the `hls` version. */
   hls?: HlsVersionDetails;
 }
@@ -222,6 +228,8 @@ export interface FileVersionInfo {
   /** Short-lived signed URL when the version is ready. */
   url?: string;
   errorCode?: string;
+  /** Crop box on a smart version. Omitted on counterparts and failed rows. */
+  crop?: SmartCropMetadata;
   /** @experimental HLS package details on the `hls` version (detailed views). */
   hls?: HlsVersionDetails;
 }
@@ -262,6 +270,15 @@ export interface FileRecord {
   uploadState: UploadState;
   processingState: ProcessingState;
   preset: string | null;
+  /**
+   * Manual point from `focus_json` when that source is manual. Otherwise the
+   * `crop.focus` of a ready smart version. Omitted when neither exists.
+   */
+  focus?: {
+    x: number;
+    y: number;
+    source: SmartCropMetadata['focus']['source'];
+  };
   metadata: Record<string, string>;
   /** Host attributes. Keys reserved by the SDK (`filevora*`) are omitted. */
   attrs: Record<string, string>;

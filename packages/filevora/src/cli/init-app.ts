@@ -292,6 +292,8 @@ function envTemplate(databaseUrl?: string): string {
     '# FILEVORA_PLACEHOLDER_PALETTE=false',
     '# FILEVORA_PLACEHOLDER_PDF=existing',
     '# FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES=5242880',
+    '# Smart crop stays off until migrate has run and the host turns this on (ADR 0044).',
+    'FILEVORA_SMART_CROP_ENABLED=false',
     '# FILEVORA_USAGE_CACHE_TTL_SECONDS=30',
     '# FILEVORA_TENANT_QUOTA_BYTES=',
     '# FILEVORA_JOB_HISTORY_DAYS=30',

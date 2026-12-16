@@ -4,16 +4,16 @@ overview: "Environment variables, doctor report, focus_json column, and public c
 todos:
   - id: config
     content: "Zod, env map, JSON schema, sample env, safe-defaults line"
-    status: pending
+    status: completed
   - id: column
     content: "focus_json migration and schema sha"
-    status: pending
+    status: completed
   - id: public
     content: "FileVersionInfo.crop, FileRecord.focus, failed variant projection"
-    status: pending
+    status: completed
   - id: doctor
     content: "smart-crop doctor check"
-    status: pending
+    status: completed
 isProject: false
 ---
 

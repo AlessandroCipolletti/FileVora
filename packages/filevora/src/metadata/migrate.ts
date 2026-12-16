@@ -85,6 +85,8 @@ export async function migrate(
     dialect === 'mysql'
       ? "ALTER TABLE filevora_assets ADD COLUMN display_name TEXT NOT NULL DEFAULT ('')"
       : "ALTER TABLE filevora_assets ADD COLUMN display_name TEXT NOT NULL DEFAULT ''",
+    // 1.13.0 smart crop manual focus (adr/0044). Nullable text. No backfill.
+    'ALTER TABLE filevora_assets ADD COLUMN focus_json TEXT',
     BACKFILL_DISPLAY_NAME,
     ...postMigrateStatements(dialect),
     GRACE_TO_TRASH,

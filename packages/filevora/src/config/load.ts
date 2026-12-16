@@ -25,11 +25,17 @@ import { redactValue } from '../redact.js';
 import type { ResolvedTelemetry } from '../telemetry/types.js';
 import { detectRuntime } from './runtime.js';
 import {
+  parseSmartCropVersions,
+  resolveSmartCrop,
+  type SmartCropSettings,
+} from '../smart-crop/config.js';
+import {
   DEFAULT_MIME_TYPES,
   envSchema,
   type FilesOptions,
   filesOptionsSchema,
   MCP_SCOPES,
+  SMART_CROP_RATIO_MESSAGE,
 } from './schema.js';
 
 /** @experimental An MCP scope (ADR 0038). */
@@ -164,6 +170,7 @@ export interface ResolvedConfig {
     pdf: 'off' | 'existing' | 'render';
     inlineMaxBytes: number;
   };
+  smartCrop: SmartCropSettings;
   usage: {
     /** Redis TTL for usage reports. `0` disables. Enforcement never reads this cache. */
     cacheTtlSeconds: number;
@@ -555,6 +562,41 @@ function optionsFromEnv(env: NodeJS.ProcessEnv): FilesOptions {
               : {}),
             ...(e.FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES !== undefined
               ? { inlineMaxBytes: e.FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES }
+              : {}),
+          },
+        }
+      : {}),
+    ...(e.FILEVORA_SMART_CROP_ENABLED !== undefined ||
+    e.FILEVORA_SMART_CROP_RATIO_SET !== undefined ||
+    e.FILEVORA_SMART_CROP_MIN_TRIM !== undefined ||
+    e.FILEVORA_SMART_CROP_DETECTOR !== undefined ||
+    e.FILEVORA_SMART_CROP_VERSIONS !== undefined ||
+    e.FILEVORA_SMART_CROP_USE_DESCRIPTIONS !== undefined
+      ? {
+          smartCrop: {
+            ...(e.FILEVORA_SMART_CROP_ENABLED !== undefined
+              ? { enabled: e.FILEVORA_SMART_CROP_ENABLED }
+              : {}),
+            ...(e.FILEVORA_SMART_CROP_RATIO_SET !== undefined
+              ? { ratioSet: e.FILEVORA_SMART_CROP_RATIO_SET }
+              : {}),
+            ...(e.FILEVORA_SMART_CROP_MIN_TRIM !== undefined
+              ? { minTrim: e.FILEVORA_SMART_CROP_MIN_TRIM }
+              : {}),
+            ...(e.FILEVORA_SMART_CROP_DETECTOR !== undefined
+              ? { detector: e.FILEVORA_SMART_CROP_DETECTOR }
+              : {}),
+            ...(e.FILEVORA_SMART_CROP_VERSIONS !== undefined
+              ? {
+                  versions: parseSmartCropVersions(
+                    e.FILEVORA_SMART_CROP_VERSIONS,
+                  ),
+                }
+              : {}),
+            ...(e.FILEVORA_SMART_CROP_USE_DESCRIPTIONS !== undefined
+              ? {
+                  useDescriptions: e.FILEVORA_SMART_CROP_USE_DESCRIPTIONS,
+                }
               : {}),
           },
         }
@@ -984,8 +1026,14 @@ function invalidConfig(
         part === 'FILEVORA_THUMBNAIL_WIDTH' || part === 'thumbnailWidth',
     ),
   );
+  const ratioSet = error.issues.some((issue) =>
+    issue.path.some(
+      (part) => part === 'FILEVORA_SMART_CROP_RATIO_SET' || part === 'ratioSet',
+    ),
+  );
   return fail('INVALID_CONFIG', {
     ...(thumbnail ? { message: THUMBNAIL_WIDTH_MESSAGE } : {}),
+    ...(ratioSet ? { message: SMART_CROP_RATIO_MESSAGE } : {}),
     context: {
       issues: error.issues.slice(0, 8).map((issue) => ({
         path: [...prefix, ...issue.path].join('.'),
@@ -1274,6 +1322,7 @@ export function resolveConfig(
       pdf: input.placeholders?.pdf ?? 'existing',
       inlineMaxBytes: input.placeholders?.inlineMaxBytes ?? 5_242_880,
     },
+    smartCrop: resolveSmartCrop(input.smartCrop),
     usage: {
       cacheTtlSeconds: input.usage?.cacheTtlSeconds ?? 30,
     },

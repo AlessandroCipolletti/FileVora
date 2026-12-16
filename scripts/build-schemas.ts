@@ -870,6 +870,24 @@ export function buildConfigSchema(): Record<string, unknown> {
           inlineMaxBytes: { type: 'integer', minimum: 0 },
         },
       },
+      smartCrop: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          enabled: { type: 'boolean' },
+          ratioSet: { type: 'string', enum: ['16:9', '4:3'] },
+          minTrim: { type: 'number', minimum: 0, maximum: 0.6 },
+          detector: { type: 'string' },
+          versions: {
+            type: 'object',
+            additionalProperties: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+          },
+          useDescriptions: { type: 'boolean' },
+        },
+      },
       usage: {
         type: 'object',
         additionalProperties: false,

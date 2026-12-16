@@ -18,6 +18,14 @@ const boolString = z
   .enum(['true', 'false', '1', '0'])
   .transform((value) => value === 'true' || value === '1');
 
+/** Invalid `smartCrop.ratioSet` / `FILEVORA_SMART_CROP_RATIO_SET`. Names both sets. */
+export const SMART_CROP_RATIO_MESSAGE =
+  'Smart crop ratio set must be 16:9 or 4:3.';
+
+const smartCropRatioSet = z.enum(['16:9', '4:3'], {
+  errorMap: () => ({ message: SMART_CROP_RATIO_MESSAGE }),
+});
+
 /** @experimental MCP scopes (ADR 0038), in their canonical order. */
 export const MCP_SCOPES = ['read', 'write', 'delivery'] as const;
 
@@ -227,6 +235,18 @@ export const filesOptionsSchema = z
         palette: z.boolean().optional(),
         pdf: z.enum(['off', 'existing', 'render']).optional(),
         inlineMaxBytes: z.number().int().min(0).optional(),
+      })
+      .strict()
+      .optional(),
+    smartCrop: z
+      .object({
+        enabled: z.boolean().optional(),
+        ratioSet: smartCropRatioSet.optional(),
+        minTrim: z.number().min(0).max(0.6).optional(),
+        /** Comma-separated detector tokens. A host function is step 06. */
+        detector: z.string().optional(),
+        versions: z.record(z.string(), z.array(z.string())).optional(),
+        useDescriptions: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -520,6 +540,12 @@ const envShape = {
   FILEVORA_PLACEHOLDER_PALETTE: boolString.optional(),
   FILEVORA_PLACEHOLDER_PDF: z.enum(['off', 'existing', 'render']).optional(),
   FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES: byteString.optional(),
+  FILEVORA_SMART_CROP_ENABLED: boolString.optional(),
+  FILEVORA_SMART_CROP_RATIO_SET: smartCropRatioSet.optional(),
+  FILEVORA_SMART_CROP_MIN_TRIM: fractionString.optional(),
+  FILEVORA_SMART_CROP_DETECTOR: z.string().optional(),
+  FILEVORA_SMART_CROP_VERSIONS: z.string().optional(),
+  FILEVORA_SMART_CROP_USE_DESCRIPTIONS: boolString.optional(),
   FILEVORA_USAGE_CACHE_TTL_SECONDS: byteString.optional(),
   FILEVORA_JOB_HISTORY_DAYS: byteString.optional(),
   FILEVORA_JOB_FAILED_RETENTION_DAYS: byteString.optional(),
@@ -814,6 +840,30 @@ export const ENV_OPTION_MAP: Record<
   FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES: {
     option: 'placeholders.inlineMaxBytes',
     default: 5_242_880,
+  },
+  FILEVORA_SMART_CROP_ENABLED: {
+    option: 'smartCrop.enabled',
+    default: false,
+  },
+  FILEVORA_SMART_CROP_RATIO_SET: {
+    option: 'smartCrop.ratioSet',
+    default: '16:9',
+  },
+  FILEVORA_SMART_CROP_MIN_TRIM: {
+    option: 'smartCrop.minTrim',
+    default: 0.25,
+  },
+  FILEVORA_SMART_CROP_DETECTOR: {
+    option: 'smartCrop.detector',
+    default: 'smartcrop,attention',
+  },
+  FILEVORA_SMART_CROP_VERSIONS: {
+    option: 'smartCrop.versions',
+    default: 'media-library=HD,SD;web-optimized=hd,thumbnail',
+  },
+  FILEVORA_SMART_CROP_USE_DESCRIPTIONS: {
+    option: 'smartCrop.useDescriptions',
+    default: false,
   },
   FILEVORA_USAGE_CACHE_TTL_SECONDS: {
     option: 'usage.cacheTtlSeconds',

@@ -137,6 +137,13 @@ const SAMPLE_ENV_VALUES: Record<EnvVarKey, string> = {
   FILEVORA_PLACEHOLDER_PALETTE: 'false',
   FILEVORA_PLACEHOLDER_PDF: 'existing',
   FILEVORA_PLACEHOLDER_INLINE_MAX_BYTES: '5242880',
+  FILEVORA_SMART_CROP_ENABLED: 'false',
+  FILEVORA_SMART_CROP_RATIO_SET: '4:3',
+  FILEVORA_SMART_CROP_MIN_TRIM: '0.25',
+  FILEVORA_SMART_CROP_DETECTOR: 'entropy,attention',
+  FILEVORA_SMART_CROP_VERSIONS:
+    'media-library=HD,SD;web-optimized=hd,thumbnail',
+  FILEVORA_SMART_CROP_USE_DESCRIPTIONS: 'false',
   FILEVORA_THUMBNAIL_WIDTH: '320',
   FILEVORA_PRESETS:
     '{"square-100":{"family":"image","operations":[{"op":"image.resize","width":100,"height":100}]}}',
@@ -303,6 +310,19 @@ const MCP_BASE_ENV: Record<string, string> = {
   FILEVORA_S3_BUCKET: 'mcp-bucket',
 };
 
+function invalidConfigError(run: () => unknown): {
+  code?: string;
+  message: string;
+} {
+  try {
+    run();
+  } catch (error) {
+    assert.ok(error instanceof Error);
+    return error as Error & { code?: string };
+  }
+  assert.fail('expected INVALID_CONFIG');
+}
+
 function invalidConfigCode(run: () => unknown): string | undefined {
   try {
     run();
@@ -311,6 +331,50 @@ function invalidConfigCode(run: () => unknown): string | undefined {
   }
   return undefined;
 }
+
+test('smart crop config defaults and rejects invalid values', () => {
+  const resolved = resolveConfig({}, MCP_BASE_ENV);
+  assert.deepEqual(resolved.smartCrop, {
+    enabled: false,
+    ratioSet: '16:9',
+    minTrim: 0.25,
+    detector: 'smartcrop,attention',
+    versions: {
+      'media-library': ['HD', 'SD'],
+      'web-optimized': ['hd', 'thumbnail'],
+    },
+    useDescriptions: false,
+  });
+  for (const minTrim of [0, 0.6]) {
+    const ok = resolveConfig({ smartCrop: { minTrim } }, MCP_BASE_ENV);
+    assert.equal(ok.smartCrop.minTrim, minTrim);
+  }
+  const tooHigh = invalidConfigError(() =>
+    resolveConfig({ smartCrop: { minTrim: 0.7 } }, MCP_BASE_ENV),
+  );
+  assert.equal(tooHigh.code, 'INVALID_CONFIG');
+  const ratio = invalidConfigError(() =>
+    resolveConfig({ smartCrop: { ratioSet: '1:1' as '16:9' } }, MCP_BASE_ENV),
+  );
+  assert.equal(ratio.code, 'INVALID_CONFIG');
+  assert.match(ratio.message, /16:9/);
+  assert.match(ratio.message, /4:3/);
+  const envRatio = invalidConfigError(() =>
+    resolveConfig(
+      {},
+      { ...MCP_BASE_ENV, FILEVORA_SMART_CROP_RATIO_SET: 'square' },
+    ),
+  );
+  assert.equal(envRatio.code, 'INVALID_CONFIG');
+  assert.match(envRatio.message, /16:9/);
+  assert.match(envRatio.message, /4:3/);
+  const detector = invalidConfigError(() =>
+    resolveConfig({ smartCrop: { detector: 'nope' } }, MCP_BASE_ENV),
+  );
+  assert.equal(detector.code, 'INVALID_CONFIG');
+  assert.match(detector.message, /nope/);
+  assert.match(detector.message, /smartcrop/);
+});
 
 test('mcp config: least-privilege defaults when unset', () => {
   const resolved = resolveConfig({}, MCP_BASE_ENV);

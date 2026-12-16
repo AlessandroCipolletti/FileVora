@@ -434,7 +434,7 @@ async function versionsForPage(
   const rows = await sql.all<VersionRow>(
     `SELECT file_id, name, mime, bytes, ${metadata}
      FROM filevora_asset_versions
-     WHERE status = 'ready'
+     WHERE status = 'ready' -- failed versions, including failed smart rows, stay out of listings
        AND name <> 'original'
        AND name <> '_original'
        AND file_id IN (${fileIds.map(() => '?').join(', ')})

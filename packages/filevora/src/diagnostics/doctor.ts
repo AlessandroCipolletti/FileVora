@@ -15,6 +15,8 @@ import { openBackend } from '../metadata/backend.js';
 import { migrate } from '../metadata/migrate.js';
 import { openSqlite } from '../metadata/sqlite.js';
 import { hasVersionMetadataColumn } from '../metadata/version-columns.js';
+import { parseDetectorList } from '../smart-crop/detectors/chain.js';
+import { countImagesMissingSmartVersions } from '../smart-crop/missing.js';
 import { assertWebhookUrl } from '../webhooks/target.js';
 import {
   HLS_MIN_FFMPEG_VERSION,
@@ -363,6 +365,7 @@ export async function runDoctor(
   }
   if (config) {
     checks.push(...(await placeholdersChecks(config)));
+    checks.push(await smartCropCheck(config));
   }
   if (config) {
     const custom = listPresets(config.presets).filter(
@@ -559,6 +562,72 @@ async function placeholdersChecks(
     );
   }
   return checks;
+}
+
+async function smartCropCheck(config: ResolvedConfig): Promise<DoctorCheck> {
+  const crop = config.smartCrop;
+  if (!crop.enabled) {
+    return described({
+      id: 'smart-crop',
+      status: 'pass',
+      required: false,
+      message: 'Smart crop is off.',
+      code: 'OK',
+      explanation:
+        'Smart versions are not analyzed or written while smartCrop.enabled is false.',
+      fix: 'Set FILEVORA_SMART_CROP_ENABLED=true after filevora migrate when you want -smart twins.',
+    });
+  }
+  const summary = `Smart crop is on. Ratio set ${crop.ratioSet}, minTrim ${crop.minTrim}, detectors ${crop.detector}.`;
+  const faces = parseDetectorList(crop.detector).includes('faces');
+  let missing: number;
+  try {
+    const sql = await openBackend(config);
+    try {
+      missing = await countImagesMissingSmartVersions(sql, crop.versions);
+    } finally {
+      await sql.close();
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'query failed';
+    return described({
+      id: 'smart-crop',
+      status: 'warn',
+      required: false,
+      message: `${summary} Smart crop checks could not count image rows.`,
+      code: 'DOCTOR_SMART_CROP_UNAVAILABLE',
+      explanation: detail,
+      fix: 'Run npx filevora migrate and retry the doctor.',
+    });
+  }
+  const facesNote = faces
+    ? ' No face model ships in the package; a host detector is required.'
+    : '';
+  const missingNote =
+    missing > 0 ? ` ${missing} ready image(s) lack a ready smart version.` : '';
+  const fixes: string[] = [];
+  if (faces) {
+    fixes.push('Register a host detector. No face model ships in the package.');
+  }
+  if (missing > 0) fixes.push('Run `filevora smart-crop backfill`.');
+  const warn = faces || missing > 0;
+  return described({
+    id: 'smart-crop',
+    status: warn ? 'warn' : 'pass',
+    required: false,
+    message: `${summary}${facesNote}${missingNote}`,
+    code: faces
+      ? 'DOCTOR_SMART_CROP_FACES'
+      : missing > 0
+        ? 'DOCTOR_SMART_CROP_MISSING'
+        : 'OK',
+    explanation: faces
+      ? 'The faces token is in the detector list, and this package does not ship a face model.'
+      : missing > 0
+        ? 'Images that were ready before smart crop was enabled have no -smart twin yet.'
+        : 'Configured image presets have a ready smart version for each counterpart, or there are no such images.',
+    fix: fixes.length > 0 ? fixes.join(' ') : 'No change is required.',
+  });
 }
 
 function envVarsCheck(env: NodeJS.ProcessEnv): DoctorCheck {
