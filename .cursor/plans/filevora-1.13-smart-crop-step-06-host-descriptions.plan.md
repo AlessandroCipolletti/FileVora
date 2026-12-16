@@ -4,13 +4,13 @@ overview: "A host FocusDetector on createFiles, description-box reuse without an
 todos:
   - id: host
     content: "smartCrop.detector function runs first in the chain"
-    status: pending
+    status: completed
   - id: descriptions
     content: "Parse a subject box from the existing description response when the flag is on"
-    status: pending
+    status: completed
   - id: faces
     content: "Keep faces as a null detector and document the deferral"
-    status: pending
+    status: completed
 isProject: false
 ---
 

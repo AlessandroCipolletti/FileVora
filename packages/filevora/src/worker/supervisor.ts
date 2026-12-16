@@ -99,6 +99,7 @@ export function workerConfigOptions(config: ResolvedConfig): FilesOptions {
       enabled: config.smartCrop.enabled,
       ratioSet: config.smartCrop.ratioSet,
       minTrim: config.smartCrop.minTrim,
+      // The host function stays in this process. JSON for the child cannot carry it.
       detector: config.smartCrop.detector,
       versions: config.smartCrop.versions,
       useDescriptions: config.smartCrop.useDescriptions,

@@ -1,4 +1,8 @@
-import { type ResolvedConfig, resolveConfig } from '../config/load.js';
+import {
+  type CreateFilesOptions,
+  type ResolvedConfig,
+  resolveConfig,
+} from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import { FileService } from './service.js';
 
@@ -35,7 +39,7 @@ export type Files = FileService;
  * ```
  */
 export function createFiles(
-  options: FilesOptions = {},
+  options: CreateFilesOptions = {},
   env: NodeJS.ProcessEnv = process.env,
 ): Files {
   return new FileService(resolveConfig(options, env));
@@ -93,7 +97,7 @@ export type {
   UsageReport,
   UsageTypeBucket,
 } from '../types/index.js';
-export type { FilesOptions, ResolvedConfig };
+export type { CreateFilesOptions, FilesOptions, ResolvedConfig };
 /**
  * @experimental The `telemetry` section of `FilesOptions` (OpenTelemetry
  * traces and metrics, ADR 0037). Not covered by the 1.x semver promise.

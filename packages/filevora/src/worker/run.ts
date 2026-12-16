@@ -1,5 +1,5 @@
 import type { Job } from 'bullmq';
-import type { ResolvedConfig } from '../config/load.js';
+import type { CreateFilesOptions, ResolvedConfig } from '../config/load.js';
 import { resolveConfig } from '../config/load.js';
 import type { FilesOptions } from '../config/schema.js';
 import { enqueueAssetDescription } from '../descriptions/queue.js';
@@ -87,7 +87,7 @@ export type WorkerJobHooks = {
 
 export interface WorkerRunOptions {
   /** Explicit options. When omitted, the worker reads `FILEVORA_CONFIG_PATH` or the process environment. */
-  options?: FilesOptions;
+  options?: CreateFilesOptions;
   signal?: AbortSignal;
   /** Process at most one job, then return. Useful for a single recovery pass. */
   once?: boolean;
@@ -1187,7 +1187,11 @@ async function executeJobInner(
             },
             onlyFailed,
             config,
-            smartCropRunOptions(config.smartCrop, 'media-library'),
+            smartCropRunOptions(
+              config.smartCrop,
+              'media-library',
+              config.descriptions.enabled,
+            ),
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };
@@ -1254,7 +1258,11 @@ async function executeJobInner(
             },
             onlyFailed,
             config,
-            smartCropRunOptions(config.smartCrop, 'web-optimized'),
+            smartCropRunOptions(
+              config.smartCrop,
+              'web-optimized',
+              config.descriptions.enabled,
+            ),
           );
           if (await fileIsTrashed(sql, data.fileId)) {
             return { skipped: true, reason: 'trashed' };

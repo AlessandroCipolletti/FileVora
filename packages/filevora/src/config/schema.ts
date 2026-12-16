@@ -243,7 +243,11 @@ export const filesOptionsSchema = z
         enabled: z.boolean().optional(),
         ratioSet: smartCropRatioSet.optional(),
         minTrim: z.number().min(0).max(0.6).optional(),
-        /** Comma-separated detector tokens. A host function is step 06. */
+        /**
+         * Comma-separated detector tokens. A host function is not parsed here:
+         * `resolveConfig` copies it onto `ResolvedConfig` and leaves this a string.
+         * The env var stays a string. The JSON schema stays a string.
+         */
         detector: z.string().optional(),
         versions: z.record(z.string(), z.array(z.string())).optional(),
         useDescriptions: z.boolean().optional(),

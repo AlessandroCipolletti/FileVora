@@ -1,4 +1,4 @@
-import type { FilesOptions } from '../config/schema.js';
+import type { CreateFilesOptions } from '../config/load.js';
 import { runArchiveJobWithFiles } from './archive-runner.js';
 import { runBulkJobWithFiles } from './bulk-runner.js';
 import { retentionCleanupWithFiles } from './retention-cleanup.js';
@@ -11,7 +11,7 @@ export type { WorkerRunOptions as WorkerOptions };
  * Pass a config file via `FILEVORA_CONFIG_PATH` or explicit options.
  */
 export async function startWorker(
-  options: WorkerRunOptions & { config?: FilesOptions } = {},
+  options: WorkerRunOptions & { config?: CreateFilesOptions } = {},
 ): Promise<void> {
   await runWorker({
     ...(options.options ? { options: options.options } : {}),

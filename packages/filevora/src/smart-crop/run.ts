@@ -23,6 +23,7 @@ import {
 import { insertFailedSmartVariant } from './failures.js';
 import { chooseSmartRatio, orientedSize } from './ratio.js';
 import { SMART_CROP_RECIPE_VERSION, smartCropRecipeId } from './recipe.js';
+import { createStoredDescriptionDetector } from './stored-box.js';
 import type {
   AnalysisImage,
   FocusDetection,
@@ -99,7 +100,11 @@ export async function runSmartCropVersions(input: {
   }
   if (input.targets.length === 0) return { names: [] };
 
-  const { recipeDetectors, detectors } = focusChain(input.options.detectors);
+  const { recipeDetectors, detectors } = focusDetectors(
+    input.options,
+    input.sql,
+    input.file.id,
+  );
   const recipeId = smartCropRecipeId({
     ratioSet: input.options.ratioSet,
     minTrim: input.options.minTrim,
@@ -267,12 +272,47 @@ async function firstFocus(
 }
 
 /**
- * Host functions run first. Named tokens go through `parseDetectorList`,
- * then `appendAttention`, so attention is the final fallback whenever the
- * name list omits it. A function-only list has no names to parse;
- * `appendAttention` of that empty list is still attention. The recipe id
- * uses this same chain.
+ * Host functions run first. When both description flags are on, a stored
+ * subject box is next (source `descriptions`) and does not call Gemini.
+ * Named tokens go through `parseDetectorList`, then `appendAttention`, so
+ * attention is the final fallback whenever the name list omits it. A
+ * function-only list has no names to parse; `appendAttention` of that
+ * empty list is still attention. The recipe id uses this same chain.
  */
+function focusDetectors(
+  options: SmartCropRunOptions,
+  sql: Sql,
+  fileId: string,
+): { recipeDetectors: string[]; detectors: FocusDetector[] } {
+  const built = focusChain(options.detectors);
+  if (
+    options.useDescriptions !== true ||
+    options.descriptionsEnabled !== true
+  ) {
+    return built;
+  }
+  const hostCount = options.detectors.filter(
+    (ref) => typeof ref === 'function',
+  ).length;
+  const reader = createStoredDescriptionDetector(sql, fileId);
+  const detectors = [
+    ...built.detectors.slice(0, hostCount),
+    reader,
+    ...built.detectors.slice(hostCount),
+  ];
+  if (built.recipeDetectors.includes('descriptions')) {
+    return { recipeDetectors: built.recipeDetectors, detectors };
+  }
+  return {
+    recipeDetectors: [
+      ...built.recipeDetectors.slice(0, hostCount),
+      'descriptions',
+      ...built.recipeDetectors.slice(hostCount),
+    ],
+    detectors,
+  };
+}
+
 function focusChain(refs: readonly SmartCropDetectorRef[]): {
   recipeDetectors: string[];
   detectors: FocusDetector[];

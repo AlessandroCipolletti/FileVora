@@ -80,8 +80,9 @@ export function withDetectorOverrides<T>(
 }
 
 /**
- * Resolver for a known token. `faces` and `descriptions` return null in
- * this step. Step 06 replaces `descriptions`.
+ * Resolver for a known token. `faces` returns null: no face model ships.
+ * `descriptions` returns null here. `run.ts` reads a stored subject box
+ * when `useDescriptions` is on and descriptions are already enabled.
  */
 export function detectorFor(token: DetectorToken): FocusDetector {
   const override = detectorOverrides.getStore()?.[token];
@@ -99,12 +100,26 @@ export function detectorFor(token: DetectorToken): FocusDetector {
   }
 }
 
+/** Record the host function as source `host`. A null or a throw still propagates. */
+export function withHostSource(detector: FocusDetector): FocusDetector {
+  return async (image, request) => {
+    const found = await detector(image, request);
+    if (!found) return null;
+    return { ...found, source: 'host' };
+  };
+}
+
 export async function runFocusChain(input: {
+  /** Runs first, with source `host`. A null or a throw continues into `detectors`. */
+  host?: FocusDetector;
   detectors: readonly FocusDetector[];
   image: AnalysisImage;
   request: { width: number; height: number };
 }): Promise<FocusDetection | null> {
-  for (const detector of input.detectors) {
+  const detectors = input.host
+    ? [withHostSource(input.host), ...input.detectors]
+    : input.detectors;
+  for (const detector of detectors) {
     try {
       const found = await detector(input.image, input.request);
       if (found) return found;

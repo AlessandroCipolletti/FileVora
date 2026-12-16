@@ -282,6 +282,7 @@
           "AdmitDescription",
           "BatchFileOpResult",
           "CleanupReport",
+          "CreateFilesOptions",
           "CreateUploadInput",
           "DeleteFileOptions",
           "DeleteFolderResult",

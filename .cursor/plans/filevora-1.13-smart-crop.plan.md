@@ -19,7 +19,7 @@ todos:
     status: completed
   - id: step-06
     content: "Host detector, description reuse, faces deferred"
-    status: pending
+    status: completed
   - id: step-07
     content: "Manual focus, reprocess, backfill, lifecycle, telemetry"
     status: pending

@@ -29,6 +29,7 @@ import {
   resolveSmartCrop,
   type SmartCropSettings,
 } from '../smart-crop/config.js';
+import type { FocusDetector } from '../smart-crop/types.js';
 import {
   DEFAULT_MIME_TYPES,
   envSchema,
@@ -40,6 +41,34 @@ import {
 
 /** @experimental An MCP scope (ADR 0038). */
 export type McpConfigScope = (typeof MCP_SCOPES)[number];
+
+type SmartCropOptionInput = NonNullable<FilesOptions['smartCrop']>;
+
+/**
+ * `createFiles` options. `smartCrop.detector` may be the chain string or a
+ * host `FocusDetector`. The function is not in the JSON schema. Zod still
+ * sees a string: the function is removed before parse and kept beside it.
+ */
+export type CreateFilesOptions = Omit<FilesOptions, 'smartCrop'> & {
+  smartCrop?: Omit<SmartCropOptionInput, 'detector'> & {
+    detector?: string | FocusDetector;
+  };
+};
+
+function splitSmartCropDetector(options: CreateFilesOptions): {
+  options: FilesOptions;
+  hostDetector?: FocusDetector;
+} {
+  const detector = options.smartCrop?.detector;
+  if (typeof detector !== 'function')
+    return { options: options as FilesOptions };
+  const smartCrop = { ...(options.smartCrop ?? {}) };
+  delete smartCrop.detector;
+  return {
+    hostDetector: detector,
+    options: { ...options, smartCrop } as FilesOptions,
+  };
+}
 
 /**
  * @experimental Resolved MCP server settings (ADR 0038). `tenant`, `principal`,
@@ -913,7 +942,7 @@ function resolveMcp(
  * tools still run then). Throws `INVALID_CONFIG` on an invalid MCP setting.
  */
 export function resolveMcpConfig(
-  options: FilesOptions = {},
+  options: CreateFilesOptions = {},
   env: NodeJS.ProcessEnv = {},
 ): ResolvedMcp {
   const subset: Record<string, string> = {};
@@ -1083,10 +1112,11 @@ function hostDatabase(raw: string): {
 }
 
 export function resolveConfig(
-  options: FilesOptions = {},
+  options: CreateFilesOptions = {},
   env: NodeJS.ProcessEnv = {},
 ): ResolvedConfig {
-  const merged = mergeDefined(optionsFromEnv(env), options);
+  const split = splitSmartCropDetector(options);
+  const merged = mergeDefined(optionsFromEnv(env), split.options);
   const parsed = filesOptionsSchema.safeParse(merged);
   if (!parsed.success) throw invalidConfig(parsed.error);
   const input = parsed.data;
@@ -1322,7 +1352,12 @@ export function resolveConfig(
       pdf: input.placeholders?.pdf ?? 'existing',
       inlineMaxBytes: input.placeholders?.inlineMaxBytes ?? 5_242_880,
     },
-    smartCrop: resolveSmartCrop(input.smartCrop),
+    smartCrop: split.hostDetector
+      ? {
+          ...resolveSmartCrop(input.smartCrop),
+          hostDetector: split.hostDetector,
+        }
+      : resolveSmartCrop(input.smartCrop),
     usage: {
       cacheTtlSeconds: input.usage?.cacheTtlSeconds ?? 30,
     },

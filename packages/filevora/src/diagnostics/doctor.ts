@@ -4,12 +4,13 @@ import { connect } from 'node:net';
 import { basename, parse as parsePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  type CreateFilesOptions,
   type ResolvedConfig,
   type ResolvedMcp,
   resolveConfig,
   resolveMcpConfig,
 } from '../config/load.js';
-import { ENV_OPTION_MAP, type FilesOptions } from '../config/schema.js';
+import { ENV_OPTION_MAP } from '../config/schema.js';
 import { isFileSdkError } from '../errors/error.js';
 import { openBackend } from '../metadata/backend.js';
 import { migrate } from '../metadata/migrate.js';
@@ -74,7 +75,7 @@ export interface DoctorRunOptions {
 
 /** Read-only-as-possible environment report. Migrations are applied because they are idempotent. */
 export async function runDoctor(
-  options: FilesOptions = {},
+  options: CreateFilesOptions = {},
   env: NodeJS.ProcessEnv = process.env,
   runOpts: DoctorRunOptions = {},
 ): Promise<DoctorReport> {
@@ -579,7 +580,8 @@ async function smartCropCheck(config: ResolvedConfig): Promise<DoctorCheck> {
     });
   }
   const summary = `Smart crop is on. Ratio set ${crop.ratioSet}, minTrim ${crop.minTrim}, detectors ${crop.detector}.`;
-  const faces = parseDetectorList(crop.detector).includes('faces');
+  const faces =
+    parseDetectorList(crop.detector).includes('faces') && !crop.hostDetector;
   let missing: number;
   try {
     const sql = await openBackend(config);
@@ -1624,7 +1626,7 @@ const MCP_EXPERIMENTAL = 'Experimental MCP.';
  * tenant, principal, owner, or upload root value.
  */
 function mcpChecks(
-  options: FilesOptions,
+  options: CreateFilesOptions,
   config: ResolvedConfig | undefined,
   env: NodeJS.ProcessEnv,
 ): DoctorCheck[] {

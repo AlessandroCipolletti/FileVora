@@ -17,6 +17,8 @@ import {
   recordAssetEvent,
   type RecordedEvent,
 } from '../webhooks/notify.js';
+import { hasDescriptionSubjectColumn } from '../metadata/description-subject-column.js';
+import type { SubjectBox } from '../smart-crop/subject-box.js';
 import { descriptionAdmit } from './admit.js';
 import { embedAsset } from './embed-asset.js';
 import { askGemini } from './gemini.js';
@@ -178,25 +180,45 @@ async function describeAsset(
       };
     }
     release = decision?.release;
-    const { short, long, tags } = await describeBytes({
+    const subjectBox =
+      config.smartCrop.useDescriptions && config.descriptions.enabled;
+    const { short, long, tags, subject } = await describeBytes({
       apiKey: config.descriptions.apiKey,
       model: config.descriptions.model,
       mime,
       sourceMime: source.mime,
       bytes: source.bytes,
       retryDelayMs: config.descriptions.retryDelayMs,
+      ...(subjectBox ? { subjectBox: true } : {}),
       ...(config.descriptions.fetchImpl
         ? { fetchImpl: config.descriptions.fetchImpl }
         : {}),
     });
     const now = nowIso();
+    const storeSubject = subjectBox && (await hasDescriptionSubjectColumn(sql));
     // Tags and the embedding land before `done`, so a reader that sees `done` also finds them.
     await sql.transaction(async () => {
-      await sql.run(
-        `UPDATE files SET description_long = ?, description_short = ?,
-         description_error = NULL, description_model = ?, updated_at = ? WHERE id = ?`,
-        [long, short, config.descriptions.model, now, fileId],
-      );
+      if (storeSubject) {
+        await sql.run(
+          `UPDATE files SET description_long = ?, description_short = ?,
+           description_subject_json = ?,
+           description_error = NULL, description_model = ?, updated_at = ? WHERE id = ?`,
+          [
+            long,
+            short,
+            subject ? JSON.stringify(subject) : null,
+            config.descriptions.model,
+            now,
+            fileId,
+          ],
+        );
+      } else {
+        await sql.run(
+          `UPDATE files SET description_long = ?, description_short = ?,
+           description_error = NULL, description_model = ?, updated_at = ? WHERE id = ?`,
+          [long, short, config.descriptions.model, now, fileId],
+        );
+      }
       await sql.run(
         `DELETE FROM filevora_asset_tags WHERE asset_id = ? AND (origin IS NULL OR origin = 'gemini')`,
         [fileId],
@@ -267,17 +289,22 @@ export async function describeBytes(input: {
   bytes: Uint8Array;
   retryDelayMs?: number;
   fetchImpl?: typeof fetch;
+  /** Ask the same Gemini call for a subject box. Off leaves the prompt unchanged. */
+  subjectBox?: boolean;
 }): Promise<{
   short: string;
   long: string;
   tags: Array<{ category: string; tag: string }>;
+  subject?: SubjectBox | null;
 }> {
+  const subjectBox = input.subjectBox === true;
   const result = await askGemini({
     apiKey: input.apiKey,
     model: input.model,
     mimeType: input.sourceMime ?? input.mime,
     bytes: input.bytes,
-    prompt: promptFor(input.mime),
+    prompt: descriptionPrompt(input.mime, subjectBox),
+    ...(subjectBox ? { subjectBox: true } : {}),
     ...(input.retryDelayMs !== undefined
       ? { retryDelayMs: input.retryDelayMs }
       : {}),
@@ -287,6 +314,7 @@ export async function describeBytes(input: {
     tags: normaliseTags(result.tags, input.mime),
     long: clip(result.descriptionLong, LONG_LIMIT),
     short: clip(result.descriptionShort, SHORT_LIMIT),
+    ...(subjectBox ? { subject: result.subject ?? null } : {}),
   };
 }
 
@@ -298,9 +326,13 @@ function descriptionFailureText(error: unknown): string {
   return ERROR_CATALOG.DESCRIPTION_FAILED.message;
 }
 
-function promptFor(mime: string): string {
+/**
+ * Gemini description prompt. `subjectBox: false` is the historical text.
+ * `true` appends a subject-box instruction to that same string.
+ */
+export function descriptionPrompt(mime: string, subjectBox = false): string {
   const categories = allowedCategories(mime).join(', ');
-  return [
+  const lines = [
     `MEDIA: ${mime}`,
     'Describe this asset for a private media library.',
     `description_long is at most ${LONG_LIMIT} characters.`,
@@ -312,7 +344,14 @@ function promptFor(mime: string): string {
     'Audio kind is music, sound-effects, or speech. Speech also gets a language tag (ISO code or name). Speech descriptions summarise what is said. Music and effects describe the sound.',
     'Text and PDF tags cover subject, purpose, and language. The descriptions are summaries.',
     'Lowercase the tags. At most 12 tags. Do not invent categories.',
-  ].join(' ');
+  ];
+  if (subjectBox) {
+    lines.push(
+      'Also return subject as { x, y, width, height }, normalized to the image, origin top-left, each number from 0 to 1.',
+      'Omit subject when you cannot place that box.',
+    );
+  }
+  return lines.join(' ');
 }
 
 async function sourceBytes(

@@ -1,4 +1,5 @@
 import { redactString } from '../redact.js';
+import { parseSubjectBox, type SubjectBox } from '../smart-crop/subject-box.js';
 import { type TelemetrySpan, traceStep } from '../telemetry/index.js';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -33,6 +34,8 @@ export interface GeminiDescription {
   descriptionLong: string;
   descriptionShort: string;
   tags: GeminiTag[];
+  /** Present only when a subject box was requested and the value was valid. */
+  subject?: SubjectBox;
 }
 
 export interface GeminiRequest {
@@ -41,6 +44,11 @@ export interface GeminiRequest {
   mimeType: string;
   bytes: Uint8Array;
   prompt: string;
+  /**
+   * When true, the same generateContent call may return a normalized subject
+   * box. The schema and prompt stay unchanged when this is omitted or false.
+   */
+  subjectBox?: boolean;
   inlineMaxBytes?: number;
   timeoutMs?: number;
   retryDelayMs?: number;
@@ -86,7 +94,7 @@ async function describeWithGemini(
         'gen_ai.usage.output_tokens': usage.candidatesTokenCount,
       });
     }
-    return parseDescription(text);
+    return parseDescription(text, input.subjectBox === true);
   } finally {
     if (uploaded) await deleteFile(input, fetchImpl, uploaded.name);
   }
@@ -130,7 +138,7 @@ async function generate(
         contents: [{ parts: [{ text: input.prompt }, part] }],
         generationConfig: {
           responseMimeType: 'application/json',
-          responseJsonSchema: RESPONSE_SCHEMA,
+          responseJsonSchema: responseSchema(input.subjectBox === true),
         },
       }),
       signal: AbortSignal.timeout(input.timeoutMs ?? 60_000),
@@ -271,11 +279,36 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function parseDescription(text: string): GeminiDescription {
+function responseSchema(subjectBox: boolean): object {
+  if (!subjectBox) return RESPONSE_SCHEMA;
+  return {
+    type: 'object',
+    properties: {
+      ...RESPONSE_SCHEMA.properties,
+      subject: {
+        type: 'object',
+        properties: {
+          x: { type: 'number' },
+          y: { type: 'number' },
+          width: { type: 'number' },
+          height: { type: 'number' },
+        },
+        required: ['x', 'y', 'width', 'height'],
+      },
+    },
+    required: ['description_long', 'description_short', 'tags'],
+  };
+}
+
+export function parseDescription(
+  text: string,
+  subjectBox = false,
+): GeminiDescription {
   const parsed = JSON.parse(text) as {
     description_long?: unknown;
     description_short?: unknown;
     tags?: unknown;
+    subject?: unknown;
   };
   if (
     typeof parsed.description_long !== 'string' ||
@@ -293,9 +326,11 @@ export function parseDescription(text: string): GeminiDescription {
     }
     tags.push({ category: record.category, tag: record.tag });
   }
+  const subject = subjectBox ? parseSubjectBox(parsed.subject) : null;
   return {
     descriptionLong: parsed.description_long,
     descriptionShort: parsed.description_short,
     tags,
+    ...(subject ? { subject } : {}),
   };
 }

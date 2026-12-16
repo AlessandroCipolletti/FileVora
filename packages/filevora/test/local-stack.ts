@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { CreateFilesOptions } from '../dist/config/load.js';
 import type { FilesOptions } from '../dist/config/schema.js';
 import { createFiles, type Files } from '../dist/server/index.js';
 import { startS3Emulator } from '../dist/storage/s3-emulator.js';
@@ -39,8 +40,8 @@ export function storedSqliteDatabase(
 export function baseTestFilesOptions(
   dir: string,
   emulatorUrl: string,
-  overrides: FilesOptions = {},
-): FilesOptions {
+  overrides: CreateFilesOptions = {},
+): CreateFilesOptions {
   const bucket = overrides.storage?.s3?.bucket ?? 'filevora-test';
   const secret = overrides.storage?.s3?.secretAccessKey ?? DEFAULT_SECRET;
   const processingMode = overrides.processing?.mode;
@@ -74,7 +75,7 @@ export type LocalStack = {
 
 export async function startLocalStack(
   dir: string,
-  overrides: FilesOptions = {},
+  overrides: CreateFilesOptions = {},
 ): Promise<LocalStack> {
   const bucket = overrides.storage?.s3?.bucket ?? 'filevora-test';
   const secret = overrides.storage?.s3?.secretAccessKey ?? DEFAULT_SECRET;
@@ -90,7 +91,7 @@ export async function startLocalStack(
 export function reopenLocalFiles(
   dir: string,
   emulatorUrl: string,
-  overrides: FilesOptions = {},
+  overrides: CreateFilesOptions = {},
 ): Files {
   return createFiles(baseTestFilesOptions(dir, emulatorUrl, overrides));
 }

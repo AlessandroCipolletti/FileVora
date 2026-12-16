@@ -576,18 +576,25 @@ async function assertFocusJsonColumn(sql: Sql): Promise<void> {
   for (const asset of FIXTURE.seed.assets) {
     const row = await sql.get<{
       focus_json: string | null;
+      description_subject_json: string | null;
       original_name: string;
       bytes: number | string;
       checksum: string | null;
       original_object_key: string | null;
       metadata_json: string;
     }>(
-      `SELECT focus_json, original_name, bytes, checksum, original_object_key, metadata_json
+      `SELECT focus_json, description_subject_json, original_name, bytes, checksum,
+              original_object_key, metadata_json
        FROM filevora_assets WHERE id = ?`,
       [asset.id],
     );
     assert.ok(row, `asset ${asset.id} missing focus_json row`);
     assert.equal(row.focus_json, null, `${asset.id} focus_json`);
+    assert.equal(
+      row.description_subject_json,
+      null,
+      `${asset.id} description_subject_json`,
+    );
     assert.equal(row.original_name, asset.original_name);
     assert.equal(Number(row.bytes), asset.bytes);
     assert.equal(row.checksum, asset.checksum);
@@ -1121,21 +1128,25 @@ test('migrate adds nullable focus_json and a second migrate is a no-op', async (
     );
     assert.ok(before);
     assert.equal(Object.hasOwn(before, 'focus_json'), false);
+    assert.equal(Object.hasOwn(before, 'description_subject_json'), false);
     await migrate(sql, 'sqlite');
     const after = await sql.get<{
       focus_json: string | null;
+      description_subject_json: string | null;
       original_name: string;
       bytes: number | string;
       checksum: string | null;
       original_object_key: string | null;
       metadata_json: string;
     }>(
-      `SELECT focus_json, original_name, bytes, checksum, original_object_key, metadata_json
+      `SELECT focus_json, description_subject_json, original_name, bytes, checksum,
+              original_object_key, metadata_json
        FROM filevora_assets WHERE id = ?`,
       [asset.id],
     );
     assert.ok(after);
     assert.equal(after.focus_json, null);
+    assert.equal(after.description_subject_json, null);
     assert.equal(after.original_name, asset.original_name);
     assert.equal(Number(after.bytes), asset.bytes);
     assert.equal(after.checksum, asset.checksum);
@@ -1152,6 +1163,7 @@ test('migrate adds nullable focus_json and a second migrate is a no-op', async (
     );
     assert.deepEqual(again, snap);
     assert.equal(again?.focus_json, null);
+    assert.equal(again?.description_subject_json, null);
   } finally {
     await sql.close();
     rmSync(dir, { recursive: true, force: true });

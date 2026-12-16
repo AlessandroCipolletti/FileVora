@@ -1,9 +1,14 @@
 /**
  * Smart-crop settings (ADR 0044). `detector` is the comma-separated token
- * list. A host detector function is step 06 and is not part of this object.
+ * list. A host `FocusDetector` lives on `hostDetector`. It is not an
+ * environment variable and it is not part of the JSON schema.
  */
 import { fail } from '../errors/error.js';
-import { parseDetectorList, type DetectorToken } from './detectors/chain.js';
+import {
+  parseDetectorList,
+  withHostSource,
+  type DetectorToken,
+} from './detectors/chain.js';
 import type { SmartCropRatioSet } from './ratio.js';
 import type { FocusDetector } from './types.js';
 
@@ -23,11 +28,16 @@ export interface SmartCropSettings {
   minTrim: number;
   /** Comma-separated detector tokens. Not a function. */
   detector: string;
+  /**
+   * Host function from `createFiles`. Runs before the string chain.
+   * Absent when the option was a string or omitted.
+   */
+  hostDetector?: FocusDetector;
   versions: Record<string, string[]>;
   useDescriptions: boolean;
 }
 
-/** A chain token. `faces` and `descriptions` miss until a host detector is registered. */
+/** A chain token. `faces` returns null. `descriptions` reads a stored box only from `run.ts`. */
 export type SmartCropDetectorName = DetectorToken;
 
 /** A name from the chain, or a function the caller injects (tests, later host hook). */
@@ -40,6 +50,10 @@ export interface SmartCropRunOptions {
   minTrim: number;
   detectors: readonly SmartCropDetectorRef[];
   versions: readonly string[];
+  /** Read a stored description box when descriptions are also enabled. */
+  useDescriptions?: boolean;
+  /** `descriptions.enabled` on the resolved config. The env flag alone is not enough. */
+  descriptionsEnabled?: boolean;
 }
 
 export interface SmartCropSettingsInput {
@@ -149,18 +163,26 @@ export function resolveSmartCrop(
 
 /**
  * Options for one preset publisher. `enabled: false` returns undefined so
- * the call matches omitting the argument. Detector tokens stay strings.
+ * the call matches omitting the argument. A host function is first and is
+ * recorded as `host`. String tokens stay strings. `descriptionsEnabled`
+ * is the descriptions feature flag, not `useDescriptions` by itself.
  */
 export function smartCropRunOptions(
   config: SmartCropSettings,
   preset: string,
+  descriptionsEnabled = false,
 ): SmartCropRunOptions | undefined {
   if (!config.enabled) return undefined;
   return {
     enabled: true,
     ratioSet: config.ratioSet,
     minTrim: config.minTrim,
-    detectors: parseDetectorList(config.detector),
+    detectors: [
+      ...(config.hostDetector ? [withHostSource(config.hostDetector)] : []),
+      ...parseDetectorList(config.detector),
+    ],
     versions: [...(config.versions[preset] ?? [])],
+    useDescriptions: config.useDescriptions,
+    descriptionsEnabled,
   };
 }
