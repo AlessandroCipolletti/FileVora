@@ -4,13 +4,13 @@ overview: "pnpm bench:smart-crop on a committed generated image set, plus a --di
 todos:
   - id: fixtures
     content: "Generate and commit about 24 labeled PNGs plus labels.json"
-    status: pending
+    status: completed
   - id: bench
     content: "Benchmark entry, metrics, HTML report, package script"
-    status: pending
+    status: completed
   - id: test
     content: "CI test that the committed set produces JSON and HTML"
-    status: pending
+    status: completed
 isProject: false
 ---
 

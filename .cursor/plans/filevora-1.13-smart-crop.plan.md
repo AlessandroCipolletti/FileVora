@@ -10,7 +10,7 @@ todos:
     status: completed
   - id: step-03
     content: "Benchmark harness and labeled set"
-    status: pending
+    status: completed
   - id: step-04
     content: "Smart versions in media-library and web-optimized"
     status: pending

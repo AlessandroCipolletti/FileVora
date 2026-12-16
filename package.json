@@ -30,6 +30,7 @@
     "verify": "pnpm run ci && pnpm test:preflight && pnpm --filter filevora test && pnpm test:scripts",
     "prepare": "husky",
     "recipes": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/recipes.ts",
+    "bench:smart-crop": "node --experimental-strip-types --disable-warning=ExperimentalWarning packages/filevora/bench/smart-crop.ts",
     "typecheck:examples": "tsc -p tsconfig.examples.json"
   },
   "devDependencies": {
