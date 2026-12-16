@@ -483,7 +483,7 @@ test('docs/stability.md safe-default rows agree with the code defaults', () => {
         ? value.slice(1, -1)
         : value === 'true' || value === 'false'
           ? value === 'true'
-          : /^\d+$/.test(value)
+          : /^\d+(?:\.\d+)?$/.test(value)
             ? Number(value)
             : value;
     }

@@ -92,6 +92,7 @@ Every default in Filevora is non-destructive and privacy-preserving by default (
 | `smartCrop.ratioSet` | `FILEVORA_SMART_CROP_RATIO_SET` | `16:9` | The other set is `4:3`. An unknown value is `INVALID_CONFIG`. |
 | `smartCrop.minTrim` | `FILEVORA_SMART_CROP_MIN_TRIM` | `0.25` | Zoom when the source ratio already matches. Range 0 to 0.6. The measured run left this value ([docs/benchmarks/smart-crop.md](benchmarks/smart-crop.md)). |
 | `smartCrop.detector` | `FILEVORA_SMART_CROP_DETECTOR` | `smartcrop,attention` | Local chain. `attention` is appended when missing. No network call. |
+| `smartCrop.versions` | `FILEVORA_SMART_CROP_VERSIONS` | `media-library=HD,SD;web-optimized=hd,thumbnail` | Unset uses these counterparts. `STD` and `optimized` get twins only when listed. A name that already ends in `-smart` is `INVALID_CONFIG`. |
 | `smartCrop.useDescriptions` | `FILEVORA_SMART_CROP_USE_DESCRIPTIONS` | `false` | A subject box is parsed from a description the host already requested. No extra Gemini request, and no automatic re-crop. |
 | `placeholders.formats` | `FILEVORA_PLACEHOLDER_FORMATS` | `thumbhash` | ThumbHash by default; BlurHash is opt-in. Empty list skips hashes but keeps dominant color when enabled. |
 | `placeholders.dominantColor` | `FILEVORA_PLACEHOLDER_DOMINANT_COLOR` | `true` | Dominant `#rrggbb`, `isDark`, and `textColor` from the oriented downscale. |

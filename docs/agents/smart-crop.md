@@ -34,7 +34,7 @@ The twin name is the counterpart plus `-smart`:
 | `media-library` | `HD`, `SD` | `HD-smart`, `SD-smart` |
 | `web-optimized` | `hd`, `thumbnail` | `hd-smart`, `thumbnail-smart` |
 
-`STD` and `optimized` do not get twins unless `FILEVORA_SMART_CROP_VERSIONS` lists them. A custom version name that already ends in `-smart` is `INVALID_CONFIG`.
+`STD` and `optimized` do not get twins unless `FILEVORA_SMART_CROP_VERSIONS` lists them. A counterpart name in that list, and a custom preset version, must not already end in `-smart` (`INVALID_CONFIG`). `HD-smart` cannot be a custom version: custom names are lowercase.
 
 Read the chosen ratio and the normalized box on the smart version: `file.info.versions['hd-smart'].crop` (or `HD-smart`). `crop.ratio` is the target. `crop.box` is `{ x, y, width, height }` as fractions of the oriented source, origin top-left. `file.focus` is the manual point when one is stored, otherwise `crop.focus` of a ready smart version.
 

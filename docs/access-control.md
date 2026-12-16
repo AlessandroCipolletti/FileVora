@@ -103,6 +103,10 @@ Trash, restore, purge, and empty-trash use dedicated authorize operations: `file
 
 Folder and file-tree calls use `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`. An `authorize` callback that returns `true` is unchanged: those calls are allowed. An allowlist that omits one of these names returns `403 FORBIDDEN` for that call. Details: [docs/agents/folders.md](agents/folders.md).
 
+## Smart crop focus
+
+`PUT /files/:fileId/focus` and `files.setFocus` use authorize operation `file.focus`. An allowlist that omits it returns `403 FORBIDDEN` and writes nothing. A callback that returns `true` is unchanged. The feature stays off until `FILEVORA_SMART_CROP_ENABLED=true`, after `filevora migrate`. Details: [docs/agents/smart-crop.md](agents/smart-crop.md).
+
 ## Content dedup routes
 
 `GET /files/duplicates` calls `duplicateReport` and uses authorize operation **`dedup.report`**. Deny it for normal users if the tenant-wide duplicate inventory should be operator-only. `GET /files/:fileId/duplicates` reuses **`file.read`** and returns only files the principal may read.

@@ -127,6 +127,22 @@ An `authorize` callback that returns `true` is unchanged. An allowlist adds `fol
 
 Details: [docs/agents/folders.md](folders.md) · [ADR 0042](../../adr/0042-folders.md).
 
+## Smart crop
+
+Leave `FILEVORA_SMART_CROP_ENABLED` off unless the host wants a tighter image frame. It defaults to false. Counterpart bytes stay the same until it is on. Images only. Video, audio, PDF, and text are skipped. Run `filevora migrate` before turning it on. That adds the focus column. Without it, `setFocus` returns `INVALID_CONFIG` and writes nothing.
+
+With the flag on, `media-library` writes `HD-smart` and `SD-smart`. `web-optimized` writes `hd-smart` and `thumbnail-smart`. `STD` and `optimized` do not get twins unless `FILEVORA_SMART_CROP_VERSIONS` lists them. A counterpart in that list, and a custom preset version, must not already end in `-smart` (`INVALID_CONFIG`).
+
+`files.setFocus(fileId, { x, y }, ctx)`, `PUT /files/:fileId/focus`, and `createUploadClient().setFocus` store fractions from 0 to 1. JSON `null` clears the point. An allowlist must include `file.focus`. `SMART_CROP_DISABLED` (409), `SMART_CROP_UNSUPPORTED` (422), and `FOCUS_INVALID` (400) write nothing.
+
+`filevora smart-crop backfill` and `reprocessFile({ smartCropOnly: true })` add the twins to files that already exist. `smartCropOnly: true` together with `placeholdersOnly: true` is `INVALID_CONFIG`. When the flag is off, backfill writes nothing.
+
+A host `smartCrop.detector` function runs first and is recorded as `host`. It is not an environment variable. The default worker is a child started from JSON, so that function is dropped and the child keeps the string chain (`smartcrop,attention` unless `FILEVORA_SMART_CROP_DETECTOR` changes it). An in-process worker receives the function. Built-in `faces` returns null. No face model ships. Do not add `faces` expecting a detection.
+
+Do not set `FILEVORA_SMART_CROP_USE_DESCRIPTIONS=true` unless descriptions are already on and the user agrees. It does not add a Gemini request. A description that arrives later does not re-crop. Apply a late box with `reprocessFile({ smartCropOnly: true })`. Do not promise a perfect crop.
+
+Details: [docs/agents/smart-crop.md](smart-crop.md) · [ADR 0044](../../adr/0044-smart-crop.md).
+
 ## Content deduplication
 
 Exact-byte reuse is **off by default** (`FILEVORA_DEDUP_MODE=off`). Opt in with `dedup.mode: 'share' | 'return-existing'` or per-upload `onDuplicate`. Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product choice.
@@ -168,3 +184,4 @@ Details: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage
 - Do not mark a capability `tested` in this repo unless a test asserts it.
 - Do not use trash for legal erasure; use permanent delete or purge.
 - Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree. The SDK ships no folder component; a host file manager calls `listFolderContents`. Do not address files by path.
+- Do not turn on `FILEVORA_SMART_CROP_ENABLED` without `filevora migrate`, and do not add `file.focus` late: an allowlist that omits it forbids `setFocus`. Do not add `faces` to the detector chain, and do not expect a `smartCrop.detector` function to survive the JSON worker child. Do not set `FILEVORA_SMART_CROP_USE_DESCRIPTIONS` unless descriptions are already on and the user agrees. That flag does not add a Gemini request and does not re-crop later.

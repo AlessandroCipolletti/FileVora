@@ -21,5 +21,6 @@ No users, teams, or roles. The host authenticates. Filevora only distinguishes `
 - `POST /retention/cleanup` is disabled by default (`allowRetentionCleanup: false`) and returns `403 FORBIDDEN`. Opt in with `allowRetentionCleanup: true` on `createFilesHandler` and gate `operation === 'retention.run'` in `authorize` to admin/cron principals.
 - Trash authorize ops: `file.trash`, `file.restore`, `file.purge`, `trash.empty`. `POST /trash/empty` has no handler disable flag — gate `trash.empty` in `authorize` (admins). Optional `ownerId` / `dryRun` on the body.
 - Folder authorize ops: `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, `file.rename`. A callback that returns `true` is unchanged. An allowlist that omits a name returns `FORBIDDEN` for that call. Guide: [docs/agents/folders.md](folders.md).
+- Smart-crop authorize op: `file.focus` (`PUT /files/:fileId/focus`, `files.setFocus`). A callback that returns `true` is unchanged. An allowlist that omits it returns `FORBIDDEN` and the point is not saved. The feature stays off until `FILEVORA_SMART_CROP_ENABLED=true`, after `filevora migrate`. Guide: [docs/agents/smart-crop.md](smart-crop.md).
 
 Human table and examples: [docs/access-control.md](../access-control.md).

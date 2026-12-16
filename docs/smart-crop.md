@@ -78,7 +78,7 @@ The benchmark left `minTrim` at 0.25. Small-subject images and `portrait-on-wide
 
 ## Formats and max sizes
 
-Each twin uses the counterpart's format, quality, and EXIF policy, after one shared crop. `STD` and `optimized` do not get twins unless `FILEVORA_SMART_CROP_VERSIONS` lists them. A custom version name that already ends in `-smart` is `INVALID_CONFIG`.
+Each twin uses the counterpart's format, quality, and EXIF policy, after one shared crop. `STD` and `optimized` do not get twins unless `FILEVORA_SMART_CROP_VERSIONS` lists them. A counterpart name in that list, and a custom preset version, must not already end in `-smart` (`INVALID_CONFIG`). `HD-smart` cannot be a custom version: custom names are lowercase.
 
 | Preset | Counterpart | Twin | Resize | Format |
 | --- | --- | --- | --- | --- |

@@ -132,6 +132,13 @@ export function parseCustomPresets(
         message: 'A preset version cannot be named original.',
       });
     }
+    // Smart-crop twins append `-smart`. A custom version with that suffix
+    // would collide with `hd-smart` (the name regex is lowercase).
+    if (version.endsWith('-smart')) {
+      throw fail('INVALID_CONFIG', {
+        message: `Custom preset "${name}" version "${version}" must not end with -smart.`,
+      });
+    }
     map[name] = {
       family: preset.family,
       version,

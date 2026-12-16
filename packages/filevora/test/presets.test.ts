@@ -241,6 +241,50 @@ test('the thumbnail preset follows the configured width', async () => {
   }
 });
 
+test('custom preset versions that end with -smart are rejected', () => {
+  const base = {
+    env: 'test' as const,
+    database: {
+      url: `sqlite://${path.join(tmpdir(), 'filevora-preset-smart.sqlite')}`,
+    },
+    storage: { s3: { bucket: 'filevora-test' } },
+    queue: { redisUrl: TEST_REDIS_URL },
+  };
+  const rejected = (error: unknown) => {
+    assert.ok(error instanceof FileSdkError);
+    assert.equal(error.code, 'INVALID_CONFIG');
+    assert.match(error.message, /must not end with -smart/);
+    return true;
+  };
+  assert.throws(
+    () =>
+      createFiles({
+        ...base,
+        presets: {
+          tight: {
+            family: 'image',
+            version: 'hd-smart',
+            operations: [{ op: 'image.resize', width: 10 }],
+          },
+        },
+      }),
+    rejected,
+  );
+  assert.throws(
+    () =>
+      createFiles({
+        ...base,
+        presets: {
+          'crop-smart': {
+            family: 'image',
+            operations: [{ op: 'image.resize', width: 10 }],
+          },
+        },
+      }),
+    rejected,
+  );
+});
+
 test('custom presets that reuse a built-in name are rejected', () => {
   assert.throws(
     () =>
