@@ -10,6 +10,18 @@ import { resolveSetupModule } from '../telemetry/setup-loader.js';
 
 const LEASE_ID = 'embedded';
 
+/** Node binary for the processing child (must not inherit Bun or other non-Node hosts). */
+function workerChildExecutable(): string {
+  const override = process.env.FILEVORA_WORKER_NODE?.trim();
+  if (override) return override;
+  if (typeof process.versions.bun === 'string') {
+    const node = process.env.NODE?.trim();
+    if (node) return node;
+    return 'node';
+  }
+  return process.execPath;
+}
+
 /** Setup module path for the child: `file:` URLs stay as they are, paths resolve against the parent's cwd. */
 function absoluteSetupModule(specifier: string): string {
   return specifier.startsWith('file:') ? specifier : path.resolve(specifier);
@@ -225,7 +237,7 @@ export function ensureEmbeddedWorker(config: ResolvedConfig): {
   );
   const setup = childSetupModule(config);
   const args = setup ? ['--import', setup, childPath] : [childPath];
-  const child = spawn(process.execPath, args, {
+  const child = spawn(workerChildExecutable(), args, {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -240,7 +252,9 @@ export function ensureEmbeddedWorker(config: ResolvedConfig): {
   });
   // Do not keep the host alive just for the channel; the child handle
   // behaves as before.
-  child.channel?.unref();
+  if (child.channel && typeof child.channel.unref === 'function') {
+    child.channel.unref();
+  }
   if (setup) warnWhenSetupFails(child);
   const now = nowIso();
   const expires = new Date(
