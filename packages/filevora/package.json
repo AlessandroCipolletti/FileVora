@@ -168,7 +168,7 @@
     "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.8",
     "fastify": "^5.12.9",
-    "fastify-plugin": "^5.1.0",
+    "fastify-plugin": "^6.0.1",
     "m3u8-parser": "^7.2.1",
     "react": "^19.3.1",
     "redis-memory-server": "^0.17.2",
