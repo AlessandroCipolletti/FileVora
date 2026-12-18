@@ -150,7 +150,7 @@
     "ioredis": "^6.1.0",
     "pdf-lib": "^1.17.1",
     "smartcrop": "^2.0.5",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.17",
