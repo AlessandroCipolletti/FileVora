@@ -1,0 +1,366 @@
+import type { McpToolSpec } from './types.js';
+import {
+  ALL_TRANSPORTS,
+  WRITE,
+  UNTRUSTED_NOTE,
+  WRITE_NEVER,
+  WRITE_IDENTITY,
+  FILE_ID,
+  ATTRS,
+  VISIBILITY,
+  PRESET,
+  WAIT,
+  WAIT_SECONDS,
+  LONG_STATES,
+  NULLABLE_STRING,
+  FILE_SUMMARY,
+  JOB,
+  FILE_RESULT,
+} from './fragments.js';
+
+export const MCP_WRITE_TOOL_SPECS: readonly McpToolSpec[] = [
+  {
+    name: 'create_text_file',
+    title: 'Create a text file',
+    description: `Create a text file in the configured tenant (POST /files/text / files.createTextFile). Needs scope write. text is stored as UTF-8 text/plain, at most FILEVORA_MCP_MAX_TEXT_BYTES UTF-8 bytes (default 65536; a longer text answers FILE_TOO_LARGE) and at most 200000 characters (INVALID_CONFIG, as over HTTP); the server's storage quota applies (QUOTA_EXCEEDED). The media type is always text/plain, whatever the name. Optional name (default note.txt; a display name only: path components, control, and invisible formatting characters are removed, and a name that leaves nothing, . or .. answers INVALID_CONFIG), visibility (default private; public requires the server to allow public files, FILEVORA_ALLOW_PUBLIC_FILES), and attrs. The new file belongs to the server-configured owner. Every call creates a new file. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.import',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: WRITE,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 1_048_576,
+          description:
+            'The file body. The server limit is FILEVORA_MCP_MAX_TEXT_BYTES UTF-8 bytes.',
+        },
+        name: { type: 'string', minLength: 1, maxLength: 256 },
+        visibility: VISIBILITY,
+        attrs: ATTRS,
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'set_tags',
+    title: 'Change file tags',
+    description: `Change the manual tags of one of the configured tenant's files (POST, DELETE, or PUT /files/:fileId/tags). Needs scope write. mode add (the default) adds the tags, remove removes them, replace sets exactly this list (an empty list clears every manual tag); remove and replace never touch Gemini-generated tags. A tag is a lowercase slug (letters, digits, _ and -, at most 64 characters); category is subject, action, style, purpose, emotion, kind, language, or custom (default custom); a file has at most 32 tags. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.visibility',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    // replace and remove drop existing tags.
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        tags: {
+          type: 'array',
+          maxItems: 50,
+          items: {
+            type: 'object',
+            properties: {
+              tag: { type: 'string', minLength: 1, maxLength: 128 },
+              category: { type: 'string', maxLength: 64 },
+            },
+            required: ['tag'],
+            additionalProperties: false,
+          },
+        },
+        mode: {
+          type: 'string',
+          enum: ['add', 'remove', 'replace'],
+          description: 'add (default), remove, or replace.',
+        },
+      },
+      required: ['fileId', 'tags'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'set_attrs',
+    title: 'Change file attrs',
+    description: `Change the host attributes (attrs) of one of the configured tenant's files (PATCH or PUT /files/:fileId/attrs). Needs scope write. mode merge (the default) adds or overwrites the given keys and keeps the others; replace sets exactly these attrs and removes every other one. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.visibility',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    // replace drops the attrs it does not name.
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        attrs: ATTRS,
+        mode: {
+          type: 'string',
+          enum: ['merge', 'replace'],
+          description: 'merge (default) or replace.',
+        },
+      },
+      required: ['fileId', 'attrs'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'set_visibility',
+    title: 'Set file visibility',
+    description: `Set one of the configured tenant's files to private or public (PUT /files/:fileId/visibility). Needs scope write. public requires the server to allow public files (FILEVORA_ALLOW_PUBLIC_FILES); public files are reachable by anyone with the URL. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.visibility',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    // Destructive: it overwrites the stored visibility, and making a file
+    // public cannot be taken back by setting it private again (anyone with
+    // the URL may already have fetched it). Open world: public publishes the
+    // file beyond the tenant. Idempotent: the same value again changes nothing.
+    annotations: {
+      ...WRITE,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        visibility: VISIBILITY,
+      },
+      required: ['fileId', 'visibility'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'set_focus',
+    title: 'Set or clear a manual focus point',
+    description: `Store a manual focus point on one image, or clear it (PUT /files/:fileId/focus / files.setFocus). Needs scope write and FILEVORA_SMART_CROP_ENABLED. x and y are fractions of the image width and height, each finite and from 0 to 1. clear: true removes the stored point. A point queues a smart-crop-only reprocess and does not re-encode the other versions. SMART_CROP_DISABLED, SMART_CROP_UNSUPPORTED, and FOCUS_INVALID write nothing. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.focus',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        x: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description: 'Fraction of the image width, from 0 to 1.',
+        },
+        y: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description: 'Fraction of the image height, from 0 to 1.',
+        },
+        clear: {
+          type: 'boolean',
+          description: 'When true, clear the stored focus point.',
+        },
+      },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'trash_file',
+    title: 'Move a file to trash',
+    description: `Move one of the configured tenant's files to trash (POST /files/:fileId/trash / files.trash). Needs scope write. The file leaves list_files, Filevora-signed delivery links stop working (S3 presigned URLs already issued last until they expire), and restore_file brings it back until purgeAfter; Filevora purges it after that. Trashing a file that is already in trash changes nothing. Returns { file: FileDetail } with trashedAt and purgeAfter. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.trash',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { fileId: FILE_ID },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'restore_file',
+    title: 'Restore a file from trash',
+    description: `Restore one of the configured tenant's files from trash (POST /files/:fileId/restore / files.restore) before its purgeAfter time (TRASH_EXPIRED after it). Needs scope write. Restoring a file that is not in trash changes nothing. Links minted before the trash stay invalid. Returns { file: FileDetail }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.restore',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: { fileId: FILE_ID },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: FILE_RESULT,
+  },
+  {
+    name: 'import_from_url',
+    title: 'Import a file from a URL',
+    description: `Import a file into the configured tenant from a public http(s) URL (POST /files/from-url / files.createFromUrl). Needs scope write. Downloads from a public http(s) URL with the server's SSRF rules (private networks, credentials in URLs, and non-allowed ports are refused). Never accepts webhooks. Every redirect is checked again and the resolved address is pinned; refusals answer REMOTE_URL_SCHEME, REMOTE_URL_CREDENTIALS, REMOTE_URL_PORT, REMOTE_URL_HOST, or REMOTE_URL_BLOCKED (a refused redirect ends the import with state failed and that errorCode). The URL is never echoed back; the file name is the last path segment of the URL. Optional preset, visibility (public requires FILEVORA_ALLOW_PUBLIC_FILES), describe, and attrs. Returns as soon as the import is queued unless \`wait\` is true; with wait, it follows the download and processing for at most waitSeconds (default 60, at most 120) and reports progress when the client asked for it. Returns { file: FileSummary, jobId, state (queued, ready, partially_ready, failed, or timeout; timeout is not an error: the import goes on), progress (0 to 1, or null), errorCode }; never URLs. Every call creates a new file. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'file.import',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    long: true,
+    // Additive (a new file per call), not idempotent, open world (fetches a
+    // URL on the internet).
+    annotations: { ...WRITE, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 2048,
+          format: 'uri',
+          description:
+            'A public http or https URL, without a username or password.',
+        },
+        preset: PRESET,
+        visibility: VISIBILITY,
+        describe: {
+          type: 'boolean',
+          description:
+            'Also run a Gemini description once the file is stored (needs FILEVORA_GEMINI_API_KEY; the file is sent to Google Gemini).',
+        },
+        attrs: ATTRS,
+        wait: WAIT,
+        waitSeconds: WAIT_SECONDS,
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        file: FILE_SUMMARY,
+        jobId: NULLABLE_STRING,
+        state: { enum: LONG_STATES },
+        progress: { type: ['number', 'null'] },
+        errorCode: NULLABLE_STRING,
+      },
+      required: ['file', 'jobId', 'state', 'progress', 'errorCode'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'reprocess_file',
+    title: 'Reprocess the failed versions of a file',
+    description: `Re-run processing of one of the configured tenant's files (POST /files/:fileId/reprocess / files.reprocessFile with onlyFailed always true). Needs scope write. Re-runs processing for failed versions only; never deletes or replaces ready versions. A file that is still uploading or processing answers JOB_NOT_RETRYABLE; when a processing job is already active, that job is returned instead of a new one. Optional preset (also stored as the file's preset), describe (re-runs the Gemini description, which replaces the stored one and sends the file to Google Gemini), and wait / waitSeconds (default 60, at most 120) to follow processing with progress. Returns { job, state (queued, ready, partially_ready, failed, or timeout; timeout is not an error), progress (0 to 1, or null), errorCode }; never URLs or payloads. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'files.reprocess',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    long: true,
+    // Not only additive: preset overwrites the stored preset and describe
+    // replaces the stored description; not idempotent (each call may queue a
+    // job); open world (describe sends the file to Google Gemini).
+    annotations: { ...WRITE, destructiveHint: true, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileId: FILE_ID,
+        preset: PRESET,
+        describe: {
+          type: 'boolean',
+          description:
+            'Also re-run the Gemini description (needs FILEVORA_GEMINI_API_KEY).',
+        },
+        wait: WAIT,
+        waitSeconds: WAIT_SECONDS,
+      },
+      required: ['fileId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        job: JOB,
+        state: { enum: LONG_STATES },
+        progress: { type: ['number', 'null'] },
+        errorCode: NULLABLE_STRING,
+      },
+      required: ['job', 'state', 'progress', 'errorCode'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'bulk_update_files',
+    title: 'Bulk update files',
+    description: `Update tags, attrs, visibility, favorite, or library-hidden for up to 100 files by id (POST /files/bulk/* / files.bulk). Needs scope write. fileIds only (no list filter). No trash, restore, purge, or reprocess. Set exactly one of tags, attrs, visibility, favorite, or libraryHidden. Returns { bulkId, operation, state, total, succeeded, failed, skipped, items }. ${WRITE_IDENTITY} ${WRITE_NEVER} ${UNTRUSTED_NOTE}`,
+    mode: 'data',
+    scope: 'write',
+    operation: 'bulk.tags',
+    experimental: false,
+    transports: ALL_TRANSPORTS,
+    annotations: { ...WRITE, destructiveHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fileIds: {
+          type: 'array',
+          maxItems: 100,
+          items: FILE_ID,
+        },
+        tags: {
+          type: 'array',
+          maxItems: 50,
+          items: {
+            type: 'object',
+            properties: {
+              tag: { type: 'string', minLength: 1, maxLength: 128 },
+              category: { type: 'string', maxLength: 64 },
+            },
+            required: ['tag'],
+            additionalProperties: false,
+          },
+        },
+        attrs: ATTRS,
+        visibility: VISIBILITY,
+        favorite: { type: 'boolean' },
+        libraryHidden: { type: 'boolean' },
+      },
+      required: ['fileIds'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      required: [
+        'bulkId',
+        'operation',
+        'state',
+        'total',
+        'succeeded',
+        'failed',
+        'skipped',
+        'items',
+      ],
+      additionalProperties: true,
+    },
+  },
+];

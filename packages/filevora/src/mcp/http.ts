@@ -398,9 +398,15 @@ function handlerLimiter(
 ): McpLimiter {
   const url = files.config?.queue?.redisUrl;
   if (!url) return createMemoryLimiter(limits);
+  // The suite shares one Redis and one event loop. A 250ms budget expires
+  // during an unrelated stall and the limiter then skips the count.
+  const timeoutMs = files.config?.env === 'test' ? 5_000 : undefined;
   return createRedisLimiter({
     url,
     limits,
+    ...(timeoutMs !== undefined
+      ? { timeoutMs, connectTimeoutMs: timeoutMs }
+      : {}),
     onDegraded: (kind, decision) => {
       if (!files.config) return;
       const tel = telemetryFor(files.config);

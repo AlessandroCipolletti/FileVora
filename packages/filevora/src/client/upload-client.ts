@@ -1,175 +1,39 @@
-import { ERROR_CODES, type ErrorCode } from '../errors/catalog.js';
 import { FileSdkError, fail } from '../errors/error.js';
-import type {
-  ArchiveCreateInput,
-  ArchiveGrant,
-  ArchiveStatusReport,
-  BulkInput,
-  BulkJobRef,
-  BulkResult,
-  DedupMode,
-  DeleteFolderResult,
-  FileRecord,
-  FolderContents,
-  FolderRecord,
-  GetUsageOptions,
-  Page,
-  SemanticSearchFilesInput,
-  SemanticSearchFilesPage,
-  UsageReport,
-} from '../types/index.js';
 import { sha256HexFromBlob } from './sha256.js';
-import { type ProcessingUpdate, readEventStream } from './progress-stream.js';
+import { type ProcessingUpdate } from './progress-stream.js';
 import {
   createIndexedDbResumeStore,
   createMemoryResumeStore,
+  resumeKey,
   type ResumeRecord,
   type ResumeStore,
-  resumeKey,
 } from './resume-store.js';
+import { createClientMethods } from './upload-api.js';
+import { delay, errorFrom, fetchRaw, headers, request } from './upload-http.js';
+import type {
+  UploadClientOptions,
+  UploadHistoryItem,
+  UploadOptions,
+  UploadProgress,
+  UploadState,
+  UploadTask,
+  UploadedFile,
+} from './upload-types.js';
 
-export interface UploadProgress {
-  bytesUploaded: number;
-  totalBytes: number;
-  percentage: number;
-}
-
-export type UploadState =
-  'queued' | 'uploading' | 'paused' | 'completed' | 'cancelled' | 'failed';
-
-export interface UploadClientOptions {
-  /** Base URL of `createFilesHandler`, for example `/api/files` or `https://app.example/api/files`. */
-  endpoint: string;
-  fetch?: typeof fetch;
-  headers?: HeaderSource | (() => HeaderSource | Promise<HeaderSource>);
-  partConcurrency?: number;
-  fileConcurrency?: number;
-  retry?: { maxAttempts?: number; baseDelayMs?: number };
-  resumeStore?: ResumeStore;
-  progress?: { channel?: 'sse' | 'poll'; pollMs?: number };
-  /** When true, hash each file before `createUpload` (main-thread CPU on large files). */
-  computeChecksum?: boolean;
-}
-
-/** Query for `GET /files`. Arrays are repeated parameters. `document` means PDF, text, CSV, and Office files. */
-export interface ListFilesQuery {
-  limit?: number;
-  cursor?: string;
-  kind?: string;
-  type?: string | string[];
-  types?: string | string[];
-  createdFrom?: string;
-  createdTo?: string;
-  createdAfter?: string;
-  updatedFrom?: string;
-  updatedTo?: string;
-  tag?: string | string[];
-  tags?: string | string[];
-  tagsAll?: string | string[];
-  tagCategory?: string;
-  q?: string;
-  mime?: string;
-  filename?: string;
-  sizeMin?: number;
-  sizeMax?: number;
-  durationMin?: number;
-  durationMax?: number;
-  widthMin?: number;
-  heightMin?: number;
-  status?: string;
-  processingStatus?: string;
-  descriptionStatus?: string;
-  visibility?: string;
-  preset?: string;
-  hasDescription?: boolean;
-  favorited?: boolean;
-  includeHidden?: boolean;
-  /** Trash visibility: default `exclude`. Use `only` for the Deleted view. */
-  trashed?: 'exclude' | 'include' | 'only';
-  sort?: 'created' | 'updated' | 'size' | 'filename' | 'trashedAt';
-  order?: 'asc' | 'desc';
-  /** `root` or a folder id. Omitted does not filter by folder. */
-  parent?: string;
-}
-
-/** Query for `GET /folders`. `parent` is `root` or a folder id. */
-export interface ListFoldersQuery {
-  parent: string;
-  limit?: number;
-  cursor?: string;
-  trashed?: 'exclude' | 'include' | 'only';
-}
-
-/** Query for `GET /folders/contents`. Omitting `parent` lists the root. */
-export interface ListFolderContentsQuery {
-  parent?: string;
-  page?: number;
-  limit?: number;
-}
-
-export interface UploadOptions {
-  preset?: string;
-  metadata?: Record<string, string>;
-  resume?: {
-    enabled?: boolean;
-    strategy?: 'indexeddb' | 'memory';
-    persistBlob?: 'never' | 'auto' | 'always';
-    maxPersistedBytes?: number;
-  };
-  checksum?: string;
-  onDuplicate?: DedupMode;
-  describe?: boolean;
-  webhook?: { url: string; secret?: string };
-  signal?: AbortSignal;
-  onProgress?: (progress: UploadProgress) => void;
-}
-
-export interface HistoryVariant {
-  name: string;
-  url: string;
-  mimeType: string;
-}
-
-export interface UploadHistoryItem {
-  localId: string;
-  filename: string;
-  status: UploadState;
-  bytesUploaded: number;
-  totalBytes: number;
-  percentage: number;
-  fileId?: string;
-  originalUrl?: string;
-  variants?: HistoryVariant[];
-}
-
-export interface UploadHistory {
-  inFlight: UploadHistoryItem[];
-  sinceLoad: UploadHistoryItem[];
-  completed: UploadHistoryItem[];
-}
-
-export interface UploadTask {
-  readonly state: UploadState;
-  on(event: 'progress', listener: (progress: UploadProgress) => void): void;
-  on(event: 'state', listener: (state: UploadState) => void): void;
-  pause(): void;
-  resume(): void;
-  cancel(): Promise<void>;
-  /** Resolves when the upload is verified. Processing may still be pending. */
-  complete(): Promise<UploadedFile>;
-}
-
-export interface UploadedFile {
-  id: string;
-  checksum: string | null;
-  bytes: number;
-  uploadState: string;
-  processingState: string;
-  originalName: string;
-  detectedMime: string | null;
-}
-
-type HeaderSource = Headers | Record<string, string> | Array<[string, string]>;
+export type {
+  UploadProgress,
+  UploadState,
+  UploadClientOptions,
+  ListFilesQuery,
+  ListFoldersQuery,
+  ListFolderContentsQuery,
+  UploadOptions,
+  HistoryVariant,
+  UploadHistoryItem,
+  UploadHistory,
+  UploadTask,
+  UploadedFile,
+} from './upload-types.js';
 
 type ListenerMap = {
   progress: Set<(progress: UploadProgress) => void>;
@@ -234,6 +98,17 @@ export function createUploadClient(options: UploadClientOptions) {
     store = createIndexedDbResumeStore();
     return store;
   }
+
+  const methods = createClientMethods({
+    endpoint,
+    doFetch,
+    options,
+    rememberVersions,
+    sinceLoad,
+    progressChannel,
+    progressPollMs,
+    getStore: () => store,
+  });
 
   function upload(file: File, uploadOptions: UploadOptions = {}): UploadTask {
     const listeners: ListenerMap = { progress: new Set(), state: new Set() };
@@ -303,7 +178,7 @@ export function createUploadClient(options: UploadClientOptions) {
         setState('uploading');
         const record =
           uploadOptions.resume?.enabled === false
-            ? ((await uploadDirect(file, {
+            ? ((await methods.uploadDirect(file, {
                 filename: file.name,
                 mimeType: file.type || 'application/octet-stream',
                 ...(uploadOptions.preset
@@ -354,713 +229,40 @@ export function createUploadClient(options: UploadClientOptions) {
     return task;
   }
 
-  async function waitForProcessing(
-    fileId: string,
-    wait: { timeoutMs?: number; intervalMs?: number } = {},
-  ) {
-    const timeoutMs = wait.timeoutMs ?? 30_000;
-    const intervalMs = wait.intervalMs ?? 25;
-    const started = Date.now();
-    while (Date.now() - started <= timeoutMs) {
-      const response = await request(
-        doFetch,
-        `${endpoint}/files/${encodeURIComponent(fileId)}`,
-        {
-          headers: await headers(options.headers),
-        },
-      );
-      if (response.processingState === 'failed') return response;
-      const stillReceiving =
-        response.processingState === 'none' &&
-        (response.uploadState === 'uploading' ||
-          response.uploadState === 'authorized');
-      if (
-        !stillReceiving &&
-        (response.processingState === 'ready' ||
-          response.processingState === 'none' ||
-          response.processingState === 'partially_ready')
-      ) {
-        return response;
-      }
-      await delay(intervalMs);
-    }
-    throw fail('PROCESSING_TIMEOUT');
-  }
-
-  async function watchProcessing(
-    fileId: string,
-    listener: (update: ProcessingUpdate) => void,
-    watch: {
-      signal?: AbortSignal;
-      channel?: 'sse' | 'poll';
-      pollMs?: number;
-    } = {},
-  ): Promise<void> {
-    const channel = watch.channel ?? progressChannel;
-    const pollMs = watch.pollMs ?? progressPollMs;
-    if (channel === 'sse') {
-      try {
-        await watchSse(fileId, listener, watch.signal);
-        return;
-      } catch (error) {
-        if (watch.signal?.aborted) throw error;
-      }
-    }
-    await watchPoll(fileId, listener, pollMs, watch.signal);
-  }
-
-  async function watchSse(
-    fileId: string,
-    listener: (update: ProcessingUpdate) => void,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const response = await fetchRaw(
-      doFetch,
-      `${endpoint}/files/${encodeURIComponent(fileId)}/progress`,
-      { headers: await headers(options.headers), signal },
-    );
-    if (!response.ok) throw await errorFrom(response);
-    await readEventStream(response, (update) => {
-      listener(update);
-      if (update.terminal) rememberVersions(fileId, update);
-    });
-  }
-
-  async function watchPoll(
-    fileId: string,
-    listener: (update: ProcessingUpdate) => void,
-    pollMs: number,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    for (;;) {
-      if (signal?.aborted) throw fail('CANCELLED');
-      const update = (await request(
-        doFetch,
-        `${endpoint}/files/${encodeURIComponent(fileId)}/progress`,
-        {
-          headers: {
-            ...(await headers(options.headers)),
-            accept: 'application/json',
-          },
-          signal,
-        },
-      )) as unknown as ProcessingUpdate;
-      listener(update);
-      if (update.terminal) {
-        rememberVersions(fileId, update);
-        return;
-      }
-      await delay(pollMs);
-    }
-  }
-
-  async function history(): Promise<UploadHistory> {
-    const completed: UploadHistoryItem[] = [];
-    for (const item of sinceLoad) {
-      if (item.status !== 'completed' || !item.fileId) continue;
-      const delivery = (await request(
-        doFetch,
-        `${endpoint}/files/${encodeURIComponent(item.fileId)}/delivery`,
-        {
-          method: 'POST',
-          headers: {
-            ...(await headers(options.headers)),
-            'content-type': 'application/json',
-          },
-          body: '{}',
-        },
-      )) as {
-        original?: { url: string };
-        variants?: Record<string, { url: string; mimeType: string }>;
-      };
-      item.originalUrl = delivery.original?.url;
-      item.variants = Object.entries(delivery.variants ?? {}).map(
-        ([name, variant]) => ({
-          name,
-          url: variant.url,
-          mimeType: variant.mimeType,
-        }),
-      );
-      completed.push({
-        ...item,
-        variants: item.variants?.map((variant) => ({ ...variant })),
-      });
-    }
-    const inFlight = sinceLoad
-      .filter(
-        (item) =>
-          item.status === 'queued' ||
-          item.status === 'uploading' ||
-          item.status === 'paused',
-      )
-      .map((item) => ({ ...item }));
-    return {
-      inFlight,
-      sinceLoad: sinceLoad.map((item) => ({
-        ...item,
-        variants: item.variants?.map((variant) => ({ ...variant })),
-      })),
-      completed,
-    };
-  }
-
-  async function transform(
-    fileId: string,
-    config: Record<string, unknown>,
-    transformOptions: { webhook?: { url: string; secret?: string } } = {},
-  ): Promise<{
-    launched: true;
-    jobId: string;
-    fileId: string;
-    sourceFileId: string;
-    replace: boolean;
-  }> {
-    return (await request(
-      doFetch,
-      `${endpoint}/files/${encodeURIComponent(fileId)}/transform`,
-      {
-        method: 'POST',
-        headers: {
-          ...(await headers(options.headers)),
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...config,
-          ...(transformOptions.webhook
-            ? { webhook: transformOptions.webhook }
-            : {}),
-        }),
-      },
-    )) as {
-      launched: true;
-      jobId: string;
-      fileId: string;
-      sourceFileId: string;
-      replace: boolean;
-    };
-  }
-
-  async function fromUrl(
-    url: string,
-    importOptions: {
-      webhook?: { url: string; secret?: string };
-      preset?: string;
-      describe?: boolean;
-    } = {},
-  ): Promise<{ fileId: string; id: string }> {
-    const created = (await request(doFetch, `${endpoint}/files/from-url`, {
-      method: 'POST',
-      headers: {
-        ...(await headers(options.headers)),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        url,
-        ...(importOptions.preset ? { preset: importOptions.preset } : {}),
-        ...(importOptions.describe !== undefined
-          ? { describe: importOptions.describe }
-          : {}),
-        ...(importOptions.webhook ? { webhook: importOptions.webhook } : {}),
-      }),
-    })) as { id?: string; info?: { fileId?: string } };
-    const fileId = created.info?.fileId ?? created.id;
-    if (!fileId) {
-      throw fail('INVALID_CONFIG', {
-        message: 'The remote import did not return a file id.',
-      });
-    }
-    return { fileId, id: created.id ?? fileId };
-  }
-
-  async function pending(): Promise<ResumeRecord[]> {
-    const current = options.resumeStore ?? store;
-    if (!current?.list) return [];
-    const rows = await current.list();
-    return rows.filter((row) => !row.endpoint || row.endpoint === endpoint);
-  }
-
-  async function uploadDirect(
-    file: Blob & { name?: string },
-    init: {
-      filename?: string;
-      mimeType: string;
-      mode?: 'single' | 'multipart';
-      preset?: string;
-      describe?: boolean;
-      onProgress?: (progress: UploadProgress) => void;
-    },
-  ) {
-    const created = (await request(doFetch, `${endpoint}/uploads/direct`, {
-      method: 'POST',
-      headers: {
-        ...(await headers(options.headers)),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        filename: init.filename ?? file.name ?? 'upload.bin',
-        mimeType: init.mimeType,
-        bytes: file.size,
-        ...(init.mode ? { mode: init.mode } : {}),
-        ...(init.preset ? { preset: init.preset } : {}),
-        ...(init.describe !== undefined ? { describe: init.describe } : {}),
-      }),
-    })) as {
-      mode: 'single' | 'multipart';
-      uploadId: string;
-      fileId: string;
-      url?: string;
-      headers?: Record<string, string>;
-      parts?: Array<{ partNumber: number; url: string }>;
-      partSize?: number;
-    };
-    const report = (bytesUploaded: number) => {
-      init.onProgress?.({
-        bytesUploaded,
-        totalBytes: file.size,
-        percentage:
-          file.size === 0 ? 100 : Math.round((bytesUploaded / file.size) * 100),
-      });
-    };
-    report(0);
-    if (created.mode === 'single') {
-      if (!created.url) {
-        throw fail('INVALID_CONFIG', {
-          message: 'The direct upload has no URL.',
-        });
-      }
-      const put = await doFetch(created.url, {
-        method: 'PUT',
-        headers: created.headers,
-        body: file,
-      });
-      if (!put.ok) {
-        throw fail('STORAGE_UNAVAILABLE', {
-          message: `S3 rejected the upload (${put.status}).`,
-        });
-      }
-      report(file.size);
-      return request(
-        doFetch,
-        `${endpoint}/uploads/direct/${created.uploadId}/complete`,
-        {
-          method: 'POST',
-          headers: {
-            ...(await headers(options.headers)),
-            'content-type': 'application/json',
-          },
-          body: '{}',
-        },
-      );
-    }
-    const partSize = created.partSize ?? file.size;
-    const parts = created.parts ?? [];
-    const completed: Array<{ partNumber: number; etag: string }> = [];
-    let uploaded = 0;
-    for (const part of parts) {
-      const start = (part.partNumber - 1) * partSize;
-      const chunk = file.slice(start, Math.min(file.size, start + partSize));
-      const put = await doFetch(part.url, { method: 'PUT', body: chunk });
-      if (!put.ok) {
-        throw fail('STORAGE_UNAVAILABLE', {
-          message: `S3 rejected part ${part.partNumber} (${put.status}).`,
-        });
-      }
-      const etag = put.headers.get('etag');
-      if (!etag) {
-        throw fail('STORAGE_UNAVAILABLE', {
-          message:
-            'S3 did not return an ETag. Expose the ETag header in bucket CORS.',
-        });
-      }
-      completed.push({ partNumber: part.partNumber, etag });
-      uploaded += chunk.size;
-      report(uploaded);
-    }
-    return request(
-      doFetch,
-      `${endpoint}/uploads/direct/${created.uploadId}/complete`,
-      {
-        method: 'POST',
-        headers: {
-          ...(await headers(options.headers)),
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ parts: completed }),
-      },
-    );
-  }
-
-  async function list(query: ListFilesQuery = {}) {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (value === undefined || value === '') continue;
-      if (Array.isArray(value)) {
-        for (const item of value) params.append(key, item);
-      } else params.set(key, String(value));
-    }
-    const suffix = params.size > 0 ? `?${params.toString()}` : '';
-    return request(doFetch, `${endpoint}/files${suffix}`, {
-      headers: await headers(options.headers),
-    });
-  }
-
-  /**
-   * Semantic search. A plain string is shorthand for `{ query }`.
-   *
-   * @experimental Shipped and tested, but excluded from the 1.0 semver stability promise.
-   */
-  async function semanticSearch(
-    input: string | SemanticSearchFilesInput,
-  ): Promise<SemanticSearchFilesPage> {
-    const body = typeof input === 'string' ? { query: input } : input;
-    return (await request(doFetch, `${endpoint}/files/semantic-search`, {
-      method: 'POST',
-      headers: {
-        ...(await headers(options.headers)),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    })) as unknown as SemanticSearchFilesPage;
-  }
-
-  async function describe(fileId: string) {
-    return request(
-      doFetch,
-      `${endpoint}/files/${encodeURIComponent(fileId)}/describe`,
-      {
-        method: 'POST',
-        headers: await headers(options.headers),
-      },
-    );
-  }
-
-  async function trash(fileId: string) {
-    return request(
-      doFetch,
-      `${endpoint}/files/${encodeURIComponent(fileId)}/trash`,
-      {
-        method: 'POST',
-        headers: await headers(options.headers),
-      },
-    );
-  }
-
-  async function restore(fileId: string) {
-    return request(
-      doFetch,
-      `${endpoint}/files/${encodeURIComponent(fileId)}/restore`,
-      {
-        method: 'POST',
-        headers: await headers(options.headers),
-      },
-    );
-  }
-
-  async function purge(fileId: string) {
-    return request(
-      doFetch,
-      `${endpoint}/files/${encodeURIComponent(fileId)}/purge`,
-      {
-        method: 'POST',
-        headers: await headers(options.headers),
-      },
-    );
-  }
-
-  function queryString(
-    query: Record<string, string | number | undefined>,
-  ): string {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (value === undefined) continue;
-      params.set(key, String(value));
-    }
-    const text = params.toString();
-    return text.length > 0 ? `?${text}` : '';
-  }
-
-  async function sendJson(
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<Record<string, unknown>> {
-    return request(doFetch, `${endpoint}${path}`, {
-      method,
-      headers: {
-        ...(await headers(options.headers)),
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-  }
-
-  async function createFolder(input: {
-    name: string;
-    parentId?: string | null;
-  }): Promise<FolderRecord> {
-    return (await sendJson('POST', '/folders', {
-      name: input.name,
-      ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
-    })) as unknown as FolderRecord;
-  }
-
-  async function listFolders(
-    query: ListFoldersQuery,
-  ): Promise<Page<FolderRecord>> {
-    return (await request(
-      doFetch,
-      `${endpoint}/folders${queryString({
-        parent: query.parent,
-        limit: query.limit,
-        cursor: query.cursor,
-        trashed: query.trashed,
-      })}`,
-      { headers: await headers(options.headers) },
-    )) as unknown as Page<FolderRecord>;
-  }
-
-  async function renameFolder(
-    folderId: string,
-    input: { name: string },
-  ): Promise<FolderRecord> {
-    return (await sendJson(
-      'PATCH',
-      `/folders/${encodeURIComponent(folderId)}`,
-      { name: input.name },
-    )) as unknown as FolderRecord;
-  }
-
-  async function moveFolder(
-    folderId: string,
-    input: { parentId: string | null },
-  ): Promise<FolderRecord> {
-    return (await sendJson(
-      'PATCH',
-      `/folders/${encodeURIComponent(folderId)}/parent`,
-      { parentId: input.parentId },
-    )) as unknown as FolderRecord;
-  }
-
-  async function deleteFolder(folderId: string): Promise<DeleteFolderResult> {
-    return (await sendJson(
-      'DELETE',
-      `/folders/${encodeURIComponent(folderId)}`,
-    )) as unknown as DeleteFolderResult;
-  }
-
-  async function trashFolder(folderId: string): Promise<FolderRecord> {
-    return (await sendJson(
-      'POST',
-      `/folders/${encodeURIComponent(folderId)}/trash`,
-    )) as unknown as FolderRecord;
-  }
-
-  async function restoreFolder(folderId: string): Promise<FolderRecord> {
-    return (await sendJson(
-      'POST',
-      `/folders/${encodeURIComponent(folderId)}/restore`,
-    )) as unknown as FolderRecord;
-  }
-
-  async function listFolderContents(
-    query: ListFolderContentsQuery = {},
-  ): Promise<FolderContents> {
-    return (await request(
-      doFetch,
-      `${endpoint}/folders/contents${queryString({
-        parent: query.parent,
-        page: query.page,
-        limit: query.limit,
-      })}`,
-      { headers: await headers(options.headers) },
-    )) as unknown as FolderContents;
-  }
-
-  async function moveFile(
-    fileId: string,
-    input: { parentId: string | null },
-  ): Promise<FileRecord> {
-    return (await sendJson(
-      'PATCH',
-      `/files/${encodeURIComponent(fileId)}/parent`,
-      { parentId: input.parentId },
-    )) as unknown as FileRecord;
-  }
-
-  async function setFocus(
-    fileId: string,
-    point: { x: number; y: number } | null,
-  ): Promise<FileRecord> {
-    return (await sendJson(
-      'PUT',
-      `/files/${encodeURIComponent(fileId)}/focus`,
-      point,
-    )) as unknown as FileRecord;
-  }
-
-  async function renameFile(
-    fileId: string,
-    input: { name: string },
-  ): Promise<FileRecord> {
-    return (await sendJson(
-      'PATCH',
-      `/files/${encodeURIComponent(fileId)}/name`,
-      { name: input.name },
-    )) as unknown as FileRecord;
-  }
-
-  /** `GET /usage` — tenant (or owner) storage usage and quota. */
-  async function getBulk(bulkId: string): Promise<BulkResult> {
-    return (await request(
-      doFetch,
-      `${endpoint}/bulk/${encodeURIComponent(bulkId)}`,
-      {
-        method: 'GET',
-        headers: await headers(options.headers),
-      },
-    )) as unknown as BulkResult;
-  }
-
-  async function bulk(input: BulkInput): Promise<BulkResult | BulkJobRef> {
-    const segment =
-      input.operation === 'libraryHidden' ? 'library-hidden' : input.operation;
-    const { operation: _op, ...body } = input;
-    return (await request(doFetch, `${endpoint}/files/bulk/${segment}`, {
-      method: 'POST',
-      headers: {
-        ...(await headers(options.headers)),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    })) as unknown as BulkResult | BulkJobRef;
-  }
-
-  async function createArchive(
-    body: ArchiveCreateInput,
-  ): Promise<ArchiveGrant> {
-    return (await request(doFetch, `${endpoint}/files/archive`, {
-      method: 'POST',
-      headers: {
-        ...(await headers(options.headers)),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    })) as unknown as ArchiveGrant;
-  }
-
-  async function getArchive(archiveId: string): Promise<ArchiveStatusReport> {
-    return (await request(
-      doFetch,
-      `${endpoint}/archives/${encodeURIComponent(archiveId)}`,
-      {
-        method: 'GET',
-        headers: await headers(options.headers),
-      },
-    )) as unknown as ArchiveStatusReport;
-  }
-
-  /**
-   * Mint a ZIP archive URL and start a browser download (no in-memory ZIP fetch).
-   */
-  async function downloadArchive(
-    body: ArchiveCreateInput,
-    clickOptions?: { target?: '_blank' | '_self' },
-  ): Promise<ArchiveGrant> {
-    const grant = await createArchive(body);
-    type Anchor = {
-      href: string;
-      download: string;
-      rel: string;
-      target: string;
-      style: { display: string };
-      click: () => void;
-      remove: () => void;
-    };
-    const doc = (
-      globalThis as {
-        document?: {
-          createElement: (tag: string) => Anchor;
-          body: { append: (node: Anchor) => void };
-        };
-      }
-    ).document;
-    if (!doc) {
-      throw fail('INVALID_CONFIG', {
-        message: 'downloadArchive requires a browser document.',
-      });
-    }
-    const anchor = doc.createElement('a');
-    anchor.href = grant.url;
-    anchor.download = grant.filename;
-    anchor.rel = 'noopener';
-    anchor.target = clickOptions?.target ?? '_self';
-    anchor.style.display = 'none';
-    doc.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    return grant;
-  }
-
-  async function getUsage(opts: GetUsageOptions = {}): Promise<UsageReport> {
-    const params = new URLSearchParams();
-    if (opts.ownerId) params.set('ownerId', opts.ownerId);
-    if (opts.fresh) params.set('fresh', 'true');
-    const query = params.toString();
-    const body = await request(
-      doFetch,
-      `${endpoint}/usage${query ? `?${query}` : ''}`,
-      {
-        method: 'GET',
-        headers: await headers(options.headers),
-      },
-    );
-    return body as unknown as UsageReport;
-  }
-
-  async function fetchSigned(url: string, init?: RequestInit) {
-    const response = await doFetch(url, init);
-    if (!response.ok) {
-      throw fail('DELIVERY_NOT_FOUND', {
-        message: `The signed URL returned ${response.status}.`,
-      });
-    }
-    return response;
-  }
-
   return {
     endpoint,
     upload,
-    uploadDirect,
-    fetchSigned,
-    list,
-    semanticSearch,
-    describe,
-    trash,
-    restore,
-    purge,
-    createFolder,
-    listFolders,
-    renameFolder,
-    moveFolder,
-    deleteFolder,
-    trashFolder,
-    restoreFolder,
-    listFolderContents,
-    moveFile,
-    renameFile,
-    setFocus,
-    getBulk,
-    bulk,
-    createArchive,
-    getArchive,
-    downloadArchive,
-    getUsage,
-    fromUrl,
-    transform,
-    waitForProcessing,
-    watchProcessing,
-    history,
-    pending,
+    uploadDirect: methods.uploadDirect,
+    fetchSigned: methods.fetchSigned,
+    list: methods.list,
+    semanticSearch: methods.semanticSearch,
+    describe: methods.describe,
+    trash: methods.trash,
+    restore: methods.restore,
+    purge: methods.purge,
+    createFolder: methods.createFolder,
+    listFolders: methods.listFolders,
+    renameFolder: methods.renameFolder,
+    moveFolder: methods.moveFolder,
+    deleteFolder: methods.deleteFolder,
+    trashFolder: methods.trashFolder,
+    restoreFolder: methods.restoreFolder,
+    listFolderContents: methods.listFolderContents,
+    moveFile: methods.moveFile,
+    renameFile: methods.renameFile,
+    setFocus: methods.setFocus,
+    getBulk: methods.getBulk,
+    bulk: methods.bulk,
+    createArchive: methods.createArchive,
+    getArchive: methods.getArchive,
+    downloadArchive: methods.downloadArchive,
+    getUsage: methods.getUsage,
+    fromUrl: methods.fromUrl,
+    transform: methods.transform,
+    waitForProcessing: methods.waitForProcessing,
+    watchProcessing: methods.watchProcessing,
+    history: methods.history,
+    pending: methods.pending,
   };
 }
 
@@ -1406,65 +608,6 @@ function fingerprint(file: File): string {
 async function waitIfPaused(ctx: RunContext): Promise<void> {
   while (ctx.control.paused && !ctx.control.cancelled) await delay(15);
   if (ctx.control.cancelled) throw fail('CANCELLED');
-}
-
-async function headers(
-  source: UploadClientOptions['headers'],
-): Promise<Record<string, string>> {
-  const resolved = typeof source === 'function' ? await source() : source;
-  const output: Record<string, string> = {};
-  new Headers(resolved).forEach((value, key) => {
-    output[key] = value;
-  });
-  return output;
-}
-
-async function request(
-  doFetch: typeof fetch,
-  url: string,
-  init: RequestInit = {},
-): Promise<Record<string, unknown>> {
-  const response = await fetchRaw(doFetch, url, init);
-  if (!response.ok) throw await errorFrom(response);
-  if (response.status === 204) return {};
-  const text = await response.text();
-  if (!text) return {};
-  return JSON.parse(text) as Record<string, unknown>;
-}
-
-async function fetchRaw(
-  doFetch: typeof fetch,
-  url: string,
-  init: RequestInit,
-): Promise<Response> {
-  try {
-    return await doFetch(url, init);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError')
-      throw error;
-    throw fail('STORAGE_UNAVAILABLE', {
-      message:
-        error instanceof Error ? error.message : 'The upload request failed.',
-    });
-  }
-}
-
-async function errorFrom(response: Response): Promise<FileSdkError> {
-  let body: { code?: string; message?: string };
-  try {
-    body = (await response.json()) as { code?: string; message?: string };
-  } catch {
-    body = {};
-  }
-  const code =
-    body.code && ERROR_CODES.includes(body.code as ErrorCode)
-      ? (body.code as ErrorCode)
-      : 'INVALID_CONFIG';
-  return fail(code, { message: body.message });
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function createGate(max: number) {

@@ -35,3 +35,5 @@ export const CLI_COMMANDS = [
   '--help',
   '--version',
 ] as const;
+
+export { readOption, runLaterCliCommands } from './command-rest.js';
