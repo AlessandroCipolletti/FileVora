@@ -49,6 +49,9 @@ function limiter(
   return createRedisLimiter({
     url: REDIS_URL!,
     limits: resolveMcpLimits(null, limits),
+    // Same reason as the handler: a busy event loop must not look like Redis loss.
+    timeoutMs: 5_000,
+    connectTimeoutMs: 5_000,
     ...extra,
   });
 }
@@ -575,7 +578,7 @@ test(
     const limitsUrl = new URL('../dist/mcp/limits.js', import.meta.url).href;
     const script = `
       const { createRedisLimiter, resolveMcpLimits } = await import(${JSON.stringify(limitsUrl)});
-      const limiter = createRedisLimiter({ url: process.env.REDIS_URL, limits: resolveMcpLimits(null), leaseMs: 5000, renewMs: 100 });
+      const limiter = createRedisLimiter({ url: process.env.REDIS_URL, limits: resolveMcpLimits(null), leaseMs: 5000, renewMs: 100, timeoutMs: 5000, connectTimeoutMs: 5000 });
       const key = { tenantId: 't-' + crypto.randomUUID(), principalId: 'p-' + crypto.randomUUID() };
       const take = await limiter.take(key);
       let slot = await limiter.acquire(key);

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -23,6 +29,22 @@ import { TELEMETRY_METRICS } from '../dist/telemetry/catalog.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..', '..');
 const read = (rel: string) => readFileSync(path.join(REPO, rel), 'utf8');
+
+/** Doctor checks live beside the barrel. Codes must stay documented wherever they are declared. */
+function diagnosticsSource(): string {
+  const root = path.join(REPO, 'packages/filevora/src/diagnostics');
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.ts'))
+        files.push(readFileSync(full, 'utf8'));
+    }
+  };
+  walk(root);
+  return files.join('\n');
+}
 
 const guide = read('docs/observability.md');
 const agentGuide = read('docs/agents/observability.md');
@@ -78,7 +100,7 @@ test('the guides name every telemetry environment variable', () => {
 });
 
 test('every otel doctor code is documented in the guide and the doctor reference', () => {
-  const source = read('packages/filevora/src/diagnostics/doctor.ts');
+  const source = diagnosticsSource();
   const codes = [...new Set(source.match(/DOCTOR_OTEL_[A-Z_]+/g) ?? [])];
   assert.ok(codes.length >= 5, 'expected the five DOCTOR_OTEL_* codes');
   const doctorDoc = read('docs/agents/doctor.md');

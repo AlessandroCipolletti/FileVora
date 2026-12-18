@@ -33,34 +33,22 @@ test('external service gate stays closed without endpoints', () => {
   );
 });
 
-test('GitHub Actions runs each check as its own job', () => {
+test('GitHub Actions runs ci on pull requests and the full suite monthly', () => {
   const workflow = readFileSync(
     path.join(repoRoot, '.github/workflows/ci.yml'),
     'utf8',
   );
-  for (const name of [
-    'typecheck',
-    'lint',
-    'knip',
-    'circular',
-    'build',
-    'test',
-    'test-redis',
-    'test-s3',
-    'test-postgres',
-    'test-mysql',
-    'test-pack',
-  ]) {
-    assert.match(workflow, new RegExp(`^  ${name}:`, 'm'));
-  }
+  assert.match(workflow, /^ {2}ci:/m);
+  assert.match(workflow, /pnpm run ci/);
   assert.equal(workflow.includes('needs:'), false);
-  assert.match(workflow, /poppler-utils/);
-  assert.match(workflow, /FILEVORA_POSTGRES_URL/);
-  assert.match(workflow, /FILEVORA_MYSQL_URL/);
-  assert.match(workflow, /FILEVORA_S3_ENDPOINT/);
-  assert.match(workflow, /postgres:16/);
-  assert.match(workflow, /mysql:8/);
-  assert.match(workflow, /pgsty\/silo:RELEASE\.2026-11-12T00-00-00Z/);
+  const monthly = readFileSync(
+    path.join(repoRoot, '.github/workflows/monthly.yml'),
+    'utf8',
+  );
+  assert.match(monthly, /pnpm run verify/);
+  assert.match(monthly, /pnpm run recipes/);
+  assert.match(monthly, /poppler-utils/);
+  assert.match(monthly, /REDIS_URL/);
 });
 
 test('networked S3 put and read', async (t) => {
