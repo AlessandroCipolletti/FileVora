@@ -12,7 +12,7 @@ Everything unsupported or out of scope in `filevora` is listed here. Trust [docs
 ## Product boundaries
 
 - **No hosted account, cloud, or control plane:** `managedProvider`, `billing`, `accounts`, and `hostedControlPlane` are `unsupported`. Filevora is a self-hosted library.
-- **No UI components:** `filevora/react` ships `useUpload` and `useFileProgress` hooks only. The host app renders all controls.
+- **No UI components:** `filevora/react` ships `useUpload`, `useFileProgress`, `useUsage`, `useBulkOperation`, and `usePlaceholder` hooks only. The host app renders all controls.
 - **No auth or RBAC:** Filevora does not store users, memberships, or roles. The host supplies `authenticate`, `authorize`, and `policy`, and maps workspaces to `tenantId`.
 - **No CDN:** Filevora signs S3 presigned URLs and HMAC `/content/:token` delivery URLs; it does not provision or configure a CDN.
 

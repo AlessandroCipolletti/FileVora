@@ -8,4 +8,4 @@ No UI components. Copy-paste examples are in [docs/frameworks.md](../frameworks.
 - `filevora/hono`: `honoHandler(handler)`.
 - MCP (experimental data tools): the same adapters take the `createFilesMcpHandler` handler from `filevora/mcp`; Next.js uses `createNextMcpHandlers` (`runtime = 'nodejs'`). See [docs/agents/mcp.md](mcp.md).
 - `filevora/client`: `upload` (progress events), `waitForProcessing`, `uploadDirect`, `fetchSigned`. This entry does not import Node builtins.
-- `filevora/react`: `useUpload`, `useFileProgress`. Optional peer `react`. The hooks return state only.
+- `filevora/react`: `useUpload`, `useFileProgress`, `useUsage`, `useBulkOperation`, `usePlaceholder`. Optional peer `react`. The hooks return state only.

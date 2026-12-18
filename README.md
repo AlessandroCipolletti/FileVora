@@ -183,7 +183,7 @@ npx filevora init --framework express --dry-run --json
 | Objects | S3. `FILEVORA_S3_BUCKET` plus region, endpoint, and keys. Use MinIO locally |
 | Worker | `npx filevora worker` in a separate process |
 
-`npx filevora migrate` creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`. Object keys are `{tenantHash}/{fileId}_{version}.{ext}`. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set. Names are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
+`npx filevora migrate` creates the Filevora tables. The full list is in [docs/configuration.md](docs/configuration.md#feature-notes). Object keys are `{tenantHash}/{fileId}_{version}.{ext}`. Gemini descriptions stay off until `FILEVORA_GEMINI_API_KEY` is set. Names are in [.env.example](.env.example). Rules are in [docs/configuration.md](docs/configuration.md).
 
 ## Features
 
@@ -198,10 +198,10 @@ Each line is implemented in this package. Status of what an automated test cover
 - **Versions and delivery.** `GET /files/:fileId/versions` returns signed URLs. `_original` is available as soon as the upload is verified, including while encoding is queued or after it fails.
 - **Webhooks.** Optional `FILEVORA_WEBHOOK_URL` or a per-request `webhook`. Events are `upload.completed`, `processing.completed`, `processing.failed`, `transform.completed`, and, for assets that asked for a description, `description.completed` and `description.failed`. The body is the terminal progress event, HMAC-signed. [docs/agents/webhooks.md](docs/agents/webhooks.md)
 - **Retention and cleanup.** `FILEVORA_RETENTION_*` and `FILEVORA_UNUSED_RETENTION_DAYS`. A delivery URL updates `last_accessed_at` on the asset row. Grace > 0 moves candidates to trash. Cleanup also removes old orphans and expired trash (even when retention is off). Pins are kept from retention. [docs/agents/retention.md](docs/agents/retention.md)
-- **Trash and restore.** Soft-delete into a per-tenant trash, restore until `purge_after`, then permanent purge. Explicit trash APIs work when the request omits `policy.trashEnabled`. `FILEVORA_TRASH_ENABLED` defaults to `false` so `DELETE` stays permanent (1.0). A request may set `policy.trashEnabled` and `policy.trashRetentionDays`. Legal erasure uses `permanent=true` or purge. [docs/trash.md](docs/trash.md)
+- **Trash and restore.** Soft-delete into a per-tenant trash, restore until `purge_after`, then permanent purge. `FILEVORA_TRASH_ENABLED` defaults to `false`; see [docs/trash.md](docs/trash.md) for the request policy and legal erasure rules.
 - **Folders.** Optional folder tree. `FILEVORA_FOLDERS` defaults to `false`. Existing files stay at the root until moved. [docs/agents/folders.md](docs/agents/folders.md)
-- **Content deduplication.** Exact-byte reuse per tenant: `dedup.mode` defaults to `off` (1.6 storage). Opt-in `share` or `return-existing` plus `onDuplicate` on upload/import paths; owner-only instant upload; `findDuplicates` and duplicate report. Quota stays logical; usage reports `dedupSavedBytes`. Covered by `packages/filevora/test/dedup-*.test.ts`. [docs/dedup.md](docs/dedup.md)
-- **Usage and quotas.** `files.getUsage` / `GET /usage` reports quota used, storage breakdown, type buckets, and trash. Per-tenant limits via `policy().tenantQuotaBytes` (`null` = unlimited); fallback `FILEVORA_TENANT_QUOTA_BYTES`. Quota counts originals + pending; versions are reported separately. [docs/usage-and-quotas.md](docs/usage-and-quotas.md)
+- **Content deduplication.** Exact-byte reuse per tenant. `dedup.mode` defaults to `off`. Opt in with `share` or `return-existing` (see [docs/dedup.md](docs/dedup.md)).
+- **Usage and quotas.** `files.getUsage` / `GET /usage` reports quota used, storage breakdown, type buckets, and trash. Set per-tenant limits in `policy()` (see [docs/usage-and-quotas.md](docs/usage-and-quotas.md)).
 - **Job management.** Durable job history with list/retry/cancel/reprocess (`GET /jobs`, `POST /jobs/:id/retry`, `POST /files/:id/reprocess`). Never returns payloads or secrets. [docs/jobs.md](docs/jobs.md)
 - **Event log.** Cursor-polled outbox as a webhook alternative (`GET /events` with long polling, `GET /events/stream` SSE that resumes from `Last-Event-ID`, `files.watchEvents`). Payloads without signed URLs; shared `eventId` with webhooks. [docs/events.md](docs/events.md)
 - **Upload safety.** Optional ClamAV scan after the original is stored and before encoding. No scanner means the scan is skipped. `FILEVORA_EXIF_STRIP` defaults to `gps`. `FILEVORA_TYPE_MAX_BYTES` limits size by the sniffed type, not the extension.
@@ -215,12 +215,12 @@ Each line is implemented in this package. Status of what an automated test cover
 - **AI diagnostics (experimental).** Optional in-process `explainError(error, explainer?)` hook (`FILEVORA_DIAGNOSTICS_AI_*`) that redacts secrets before passing an error report to a host-supplied `Explainer`. Shipped and tested, but excluded from the 1.0 semver stability promise; no built-in LLM provider client is included. [adr/0030-experimental-features.md](adr/0030-experimental-features.md)
 - **HLS output (experimental).** On-demand adaptive streaming for long videos: the `video-hls` preset or the `video.hls` transform writes an HLS package as version `hls` (fMP4 or MPEG-TS segments, a `360,480,720,1080` ladder that never upscales, shared AAC audio). `files.getHlsUrl` and `versions.hls.url` return the master playlist URL, served by `GET /content/hls/:token/*` (private, token in the path) or `GET /public/:fileId/hls/*`; segments redirect to short-lived presigned S3 URLs or are proxied. Needs FFmpeg 4.2 or newer with the `hls` muxer, `libx264`, and `aac` on the worker (`filevora doctor` checks it). Shipped and tested at the HTTP level, but excluded from the 1.x semver stability promise; playback in browsers is not tested here. [docs/hls.md](docs/hls.md) · [benchmark](docs/benchmarks/hls.md)
 - **Observability (experimental).** OpenTelemetry traces and metrics through your own SDK: install the optional peer `@opentelemetry/api` and Filevora emits spans from the HTTP request through the BullMQ queue (the worker's job span links to the enqueue span) into FFmpeg, Sharp, S3, Gemini, and webhooks, plus metrics for uploads, jobs, queue depth, delivery, storage latency, webhooks, quotas, trash, and the event log. Filevora never registers providers or exporters and never records tokens, object keys, filenames, or file contents. Workers load your setup with `filevora worker --telemetry-setup ./otel-setup.mjs` or `FILEVORA_TELEMETRY_SETUP`; `filevora doctor` checks it; `captureTelemetry()` in `filevora/testing` asserts it in tests. Span and metric names may change before promotion. [docs/observability.md](docs/observability.md) · [ADR 0037](adr/0037-observability-opentelemetry.md)
-- **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload`, `useFileProgress`, and `useUsage` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
+- **Framework helpers.** `filevora/next`, `filevora/express`, `filevora/fastify`, and `filevora/hono` adapt the HTTP handler. `filevora/react` exports `useUpload`, `useFileProgress`, `useUsage`, `useBulkOperation`, and `usePlaceholder` and renders no UI. `filevora/client` stays free of Node builtins. [docs/frameworks.md](docs/frameworks.md)
 - **Metadata databases.** PostgreSQL, MySQL or MariaDB, or SQLite, chosen by the database URL scheme. A URL is required.
 - **Access control.** Assets are `private` or `public` (default `private`). Private downloads use HMAC `/content` URLs or S3 presigned URLs. `signProxyUrl` always streams through Filevora. `mintDownloadTicket` returns a short attachment URL. Public downloads use `/public`. `POST /files/:fileId/revoke-urls` invalidates older links. [docs/access-control.md](docs/access-control.md)
 - **Host fields.** String `attrs` on create and `PATCH /files/:id/attrs`. Manual tags, per-user favorites, and hide-from-library need the notes in [docs/agents/host-integration.md](docs/agents/host-integration.md). `POST /files/text` stores text with no encode job. Preset `media-library` publishes `HD`, `STD`, and `SD`.
 - **Placeholders (1.9).** Optional ThumbHash, BlurHash, dominant color, and aspect ratio on file metadata for grids and skeletons (`FileRecord.placeholder` on list/get/progress). Decode in the browser with `filevora/client/placeholders` or `usePlaceholder` from `filevora/react`. Not on delivery routes. [docs/placeholders.md](docs/placeholders.md)
-- **Smart crop.** Optional tighter image twins (`HD-smart`, `SD-smart`, `hd-smart`, `thumbnail-smart`). `FILEVORA_SMART_CROP_ENABLED` defaults to `false`, so counterparts stay unchanged until the host opts in. Images only. [docs/smart-crop.md](docs/smart-crop.md)
+- **Smart crop.** Optional tighter image twins. `FILEVORA_SMART_CROP_ENABLED` defaults to `false`. Images only. [docs/smart-crop.md](docs/smart-crop.md)
 - **Bulk operations.** `files.bulk` and `POST /files/bulk/*` run trash, metadata, or reprocess on many files (sync or async). [docs/bulk.md](docs/bulk.md)
 - **ZIP archives.** Mint a ZIP download URL; stream or prepared mode. [docs/archives.md](docs/archives.md)
 
@@ -338,6 +338,8 @@ await files.emptyTrash(ctx, { dryRun: true });
 const usage = await files.getUsage(ctx);
 // usage.quota.usedBytes vs usage.quota.limitBytes; usage.trash.bytes still count
 ```
+
+**`getUsageAll(ctx, options?: { limit?, cursor?, fresh? }): Promise<{ items: UsageReport[], nextCursor: string | null }>`** is the operator listing. It pages through tenants that have files and returns one `UsageReport` for each. Authorize `usage.read`. See [docs/agents/usage.md](docs/agents/usage.md).
 
 ### Processing
 
@@ -546,7 +548,7 @@ Browser-safe. It does not import Node, `sharp`, or a cloud SDK.
 
 ### Framework entries
 
-`filevora/next` (`createNextHandlers`, `uploadFormFile`), `filevora/express` (`expressMiddleware`), `filevora/fastify` (`fastifyPlugin`), `filevora/hono` (`honoHandler`), and `filevora/react` (`useUpload`, `useFileProgress`). React is an optional peer. None of these render UI. [docs/frameworks.md](docs/frameworks.md)
+`filevora/next` (`createNextHandlers`, `uploadFormFile`), `filevora/express` (`expressMiddleware`), `filevora/fastify` (`fastifyPlugin`), `filevora/hono` (`honoHandler`), and `filevora/react` (`useUpload`, `useFileProgress`, `useUsage`, `useBulkOperation`, `usePlaceholder`). React is an optional peer. None of these render UI. [docs/frameworks.md](docs/frameworks.md)
 
 ### `filevora/http`
 
@@ -579,7 +581,7 @@ The binary is `filevora`. The command list is `CLI_COMMANDS` in the package, whi
 | `config validate --json` | Resolve config and print it with secrets redacted. |
 | `doctor --json` | Run health checks. Exit code 1 when a required check fails. |
 | `mcp` | MCP stdio server (needs `@modelcontextprotocol/server`): `manifest_lookup`, `validate_config`, `doctor`, `validate_list_query`, `descriptions_status`. `--tenant`, `--principal`, `--owner` set the server-side identity (stable) and the experimental `--scopes read,write,delivery` the scopes for the experimental MCP data tools (`list_files`, `get_file`, `create_text_file`, `trash_file`, `get_delivery_url`, ...; without a tenant they return `MCP_IDENTITY_REQUIRED`); `--authorize <module>` decides every data tool call; `--upload-root <dir>` enables `upload_local_file`; `--list-tools --json` prints the tools it would list. Tools never take `tenantId` or `env`. Unknown flags exit 1. [docs/mcp.md](docs/mcp.md) |
-| `migrate` | Create `filevora_assets` and `filevora_asset_versions`. Stored mode only. |
+| `migrate` | Create or update all Filevora tables ([list](docs/configuration.md#feature-notes)). Stored mode only. |
 | `cleanup [--dry-run] [--json]` | Run retention (and purge expired trash). `--tenant` selects the tenant. |
 | `trash purge-expired [--dry-run] [--json]` | Permanently delete trashed files whose `purge_after` has elapsed. `--tenant` selects the tenant. |
 | `trash stats --json` | Print trash counts and bytes per tenant. |

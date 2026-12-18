@@ -49,9 +49,11 @@
     "smart_crop"
   ],
   "experimental_capabilities": [
+    "ai_diagnostics",
     "semantic_search",
     "hls_output",
-    "observability"
+    "observability",
+    "mcp_data_tools"
   ],
   "experimental_features": [
     "aiDiagnostics",

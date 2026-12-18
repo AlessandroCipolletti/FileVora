@@ -53,7 +53,7 @@ const handler = createFilesHandler({
 
 In-process calls use the same rules. Pass `{ principal: { id, tenantId } }` as the last argument. Failures throw `FileSdkError`. Read `error.code`. Do not show `error.message` as the only contract. The catalog lists the cause and the fix for each code.
 
-Run `npx filevora migrate` after you set `FILEVORA_DATABASE_URL`. It creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, `filevora_asset_embeddings`, and `filevora_folders`. Encode jobs need a worker: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
+Run `npx filevora migrate` after you set `FILEVORA_DATABASE_URL`. It creates all 12 Filevora tables; the canonical list is in [docs/configuration.md](../configuration.md#feature-notes). Encode jobs need a worker: `REDIS_URL=redis://127.0.0.1:6379 npx filevora worker`.
 
 ## One shape
 
@@ -106,64 +106,35 @@ A Gemini description deletes only tags it wrote (`origin` gemini) and leaves man
 
 Use trash for accidental-delete recovery. Do not invent a second soft-delete table.
 
-- Explicit APIs work when the request omits `policy.trashEnabled`: `files.trash` / `POST /files/:fileId/trash`, `restore`, `purge`, `trashMany` / `restoreMany`, `emptyTrash` / `POST /trash/empty`, and `GET /files?trashed=only`. `policy.trashEnabled: false` returns `TRASH_DISABLED` for trash, restore, and empty-trash and writes nothing.
-- `FILEVORA_TRASH_ENABLED` defaults to `false`, so `DELETE` / `files.delete()` stay permanent until you opt in, or return `trashEnabled: true` from `policy()` for one tenant. Pass `{ permanent: true }` or call `purge` for legal erasure. `policy.trashRetentionDays` (1–3650) sets `purge_after` for that request.
-- `FILEVORA_TRASH_RETENTION_DAYS` is the user-trash window; `FILEVORA_RETENTION_GRACE_DAYS` is only for retention→trash grace — do not mix them.
-- Authorize with `file.trash`, `file.restore`, `file.purge`, and `trash.empty`. Restrict empty trash (and usually purge) to admins.
-- Client helpers: `createUploadClient().trash` / `restore` / `purge` and `list({ trashed: 'only' })`. Batch/empty are SDK/HTTP only. React has no trash hooks; call the client from the host UI.
-- Trashed bytes still count toward quota. Delivery HMAC/proxy/ticket/public stop on trash; already-issued S3 presigns do not — prefer `signProxyUrl` when instant cut-off matters.
+- `FILEVORA_TRASH_ENABLED` defaults to `false`: `DELETE` is permanent. Explicit trash APIs work when the request omits `policy.trashEnabled`.
+- Use `permanent=true` or `purge` for legal erasure, never trash alone.
+- Authorize `file.trash`, `file.restore`, `file.purge`, `trash.empty`; gate empty trash to admins.
 
-Details: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
+Full rules, two clocks, routes, and client helpers: [docs/agents/trash.md](trash.md) · [docs/trash.md](../trash.md).
 
 ## Folders
 
-Leave `FILEVORA_FOLDERS` off unless the host wants a folder tree. It defaults to false. Run `filevora migrate` before turning it on. Existing files stay at the root until moved, and their `displayName` is the asset id. Omitting `parentId` on upload, direct upload, URL import, and text create stays the root. Sending a folder id, calling a folder route, or moving a file while the flag is off returns `FOLDERS_DISABLED` and writes nothing. `PATCH /files/:fileId/name` still renames.
+Optional folder tree, off by default (`FILEVORA_FOLDERS`). Run `filevora migrate` first. Address files by id, never by path. The SDK ships no folder component and no MCP tools.
 
-`displayName` is the public name; `originalName` stays the ingest name. `GET /files` with no `parent` returns every file in the tenant, including files inside folders and files whose folder is trashed. `parent=root` is the root only. The browser read is `listFolderContents` / `GET /folders/contents`. Address files by id. Do not address files by path.
-
-Routes: `POST /folders`, `GET /folders?parent=root|id`, `GET /folders/contents`, `PATCH /folders/:folderId`, `PATCH /folders/:folderId/parent`, `DELETE /folders/:folderId`, `POST /folders/:folderId/trash`, `POST /folders/:folderId/restore`, `PATCH /files/:fileId/parent`, `PATCH /files/:fileId/name`. Trash hides the folder and keeps every child's `parent_id`. Children are not trashed. Delete ignores `trash.enabled`, reattaches child files and folders to the deleted folder's parent, and deletes only the folder row. A child folder name that is already used at the destination returns `FOLDER_NAME_TAKEN` and writes nothing. No cascade.
-
-An `authorize` callback that returns `true` is unchanged. An allowlist adds `folder.create`, `folder.list`, `folder.contents`, `folder.rename`, `folder.move`, `folder.delete`, `folder.trash`, `folder.restore`, `file.move`, and `file.rename`. There are no MCP tools and no UI component. The SDK ships no folder component; the host file manager calls `listFolderContents`.
-
-Details: [docs/agents/folders.md](folders.md) · [ADR 0042](../../adr/0042-folders.md).
+Routes, naming, trash/delete behavior, and the 10 allowlist operations: [docs/agents/folders.md](folders.md) · [ADR 0042](../../adr/0042-folders.md).
 
 ## Smart crop
 
-Leave `FILEVORA_SMART_CROP_ENABLED` off unless the host wants a tighter image frame. It defaults to false. Counterpart bytes stay the same until it is on. Images only. Video, audio, PDF, and text are skipped. Run `filevora migrate` before turning it on. That adds the focus column. Without it, `setFocus` returns `INVALID_CONFIG` and writes nothing.
+Optional tighter image twins, off by default (`FILEVORA_SMART_CROP_ENABLED`). Run `filevora migrate` first. Images only. An allowlist needs `file.focus` for `setFocus`. `faces` returns null and no face model ships. Do not promise a perfect crop.
 
-With the flag on, `media-library` writes `HD-smart` and `SD-smart`. `web-optimized` writes `hd-smart` and `thumbnail-smart`. `STD` and `optimized` do not get twins unless `FILEVORA_SMART_CROP_VERSIONS` lists them. A counterpart in that list, and a custom preset version, must not already end in `-smart` (`INVALID_CONFIG`).
-
-`files.setFocus(fileId, { x, y }, ctx)`, `PUT /files/:fileId/focus`, and `createUploadClient().setFocus` store fractions from 0 to 1. JSON `null` clears the point. An allowlist must include `file.focus`. `SMART_CROP_DISABLED` (409), `SMART_CROP_UNSUPPORTED` (422), and `FOCUS_INVALID` (400) write nothing.
-
-`filevora smart-crop backfill` and `reprocessFile({ smartCropOnly: true })` add the twins to files that already exist. `smartCropOnly: true` together with `placeholdersOnly: true` is `INVALID_CONFIG`. When the flag is off, backfill writes nothing.
-
-A host `smartCrop.detector` function runs first and is recorded as `host`. It is not an environment variable. The default worker is a child started from JSON, so that function is dropped and the child keeps the string chain (`smartcrop,attention` unless `FILEVORA_SMART_CROP_DETECTOR` changes it). An in-process worker receives the function. Built-in `faces` returns null. No face model ships. Do not add `faces` expecting a detection.
-
-Do not set `FILEVORA_SMART_CROP_USE_DESCRIPTIONS=true` unless descriptions are already on and the user agrees. It does not add a Gemini request. A description that arrives later does not re-crop. Apply a late box with `reprocessFile({ smartCropOnly: true })`. Do not promise a perfect crop.
-
-Details: [docs/agents/smart-crop.md](smart-crop.md) · [ADR 0044](../../adr/0044-smart-crop.md).
+Versions, focus, detector chain, and backfill: [docs/agents/smart-crop.md](smart-crop.md) · [ADR 0044](../../adr/0044-smart-crop.md).
 
 ## Content deduplication
 
-Exact-byte reuse is **off by default** (`FILEVORA_DEDUP_MODE=off`). Opt in with `dedup.mode: 'share' | 'return-existing'` or per-upload `onDuplicate`. Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product choice.
+Exact-byte reuse is **off by default** (`FILEVORA_DEDUP_MODE=off`). Do not enable `dedup.scope=tenant` or `dedup.instantUpload` without an explicit product choice. Run `dedup backfill --dry-run` before `--collapse`.
 
-- `share` — new file row, shared `content_id`, logical quota still counts full bytes.
-- `return-existing` — reuse one readable live row when scope and `file.read` allow it.
-- `findDuplicates` / `GET /files/:fileId/duplicates` · tenant report `GET /files/duplicates` (authorize `dedup.report`) · `list({ checksum })`.
-- `filevora dedup scan` inventories duplicates; `dedup backfill --dry-run` before `--collapse`.
-
-Details: [docs/agents/dedup.md](dedup.md) · [docs/dedup.md](../dedup.md).
+Modes, commands, and report routes: [docs/agents/dedup.md](dedup.md) · [docs/dedup.md](../dedup.md).
 
 ## Usage and quotas
 
-Show a storage bar and enforce plan limits without raw SQL.
+Show a storage bar and enforce plan limits without raw SQL. Quota counts originals + pending; use `quota.usedBytes` for the bar. Set per-tenant limits in `policy().tenantQuotaBytes` (`null` = unlimited). Authorize `usage.read`; another owner's usage needs `usage.read.owner`.
 
-- `files.getUsage(ctx, { ownerId?, fresh? })` / `GET /usage` returns `UsageReport` (`quota`, `storage`, `byType`, `trash`). Quota counts originals + pending (`quota.counts: 'originals'`). Versions are in `storage.versionBytes` only. Use `quota.usedBytes` for the bar, not `storage.totalBytes`. `files.count` includes trash and pending; `byType` matches live list `type` only.
-- Set per-tenant limits in `policy()`: `tenantQuotaBytes` (number, or `null` for unlimited). Omit it to fall back to `FILEVORA_TENANT_QUOTA_BYTES`. Optional `ownerQuotaBytes` for per-user caps.
-- Authorize `usage.read`; reading another owner's usage needs `usage.read.owner`.
-- Client: `getUsage`. React: `useUsage(client)` (no UI). CLI: `filevora usage --tenant …` / `--all`. MCP: `get_usage`.
-
-Details: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage-and-quotas.md).
+Methods, cache, and report fields: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage-and-quotas.md).
 
 ## Hand a file to a browser or another service
 
@@ -183,5 +154,5 @@ Details: [docs/agents/usage.md](usage.md) · [docs/usage-and-quotas.md](../usage
 - Do not store a signed URL and reuse it after revoke or expiry. Call `signUrl` or `history()` again.
 - Do not mark a capability `tested` in this repo unless a test asserts it.
 - Do not use trash for legal erasure; use permanent delete or purge.
-- Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree. The SDK ships no folder component; a host file manager calls `listFolderContents`. Do not address files by path.
-- Do not turn on `FILEVORA_SMART_CROP_ENABLED` without `filevora migrate`, and do not add `file.focus` late: an allowlist that omits it forbids `setFocus`. Do not add `faces` to the detector chain, and do not expect a `smartCrop.detector` function to survive the JSON worker child. Do not set `FILEVORA_SMART_CROP_USE_DESCRIPTIONS` unless descriptions are already on and the user agrees. That flag does not add a Gemini request and does not re-crop later.
+- Do not enable `FILEVORA_FOLDERS` unless the host wants a folder tree. Do not address files by path ([docs/agents/folders.md](folders.md)).
+- Do not turn on `FILEVORA_SMART_CROP_ENABLED` without `filevora migrate` or omit `file.focus` from an allowlist. Do not add `faces`; a `smartCrop.detector` function does not survive the JSON worker child ([docs/agents/smart-crop.md](smart-crop.md)).

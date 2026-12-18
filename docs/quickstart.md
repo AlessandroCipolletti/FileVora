@@ -63,7 +63,7 @@ Filevora does not load `.env` files automatically. Export variables in your host
 npx filevora migrate
 ```
 
-This creates `filevora_assets`, `filevora_asset_versions`, `filevora_asset_tags`, `filevora_asset_favorites`, and `filevora_asset_embeddings`.
+This creates all Filevora tables. The full list is in [docs/configuration.md](configuration.md#feature-notes).
 
 ## 4. Create the server and mount the HTTP handler
 

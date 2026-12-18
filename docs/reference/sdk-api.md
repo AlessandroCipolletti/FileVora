@@ -13,7 +13,7 @@ Public entry points exported by `filevora`:
 | `filevora/express` | Express | `expressMiddleware(handler)` |
 | `filevora/fastify` | Fastify | `fastifyPlugin(handler)` |
 | `filevora/hono` | Hono | `honoHandler(handler)` |
-| `filevora/react` | React `>=18` | Headless upload/progress/usage hooks (`useUpload`, `useFileProgress`, `useUsage`) |
+| `filevora/react` | React `>=18` | Headless upload/progress/usage/bulk/placeholder hooks (`useUpload`, `useFileProgress`, `useUsage`, `useBulkOperation`, `usePlaceholder`) |
 | `filevora/worker` | Node `>=22.13` | `runWorker(options)`, `startWorker(options)` |
 | `filevora/testing` | Node `>=22.13` | `createTestFiles()`, `uploadBytes()`, `samplePng()`, `samplePdf()`, `sampleMp4()`, `assertProgress()`, `captureTelemetry()` (experimental OpenTelemetry capture) |
 | `filevora/manifest` | Node / ESM | `getCapabilitiesManifest()` |

@@ -132,6 +132,8 @@ The button in that example is the app's UI, not a component shipped by Filevora.
 
 For image and video grids, `usePlaceholder(file.placeholder)` returns a memoized blur `src`, `backgroundColor`, `aspectRatio`, and `textColor` from list or progress metadata. Decode hashes without pulling encoders into the upload bundle via `filevora/client/placeholders`. See [placeholders.md](placeholders.md).
 
+`useBulkOperation(client, bulkId, { intervalMs?, enabled? })` polls `GET /bulk/:id` until the run ends and returns `{ result, loading, error }` (see [bulk.md](bulk.md)).
+
 ## List
 
 The HTTP adapters serve `GET /files` with the list filters. The browser client sends them:

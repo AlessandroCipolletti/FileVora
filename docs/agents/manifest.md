@@ -20,6 +20,8 @@ pnpm manifest
 
 `pnpm manifest:check` is part of `pnpm run ci` and of the GitHub Actions build job. It fails when the committed copies differ. The package copy and the docs copy are the same bytes.
 
+`productionUsage` lists projects that use Filevora in production. Each entry has its own `features` list. `productionVerified` is the separate map of features with production evidence; it stays `{}` until features are confirmed and added to `capabilities.hand.json`. An entry in `productionUsage` with `features: []` does not make any feature production-verified (`docs.test.ts` and the README wording check this).
+
 ```bash
 npx filevora manifest --json
 ```
