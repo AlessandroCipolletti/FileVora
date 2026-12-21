@@ -15,6 +15,8 @@ description: Integrate filevora for resumable uploads, S3 storage, background pr
 8. Run `npx filevora doctor --json` and confirm every required check passes (`ok: true`).
 9. List the remaining human steps: S3 bucket creation and CORS (`ExposeHeaders: ["ETag"]` for direct uploads), Redis provisioning, `FILEVORA_SIGNING_SECRET`, and optional `FILEVORA_GEMINI_API_KEY`.
 
+A host may notify people with NotiVora by calling `actorNotice` from `notivora/types` and `send` when a file is ready. Filevora works without NotiVora.
+
 ## Which feature for which need
 
 | Need | Feature | Opt-in |
